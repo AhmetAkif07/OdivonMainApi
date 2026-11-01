@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Injectable, Optional } from '@nestjs/common';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { createBaseFields, isDeleted } from '../../../shared/firestore/base-document';
@@ -17,6 +18,7 @@ import {
   StaffAvailability,
   staffAvailabilityViolation,
   toClock,
+  addDays,
 } from '../shared/appointment-plan';
 import { HairAppointmentSmsService } from '../notifications/sms/hair-appointment-sms.service';
 import { assertNoRelated, hairInvalid, hairNotFound, hairPrecondition } from '../shared/hair-errors';
@@ -24,7 +26,7 @@ import { HairListQueryDto } from '../shared/hair-list.dto';
 import { HairActor, HairDoc, HairStore } from '../shared/hair-store';
 import { dateIdInTz, localClockInTz, parseClock } from '../shared/hair-time';
 import { fullName, live, num, str, unique } from '../shared/hair-tx';
-import { AppointmentSource, SaveHairAppointmentDto, SetHairAppointmentStatusDto } from './appointment.dto';
+import { AppointmentSource, SaveHairAppointmentDto, SaveRecurringHairAppointmentDto, SetHairAppointmentStatusDto } from './appointment.dto';
 
 const NOT_FOUND = 'Randevu bulunamadı.';
 /** Small grace so a booking made "now" from a slow form isn't rejected as being in the past. */
@@ -47,6 +49,15 @@ export interface SaveOptions {
   source?: AppointmentSource;
   /** sha256 of the public access token (online bookings). */
   publicTokenHash?: string;
+  /** Recurring series: stamped on the appointment. */
+  seriesId?: string;
+  /** No confirmation SMS (later appointments of a series). */
+  silent?: boolean;
+}
+
+/** Dates of a weekly series starting at `date` (the first included). */
+export function seriesDates(date: string, everyWeeks: number, count: number): string[] {
+  return Array.from({ length: count }, (_, i) => addDays(date, i * everyWeeks * 7));
 }
 
 @Injectable()
@@ -204,14 +215,34 @@ export class HairAppointmentsService {
             source,
             reminderSent: false,
             ...(options.publicTokenHash ? { publicTokenHash: options.publicTokenHash } : {}),
+            ...(options.seriesId ? { seriesId: options.seriesId } : {}),
           };
       tx.set(ref, doc);
       return doc as HairDoc;
     });
 
     await this.store.audit('hairAppointments', existing ? 'update' : 'create', saved.id, existing ? pickSchedule(existing) : null, pickSchedule(saved));
-    if (!existing && saved['status'] === 'confirmed') await this.appointmentSms?.notify(saved, 'confirmation');
+    if (!existing && !options.silent && saved['status'] === 'confirmed') await this.appointmentSms?.notify(saved, 'confirmation');
     return saved;
+  }
+
+  /**
+   * Weekly series (e.g. every 2 weeks, 6 times). Each date is booked on its own; a date that
+   * conflicts or is closed is skipped and reported. Only the first appointment sends an SMS.
+   */
+  async saveRecurring(dto: SaveRecurringHairAppointmentDto) {
+    const { everyWeeks, count, ...base } = dto;
+    const seriesId = randomUUID();
+    const created: HairDoc[] = [];
+    const skipped: { date: string; reason: string }[] = [];
+    for (const date of seriesDates(base.date, everyWeeks, count)) {
+      try {
+        created.push(await this.save({ ...base, date }, undefined, { seriesId, silent: created.length > 0 }));
+      } catch (error) {
+        skipped.push({ date, reason: (error as Error).message || 'Kaydedilemedi.' });
+      }
+    }
+    return { seriesId, created, skipped };
   }
 
   /** Manual status change along the allowed transitions; no-show bumps the customer's counter (R-010). */

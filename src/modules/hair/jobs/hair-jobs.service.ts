@@ -3,7 +3,11 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { HairAppointmentSmsService } from '../notifications/sms/hair-appointment-sms.service';
+import { HairSmsService } from '../notifications/sms/hair-sms.service';
 import { HairReviewsService } from '../reviews/hair-reviews.service';
+import { addDays, isOpenStatus } from '../shared/appointment-plan';
+import { normalizePhone } from '../shared/hair-phone';
+import { HairDoc } from '../shared/hair-store';
 import { HairStore } from '../shared/hair-store';
 import { dateIdInTz } from '../shared/hair-time';
 import { live, str } from '../shared/hair-tx';
@@ -17,6 +21,7 @@ export interface HairJobResult {
   remindersFailed: number;
   packagesExpired: number;
   reviewRequests: number;
+  rebookReminders: number;
 }
 
 /**
@@ -34,6 +39,7 @@ export class HairJobsService {
     private readonly store: HairStore,
     private readonly appointmentSms: HairAppointmentSmsService,
     @Optional() private readonly reviews?: HairReviewsService,
+    @Optional() private readonly sms?: HairSmsService,
   ) {}
 
   async runAll(now = new Date()): Promise<HairJobResult> {
@@ -41,6 +47,7 @@ export class HairJobsService {
       reminders: await this.sendReminders(now),
       expired: await this.expirePackages(now),
       reviews: await this.requestReviews(now),
+      rebook: await this.sendRebookReminders(now),
     }));
     const total = {
       tenants: results.length,
@@ -48,6 +55,7 @@ export class HairJobsService {
       remindersFailed: results.reduce((sum, r) => sum + r.reminders.failed, 0),
       packagesExpired: results.reduce((sum, r) => sum + r.expired, 0),
       reviewRequests: results.reduce((sum, r) => sum + r.reviews, 0),
+      rebookReminders: results.reduce((sum, r) => sum + r.rebook, 0),
     };
     this.logger.log(`Hair jobs: ${JSON.stringify(total)}`);
     return total;
@@ -127,6 +135,54 @@ export class HairJobsService {
     return sent;
   }
 
+  /**
+   * Current tenant: "time for your next colour" SMS. For each service with `rebookAfterDays`, the
+   * customers whose completed appointment with it was exactly that many days ago and who have no
+   * upcoming appointment get one commercial SMS (İYS consent only; the gateway filters İYS too).
+   * A customer is reminded once per day (`rebookReminderAt`).
+   */
+  async sendRebookReminders(now = new Date()): Promise<number> {
+    const settings = await this.store.settings();
+    if (!settings.rebookReminderEnabled || !this.sms?.isConfigured()) return 0;
+    const today = dateIdInTz(settings.timezone, now);
+    const services = (await this.store.rows(TENANT_COLLECTION.hairServices)).filter((s) => Number(s['rebookAfterDays']) > 0);
+    if (!services.length) return 0;
+    const upcoming = await this.store.rows(TENANT_COLLECTION.hairAppointments, { field: 'date', op: '>=', value: today });
+    const booked = new Set(upcoming.filter((a) => isOpenStatus(a['status'])).map((a) => str(a['customerId'])));
+    const branch = (await this.store.rows(TENANT_COLLECTION.hairBranches)).find((b) => b['active'] !== false && str(b['slug']));
+    const link = branch ? `${(process.env['HAIR_PUBLIC_URL'] || 'https://hair.odivon.com').replace(/\/$/, '')}/r/${str(branch['slug'])}` : '';
+    const reminded = new Set<string>();
+    let sent = 0;
+    for (const service of services) {
+      const date = addDays(today, -Number(service['rebookAfterDays']));
+      const done = await this.store.rows(TENANT_COLLECTION.hairAppointments, { field: 'date', op: '==', value: date });
+      const customerIds = [...new Set(done
+        .filter((a) => a['status'] === 'completed' && rebookServiceIds(a).includes(service.id))
+        .map((a) => str(a['customerId'])))]
+        .filter((id) => id && !booked.has(id) && !reminded.has(id));
+      const recipients: { to: string; customerId: string }[] = [];
+      for (const customerId of customerIds) {
+        const customer = await this.store.find(TENANT_COLLECTION.hairCustomers, customerId);
+        if (!customer || customer['active'] === false || customer['consentCommercialIys'] !== true) continue;
+        if (str(customer['rebookReminderAt']).slice(0, 10) === today) continue;
+        const to = normalizePhone(str(customer['phone']));
+        if (!to) continue;
+        recipients.push({ to, customerId });
+        reminded.add(customerId);
+      }
+      if (!recipients.length) continue;
+      const salon = str(branch?.['name']);
+      const text = `${salon ? salon + ': ' : ''}${str(service['name'])} zamanınız geldi! Size uygun saati seçin: ${link}`.trim();
+      const result = await this.sms.sendCampaign({ campaignId: `rebook_${service.id}_${today}`, text, recipients });
+      sent += result.sent;
+      const stamp = new Date().toISOString();
+      const batch = this.store.db.batch();
+      for (const r of recipients) batch.update(this.store.ref(TENANT_COLLECTION.hairCustomers, r.customerId), { rebookReminderAt: stamp });
+      await batch.commit();
+    }
+    return sent;
+  }
+
   /** Current tenant: active packages whose end date has passed become `expired`. */
   async expirePackages(now = new Date()): Promise<number> {
     const today = dateIdInTz(await this.store.timeZone(), now);
@@ -165,4 +221,8 @@ export class HairJobsService {
     }
     return results;
   }
+}
+
+function rebookServiceIds(appointment: HairDoc): string[] {
+  return Array.isArray(appointment['services']) ? (appointment['services'] as HairDoc[]).map((s) => str(s['serviceId'])) : [];
 }

@@ -258,6 +258,11 @@ export class UpdateHairSettingsDto {
   @IsOptional()
   @IsBoolean()
   reviewRequestEnabled?: boolean;
+
+  @ApiPropertyOptional({ description: 'Rebooking reminder SMS for services with rebookAfterDays' })
+  @IsOptional()
+  @IsBoolean()
+  rebookReminderEnabled?: boolean;
 }
 
 export class SaveHairBranchDto {

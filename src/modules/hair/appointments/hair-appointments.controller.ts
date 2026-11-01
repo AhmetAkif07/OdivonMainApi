@@ -4,7 +4,7 @@ import { RequireModule } from '../../../shared/authorization/module.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { HairGuards } from '../shared/hair-guards';
 import { HairListQueryDto } from '../shared/hair-list.dto';
-import { SaveHairAppointmentDto, SetHairAppointmentStatusDto } from './appointment.dto';
+import { SaveHairAppointmentDto, SaveRecurringHairAppointmentDto, SetHairAppointmentStatusDto } from './appointment.dto';
 import { HairAppointmentsService } from './hair-appointments.service';
 
 @ApiTags('hair-appointments')
@@ -33,6 +33,13 @@ export class HairAppointmentsController {
   @ApiOperation({ summary: 'Create appointment; server computes times, prices and checks conflicts (409)' })
   create(@Body() dto: SaveHairAppointmentDto) {
     return this.appointments.save(dto);
+  }
+
+  @Post('recurring')
+  @RequirePermission('hairAppointments', 'create')
+  @ApiOperation({ summary: 'Weekly series; conflicting dates are skipped and listed' })
+  createRecurring(@Body() dto: SaveRecurringHairAppointmentDto) {
+    return this.appointments.saveRecurring(dto);
   }
 
   @Patch(':id')

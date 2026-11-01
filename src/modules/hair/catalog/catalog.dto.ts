@@ -108,6 +108,13 @@ export class CreateHairServiceDto {
   @Min(0)
   depositAmount?: number;
 
+  @ApiPropertyOptional({ example: 42, description: 'Remind the customer to rebook this many days after the service (0 = off)' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  rebookAfterDays?: number;
+
   @ApiPropertyOptional({ example: 20, enum: VAT_RATES })
   @IsOptional()
   @IsIn(VAT_RATES)

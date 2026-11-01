@@ -5,10 +5,13 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { APPOINTMENT_STATUSES, AppointmentStatus } from '../shared/appointment-plan';
@@ -79,4 +82,21 @@ export class SetHairAppointmentStatusDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+/** Same appointment every `everyWeeks` weeks, `count` times (the first on `date`). */
+export class SaveRecurringHairAppointmentDto extends SaveHairAppointmentDto {
+  @ApiProperty({ minimum: 1, maximum: 8 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  everyWeeks!: number;
+
+  @ApiProperty({ minimum: 2, maximum: 26 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(2)
+  @Max(26)
+  count!: number;
 }

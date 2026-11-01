@@ -70,6 +70,8 @@ export interface HairSettingsDoc extends BaseDocument {
   loyaltyEarnPercent: number;
   /** Text the customer a review link the day after a completed appointment. */
   reviewRequestEnabled: boolean;
+  /** Rebooking reminder SMS (services with `rebookAfterDays`, İYS consent only). */
+  rebookReminderEnabled: boolean;
   /** Only a status flag: provider secrets never live in Firestore (plan §5.12). */
   smsConfigured: boolean;
   emailConfigured: boolean;
@@ -104,6 +106,7 @@ export const DEFAULT_HAIR_SETTINGS = {
   loyaltyEnabled: false,
   loyaltyEarnPercent: 5,
   reviewRequestEnabled: false,
+  rebookReminderEnabled: false,
   smsConfigured: false,
   emailConfigured: false,
 };
