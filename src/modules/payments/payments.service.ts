@@ -81,11 +81,12 @@ function productHome(source: PaymentSource, tenantModules?: readonly string[]): 
   if (source === 'rentacar_reservation') product = 'rentacar';
   else if (source === 'vet_sale') product = 'vet';
   else if (source === 'diet_order') product = 'diet';
+  else if (source === 'hair_booking_deposit') product = 'hair';
   else if (source === 'saas_subscription') product = pricingProduct(tenantModules) ?? 'gym';
   return PRODUCT_HOME[product] ?? PRODUCT_HOME['gym']!;
 }
 
-interface Buyer {
+export interface Buyer {
   name: string;
   surname: string;
   identityNumber: string;
@@ -239,6 +240,54 @@ export class PaymentsService {
     return { id, planId: dto.planId, billingCycle: dto.billingCycle, amountKurus };
   }
 
+  /**
+   * Online booking deposit (hair): the customer pays the appointment's deposit to the salon's own
+   * iyzico account. Runs inside the public booking tenant context; the amount comes from the
+   * appointment, never from the request.
+   */
+  async createHairDepositCheckout(input: {
+    appointmentId: string;
+    amountKurus: number;
+    customerId: string;
+    buyer: Buyer;
+    ip: string;
+    origin?: string;
+    returnPath: string;
+  }) {
+    if (!Number.isInteger(input.amountKurus) || input.amountKurus <= 0) {
+      throw new AppException(ErrorCode.FINANCE_INVALID, 'No deposit to pay');
+    }
+    return this.startCheckout({
+      source: 'hair_booking_deposit',
+      sourceId: input.appointmentId,
+      amountKurus: input.amountKurus,
+      buyerId: input.customerId || input.appointmentId,
+      userId: null,
+      buyer: input.buyer,
+      ip: input.ip,
+      origin: input.origin,
+      returnPath: input.returnPath,
+    });
+  }
+
+  /** Whether this tenant has its own iyzico keys switched on (card payments to the business). */
+  async tenantCardAvailable(): Promise<boolean> {
+    return (await this.gymCredentials?.isAvailable()) ?? false;
+  }
+
+  /** Public result check for a hair deposit session of this tenant and appointment. */
+  async hairDepositSession(id: string, appointmentId: string, reconcile: boolean) {
+    const session = await this.getSessionForTenant(id);
+    if (session.source !== 'hair_booking_deposit' || session.sourceId !== appointmentId) {
+      throw new AppException(ErrorCode.INVALID_STATUS, 'Payment session was not found');
+    }
+    if (reconcile && session.token && ['pending', 'abandoned'].includes(session.status)) {
+      await this.handleCallback(id, session.token);
+    }
+    const fresh = await this.getSessionForTenant(id);
+    return { id: fresh.id, status: fresh.status, amountKurus: fresh.amountKurus };
+  }
+
   /** Staff checkout (owner/admin): a vet sale, a gym receivable or the SaaS order. */
   async createCheckout(dto: CreateCheckoutDto, ip: string, origin?: string) {
     const tenantId = this.tenant.getTenantId();
@@ -386,6 +435,12 @@ export class PaymentsService {
     }
     if (session.source === 'diet_order') {
       const url = new URL(`${session.returnOrigin ?? productHome(session.source)}${session.returnPath ?? '/'}`);
+      url.searchParams.set('paymentSession', id);
+      url.searchParams.set('status', outcome);
+      return url.toString();
+    }
+    if (session.source === 'hair_booking_deposit' && session.returnPath) {
+      const url = new URL(`${session.returnOrigin ?? DEFAULT_RETURN_ORIGINS[0]}${session.returnPath}`);
       url.searchParams.set('paymentSession', id);
       url.searchParams.set('status', outcome);
       return url.toString();
@@ -652,11 +707,37 @@ export class PaymentsService {
           createdAt: at, createdBy: 'system:payments', updatedAt: at, updatedBy: 'system:payments', deletedAt: null, version: 1,
         });
       }
+      const depositPaid = verified.status === 'succeeded' && current.source === 'hair_booking_deposit' && !current.fulfilledAt;
+      let depositOrphan = false;
+      if (depositPaid) {
+        const appointmentRef = this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.hairAppointments)}/${current.sourceId}`);
+        const settingsRef = this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.hairSettings)}/${current.tenantId}`);
+        const [appointmentSnapshot, settingsSnapshot] = await Promise.all([tx.get(appointmentRef), tx.get(settingsRef)]);
+        const appointment = appointmentSnapshot.data();
+        if (appointment && !appointment.deletedAt) {
+          // The money is recorded as paid even if the services changed since; staff sees the amount.
+          const matches = Math.round(Number(appointment.depositAmount ?? 0) * 100) === current.amountKurus;
+          // A paid deposit confirms the booking when the salon auto-confirms online bookings.
+          const confirm = matches && appointment.status === 'pending' && settingsSnapshot.data()?.['autoConfirmOnlineBooking'] === true;
+          tx.update(appointmentRef, {
+            depositPaidAmount: current.amountKurus / 100,
+            depositPaidAt: at,
+            depositPaymentSessionId: current.id,
+            depositProviderPaymentId: verified.providerPaymentId,
+            ...(confirm ? { status: 'confirmed', confirmedAt: at } : {}),
+            updatedAt: at,
+            updatedBy: 'system:payments',
+            version: Number(appointment.version ?? 0) + 1,
+          });
+        } else {
+          depositOrphan = true;
+        }
+      }
       tx.update(ref, {
         status: verified.status === 'pending' ? current.status : verified.status,
         providerPaymentId: verified.providerPaymentId,
-        ...(verified.status === 'pending' ? { reviewPending: true } : {}),
-        ...(fulfil || dietOrderRef || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
+        ...(verified.status === 'pending' || depositOrphan ? { reviewPending: true } : {}),
+        ...(fulfil || dietOrderRef || depositPaid || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
         ...(providerResult ? { providerResult } : {}),
         updatedAt: at,
       });
@@ -755,7 +836,7 @@ export class PaymentsService {
       }
     } else {
       credentials = (await this.gymCredentials?.resolve(tenantId)) ?? undefined;
-      if (!credentials) throw new AppException(ErrorCode.INVALID_STATUS, 'Card payments are not set up for this gym');
+      if (!credentials) throw new AppException(ErrorCode.INVALID_STATUS, 'Card payments are not set up for this business');
     }
     const now = new Date();
     const id = randomUUID();

@@ -1,6 +1,7 @@
 import { hairInvalid } from './hair-errors';
 
-export type PaymentMethod = 'cash' | 'creditCard' | 'debitCard' | 'bankTransfer' | 'other';
+/** `onlineDeposit`: the booking deposit the customer already paid online (POS checkout only). */
+export type PaymentMethod = 'cash' | 'creditCard' | 'debitCard' | 'bankTransfer' | 'other' | 'onlineDeposit';
 
 export const PAYMENT_METHODS: readonly PaymentMethod[] = [
   'cash',
@@ -8,6 +9,7 @@ export const PAYMENT_METHODS: readonly PaymentMethod[] = [
   'debitCard',
   'bankTransfer',
   'other',
+  'onlineDeposit',
 ];
 
 /** Upper bound for a single line's quantity — guards against typos like 1000 instead of 1. */
@@ -38,12 +40,15 @@ export function isPaymentMethod(value: unknown): value is PaymentMethod {
 }
 
 /** Each payment line must have a known method and a strictly positive amount. */
-export function assertPayments(payments: unknown, { allowEmpty = false } = {}): PaymentLine[] {
+export function assertPayments(
+  payments: unknown,
+  { allowEmpty = false, allowOnlineDeposit = false } = {},
+): PaymentLine[] {
   if (!Array.isArray(payments) || (!allowEmpty && payments.length === 0)) {
     throw hairInvalid('En az bir ödeme satırı zorunludur.');
   }
   return payments.map((p: { method?: unknown; amount?: unknown; reference?: unknown }) => {
-    if (!isPaymentMethod(p?.method)) {
+    if (!isPaymentMethod(p?.method) || (p.method === 'onlineDeposit' && !allowOnlineDeposit)) {
       throw hairInvalid('Geçersiz ödeme yöntemi.');
     }
     if (!isMoney(p.amount) || p.amount <= 0) {

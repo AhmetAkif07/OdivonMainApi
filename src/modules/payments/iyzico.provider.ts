@@ -5,13 +5,14 @@ import { ErrorCode } from '../../shared/errors/error-codes';
 import { CheckoutInput, CheckoutResult, IyzicoCredentials, PaymentProvider, PaymentSource, VerifiedPayment } from './payment-provider';
 
 const BASKET_NAMES: Record<PaymentSource, string> = {
-  saas_subscription: 'Odivon GYM SaaS abonelik',
+  saas_subscription: 'Odivon SaaS abonelik',
   vet_sale: 'Odivon Vet tahsilat',
   gym_receivable: 'Spor salonu taksit ödemesi',
   gym_member_package: 'Spor salonu üyelik paketi',
   gym_wallet_topup: 'Spor salonu cüzdan yüklemesi',
   rentacar_reservation: 'Araç kiralama rezervasyonu',
   diet_order: 'Beslenme danışmanlığı paketi / hediye çeki',
+  hair_booking_deposit: 'Kuaför randevu kaporası',
 };
 
 const SANDBOX_URL = 'https://sandbox-api.iyzipay.com';

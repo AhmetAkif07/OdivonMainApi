@@ -5,6 +5,8 @@ import { Request } from 'express';
 import { ClientThrottlerGuard, clientAddress } from '../../../shared/http/client-throttler.guard';
 import {
   PublicBookAppointmentDto,
+  PublicDepositDto,
+  PublicDepositStatusQueryDto,
   PublicOtpRequestDto,
   PublicSlotsQueryDto,
   PublicStaffQueryDto,
@@ -73,5 +75,36 @@ export class HairBookingController {
   @ApiOperation({ summary: 'Cancel (?token= required) until cancellationHoursBefore' })
   cancel(@Param('slug') slug: string, @Param('id') id: string, @Query() query: PublicTokenQueryDto) {
     return this.booking.cancel(slug, id, query.token);
+  }
+
+  @Post('appointments/:id/deposit')
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  @ApiOperation({ summary: 'Start the online deposit payment (?token=); returns the iyzico payment page URL' })
+  deposit(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Query() query: PublicTokenQueryDto,
+    @Body() dto: PublicDepositDto,
+    @Req() request: Request,
+  ) {
+    return this.booking.startDeposit(
+      slug,
+      id,
+      query.token,
+      dto,
+      clientAddress(request as unknown as Record<string, unknown>),
+      request.header('origin') ?? undefined,
+    );
+  }
+
+  @Get('appointments/:id/deposit/:sessionId')
+  @ApiOperation({ summary: 'Deposit payment result (?token=, ?reconcile=1 re-checks with iyzico)' })
+  depositStatus(
+    @Param('slug') slug: string,
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+    @Query() query: PublicDepositStatusQueryDto,
+  ) {
+    return this.booking.depositStatus(slug, id, query.token, sessionId, query.reconcile === '1');
   }
 }

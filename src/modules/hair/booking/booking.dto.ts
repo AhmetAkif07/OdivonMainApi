@@ -127,3 +127,17 @@ export class PublicOtpRequestDto {
   @MaxLength(4000)
   captchaToken?: string;
 }
+
+/** Payer details for the online deposit; card details are entered only on iyzico's page. */
+export class PublicDepositDto {
+  @ApiProperty() @IsString() @Length(1, 60) name!: string;
+  @ApiProperty() @IsString() @Length(1, 60) surname!: string;
+  @ApiProperty() @IsEmail() @MaxLength(120) email!: string;
+  @ApiPropertyOptional({ description: 'Optional TC kimlik no (11 digits)' })
+  @IsOptional() @Matches(/^\d{11}$/) identityNumber?: string;
+}
+
+export class PublicDepositStatusQueryDto extends PublicTokenQueryDto {
+  @ApiPropertyOptional({ description: "'1' re-checks a pending payment with iyzico" })
+  @IsOptional() @IsString() reconcile?: string;
+}

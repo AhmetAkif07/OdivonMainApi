@@ -78,7 +78,7 @@ export class HairPosService {
   async checkout(dto: CheckoutDto) {
     const actor = await this.store.actorOrThrow();
     this.store.assertBranchAccess(actor, dto.branchId);
-    const payments = assertPayments(dto.payments ?? [], { allowEmpty: true });
+    const payments = assertPayments(dto.payments ?? [], { allowEmpty: true, allowOnlineDeposit: true });
     const settings = await this.store.settings();
     const discountLimit = discountLimitFor(actor.role, settings.maxDiscountPercent);
     const timeZone = await this.store.timeZone();
@@ -131,6 +131,7 @@ export class HairPosService {
           throw hairPrecondition('Bu randevu zaten kapatılmış (tamamlandı, iptal veya gelmedi).');
         }
       }
+      assertOnlineDeposit(payments, appointment);
       await assertCashAllowed(tx, this.store, dto.branchId, today, payments);
       const counterRef = ref(TENANT_COLLECTION.hairCounters, 'sessions');
       const counterSnap = await tx.get(counterRef);
@@ -287,6 +288,7 @@ export class HairPosService {
           status: 'completed',
           sessionId: sessionRef.id,
           completedAt: now,
+          ...(payments.some((line) => line.method === 'onlineDeposit') ? { depositUsedAt: now, depositUsedSessionId: sessionRef.id } : {}),
           updatedAt: now,
           updatedBy: userId,
         });
@@ -553,6 +555,22 @@ export class HairPosService {
 }
 
 /** Refund back through the original methods, largest payment first. */
+/**
+ * An `onlineDeposit` line can only spend the deposit this appointment's customer paid online,
+ * once, and exactly its amount.
+ */
+export function assertOnlineDeposit(payments: PaymentLine[], appointment: HairDoc | null) {
+  const lines = payments.filter((line) => line.method === 'onlineDeposit');
+  if (!lines.length) return;
+  const paid = num(appointment?.['depositPaidAmount']);
+  if (!appointment || paid <= 0) throw hairPrecondition('Bu randevu için online ödenmiş kapora yok.');
+  if (appointment['depositUsedAt']) throw hairPrecondition('Online kapora daha önce kullanılmış.');
+  const total = round2(lines.reduce((sum, line) => sum + line.amount, 0));
+  if (lines.length > 1 || total !== round2(paid)) {
+    throw hairInvalid(`Online kapora satırı ${paid.toFixed(2)} TL olmalıdır.`);
+  }
+}
+
 function defaultRefundLines(available: Map<PaymentMethod, number>, amount: number): PaymentLine[] {
   if (amount <= 0) return [];
   const lines: PaymentLine[] = [];

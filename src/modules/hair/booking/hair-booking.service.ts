@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { PaymentsService } from '../../payments/payments.service';
 import { TenantService } from '../../tenant/tenant.service';
 import { HairAppointmentsService, isOnlineBookable } from '../appointments/hair-appointments.service';
 import { PUBLIC_SLUGS_COLLECTION } from '../core/hair-core.service';
@@ -16,7 +17,7 @@ import { maskPhone, normalizePhone } from '../shared/hair-phone';
 import { HairDoc, HairSettingsDoc, HairStore } from '../shared/hair-store';
 import { dateIdInTz } from '../shared/hair-time';
 import { live, num, str } from '../shared/hair-tx';
-import { PublicBookAppointmentDto, PublicOtpRequestDto } from './booking.dto';
+import { PublicBookAppointmentDto, PublicDepositDto, PublicOtpRequestDto } from './booking.dto';
 import { RecordStore } from '../../../shared/ops-db/record-store';
 
 /** How far ahead customers may book online. */
@@ -61,6 +62,7 @@ export class HairBookingService {
     private readonly customers: HairCustomersService,
     private readonly notifications: HairNotificationsService,
     private readonly sms: HairSmsService,
+    @Optional() private readonly payments?: PaymentsService,
   ) {}
 
   info(slug: string) {
@@ -231,7 +233,11 @@ export class HairBookingService {
   }
 
   getAppointment(slug: string, id: string, token: string) {
-    return this.withSalon(slug, false, async (salon) => this.view(await this.authorized(id, token, salon), salon));
+    return this.withSalon(slug, false, async (salon) => {
+      const appointment = await this.authorized(id, token, salon);
+      const cardAvailable = this.depositDue(appointment) > 0 ? ((await this.payments?.tenantCardAvailable()) ?? false) : false;
+      return this.view(appointment, salon, undefined, cardAvailable);
+    });
   }
 
   /** Customer cancellation via the booking link, only until `cancellationHoursBefore` (R-009). */
@@ -259,6 +265,62 @@ export class HairBookingService {
       });
       return this.view(updated, salon);
     });
+  }
+
+  /**
+   * Starts the online deposit payment (R-016) for a booked appointment. The money goes to the
+   * salon's own iyzico account; the amount is the appointment's deposit, never the request's.
+   * Returns the iyzico payment page URL; iyzico sends the browser back to the confirmation page.
+   */
+  startDeposit(slug: string, id: string, token: string, dto: PublicDepositDto, clientIp: string, origin?: string) {
+    return this.withSalon(slug, false, async (salon) => {
+      const appointment = await this.authorized(id, token, salon);
+      const due = this.depositDue(appointment);
+      if (due <= 0) throw hairPrecondition('Bu randevu için ödenecek kapora yok.');
+      if (!['pending', 'confirmed'].includes(str(appointment['status']))) {
+        throw hairPrecondition('Bu randevu için artık ödeme alınamaz.');
+      }
+      if (!this.payments || !(await this.payments.tenantCardAvailable())) {
+        throw hairPrecondition('Salon online ödeme almıyor; kaporayı salonda ödeyebilirsiniz.');
+      }
+      const phone = normalizePhone(str(appointment['customerPhone']));
+      const session = await this.payments.createHairDepositCheckout({
+        appointmentId: id,
+        amountKurus: Math.round(due * 100),
+        customerId: str(appointment['customerId']),
+        buyer: {
+          name: dto.name.trim(),
+          surname: dto.surname.trim(),
+          // iyzico requires a national id; customers are not asked for it (iyzico's documented placeholder).
+          identityNumber: dto.identityNumber ?? '11111111111',
+          email: dto.email.trim(),
+          gsmNumber: phone ?? '+905000000000',
+          address: str(salon.branch['address']) || str(salon.branch['name']) || 'Türkiye',
+          city: str(salon.branch['city']) || 'İstanbul',
+          country: 'Turkey',
+        },
+        ip: clientIp === 'unknown' ? '127.0.0.1' : clientIp,
+        origin,
+        returnPath: `/booking/${encodeURIComponent(slug)}/confirm?id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`,
+      });
+      return { paymentSessionId: session.id, paymentPageUrl: session.paymentPageUrl ?? null };
+    });
+  }
+
+  /** Result of a deposit payment for the confirmation page (re-checks with iyzico when asked). */
+  depositStatus(slug: string, id: string, token: string, sessionId: string, reconcile: boolean) {
+    return this.withSalon(slug, false, async (salon) => {
+      await this.authorized(id, token, salon);
+      if (!this.payments) throw hairPrecondition('Online ödeme kullanılamıyor.');
+      const result = await this.payments.hairDepositSession(sessionId, id, reconcile);
+      const appointment = await this.authorized(id, token, salon);
+      return { ...result, appointment: this.view(appointment, salon, undefined, true) };
+    });
+  }
+
+  private depositDue(appointment: HairDoc): number {
+    const deposit = num(appointment['depositAmount']);
+    return deposit > 0 && !num(appointment['depositPaidAmount']) ? deposit : 0;
   }
 
   // ── helpers ──
@@ -418,7 +480,7 @@ export class HairBookingService {
   }
 
   /** Booking view for the customer — the phone number is masked. */
-  private view(appointment: HairDoc, salon: SalonContext, token?: string) {
+  private view(appointment: HairDoc, salon: SalonContext, token?: string, cardAvailable?: boolean) {
     const services = Array.isArray(appointment['services']) ? (appointment['services'] as HairDoc[]) : [];
     return {
       id: appointment.id,
@@ -436,6 +498,9 @@ export class HairBookingService {
       })),
       totalPrice: num(appointment['totalPrice']),
       depositAmount: num(appointment['depositAmount']) || undefined,
+      depositPaidAmount: num(appointment['depositPaidAmount']) || undefined,
+      depositPaidAt: str(appointment['depositPaidAt']) || undefined,
+      ...(cardAvailable !== undefined ? { depositPayable: cardAvailable && this.depositDue(appointment) > 0 && ['pending', 'confirmed'].includes(str(appointment['status'])) } : {}),
       customerName: str(appointment['customerName']),
       customerPhoneMasked: maskPhone(str(appointment['customerPhone'])),
       branchName: str(salon.branch['name']),
