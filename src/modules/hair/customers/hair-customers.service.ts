@@ -16,6 +16,8 @@ import {
   CONSENT_FIELDS,
   ConsentChannel,
   CreateHairCustomerDto,
+  GENDERS,
+  ImportHairCustomerRowDto,
   MergeHairCustomerDto,
   UpdateHairCustomerDto,
 } from './customer.dto';
@@ -111,6 +113,45 @@ export class HairCustomersService {
     await this.store.audit('hairCustomers', 'create', ref.id, null, doc);
     await this.logConsents(ref.id, null, doc, dto.consentChannel ?? (doc['source'] === 'online' ? 'online' : 'panel'));
     return doc;
+  }
+
+  /**
+   * Spreadsheet import: creates each row as a customer. Rows with a phone that already exists are
+   * skipped (never overwritten). Consents are not imported: a file is no proof of consent (KVKK/İYS).
+   */
+  async importMany(rows: ImportHairCustomerRowDto[]) {
+    const created: string[] = [];
+    const skipped: { row: number; reason: string; duplicate?: boolean }[] = [];
+    for (const [index, row] of rows.entries()) {
+      const reason = importRowProblem(row);
+      if (reason) {
+        skipped.push({ row: index, reason });
+        continue;
+      }
+      try {
+        const doc = await this.create({
+          firstName: row.firstName!.trim(),
+          lastName: (row.lastName ?? '').trim(),
+          phone: row.phone!,
+          email: row.email?.trim() || undefined,
+          gender: (row.gender || undefined) as CreateHairCustomerDto['gender'],
+          birthDate: row.birthDate || undefined,
+          notes: row.notes?.trim() || undefined,
+          allergies: row.allergies?.trim() || undefined,
+          tags: row.tags?.map((t) => t.trim()).filter(Boolean),
+          source: 'walk-in',
+        });
+        created.push(doc.id);
+      } catch (error) {
+        const duplicate = error instanceof AppException && error.code === ErrorCode.DUPLICATE_PHONE;
+        skipped.push({
+          row: index,
+          reason: duplicate ? 'Bu telefonla kayıtlı müşteri var.' : (error as Error).message || 'Kaydedilemedi.',
+          ...(duplicate ? { duplicate: true } : {}),
+        });
+      }
+    }
+    return { created: created.length, skipped };
   }
 
   /** Customer with this phone, or a new one (public booking). Returns the customer doc. */
@@ -420,6 +461,18 @@ export class HairCustomersService {
       if (lock?.['customerId'] === customerId) tx.delete(ref);
     });
   }
+}
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Why a spreadsheet row cannot be imported, or '' when it can. */
+export function importRowProblem(row: ImportHairCustomerRowDto): string {
+  if (!row.firstName?.trim()) return 'Ad boş.';
+  if (!normalizePhone(row.phone)) return 'Telefon geçersiz.';
+  if (row.email?.trim() && !EMAIL.test(row.email.trim())) return 'E-posta geçersiz.';
+  if (row.birthDate && !isDateId(row.birthDate)) return 'Doğum tarihi YYYY-AA-GG olmalı.';
+  if (row.gender && !(GENDERS as readonly string[]).includes(row.gender)) return 'Cinsiyet geçersiz.';
+  return '';
 }
 
 function requirePhone(input: string): string {

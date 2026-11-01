@@ -4,7 +4,7 @@ import { RequireModule } from '../../../shared/authorization/module.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { HairGuards } from '../shared/hair-guards';
 import { HairListQueryDto } from '../shared/hair-list.dto';
-import { CreateHairCustomerDto, MergeHairCustomerDto, UpdateHairCustomerDto } from './customer.dto';
+import { CreateHairCustomerDto, ImportHairCustomersDto, MergeHairCustomerDto, UpdateHairCustomerDto } from './customer.dto';
 import { HairCustomersService } from './hair-customers.service';
 
 @ApiTags('hair-customers')
@@ -56,6 +56,13 @@ export class HairCustomersController {
   @ApiOperation({ summary: 'Create a customer (phone unique per salon)' })
   create(@Body() dto: CreateHairCustomerDto) {
     return this.customers.create(dto);
+  }
+
+  @Post('import')
+  @RequirePermission('hairCustomers', 'create')
+  @ApiOperation({ summary: 'Import up to 100 spreadsheet rows; existing phones are skipped, consents are not imported' })
+  importMany(@Body() dto: ImportHairCustomersDto) {
+    return this.customers.importMany(dto.rows);
   }
 
   @Patch(':id')

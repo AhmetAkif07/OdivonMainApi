@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -10,6 +12,7 @@ import {
   Length,
   Matches,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
 import { DATE_ID } from '../shared/hair-dto';
 
@@ -143,4 +146,29 @@ export class MergeHairCustomerDto {
   @ApiProperty({ description: 'Duplicate customer merged INTO the path customer, then removed' })
   @IsString()
   sourceId!: string;
+}
+
+/** One spreadsheet row; each row is checked on its own so one bad row does not stop the import. */
+export class ImportHairCustomerRowDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) firstName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(80) lastName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(32) phone?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) email?: string;
+  @ApiPropertyOptional({ enum: GENDERS }) @IsOptional() @IsString() @MaxLength(10) gender?: string;
+  @ApiPropertyOptional({ example: '1990-05-15' }) @IsOptional() @IsString() @MaxLength(10) birthDate?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) allergies?: string;
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(40, { each: true })
+  tags?: string[];
+}
+
+export class ImportHairCustomersDto {
+  @ApiProperty({ type: [ImportHairCustomerRowDto], description: 'At most 100 rows per call' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ImportHairCustomerRowDto)
+  rows!: ImportHairCustomerRowDto[];
 }
