@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Optional, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequireModule } from '../../../shared/authorization/module.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
@@ -7,6 +7,7 @@ import { HairListQueryDto } from '../shared/hair-list.dto';
 import { HairNotificationsService } from './hair-notifications.service';
 import { SendHairNotificationDto } from './notification.dto';
 import { HairSmsService } from './sms/hair-sms.service';
+import { HairWhatsAppService } from './whatsapp/hair-whatsapp.service';
 
 /** Any hair staff member may read their own / their branch's notifications (no permission key). */
 @ApiTags('hair-notifications')
@@ -18,6 +19,7 @@ export class HairNotificationsController {
   constructor(
     private readonly notifications: HairNotificationsService,
     private readonly sms: HairSmsService,
+    @Optional() private readonly whatsapp?: HairWhatsAppService,
   ) {}
 
   @Get()
@@ -40,9 +42,9 @@ export class HairNotificationsController {
 
   @Get('sms-status')
   @RequirePermission('hairSettings', 'view')
-  @ApiOperation({ summary: '{ configured, provider } of the SMS gateway (credentials are server env only)' })
+  @ApiOperation({ summary: '{ configured, provider, whatsapp } of the SMS / WhatsApp gateways (credentials are server env only)' })
   smsStatus() {
-    return this.sms.status();
+    return { ...this.sms.status(), whatsapp: this.whatsapp?.status() ?? { configured: false, provider: 'none' } };
   }
 
   @Post('send')
