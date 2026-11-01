@@ -257,6 +257,7 @@ export class HairPosService {
             customerName,
             packageId: planId,
             packageName: str(plan['name']),
+            kind: str(plan['kind']) || 'package',
             services: Array.isArray(plan['services']) ? plan['services'] : [],
             totalSessions: num(plan['totalSessions']),
             remainingSessions: num(plan['totalSessions']),

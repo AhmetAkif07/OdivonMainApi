@@ -13,6 +13,7 @@ import { dateIdInTz } from '../shared/hair-time';
 import { fullName, live, matchesSearch, num, str } from '../shared/hair-tx';
 import {
   CreateHairPackageDto,
+  RenewCustomerPackageDto,
   SellCustomerPackageDto,
   UpdateCustomerPackageDto,
   UpdateHairPackageDto,
@@ -20,6 +21,16 @@ import {
 
 const PACKAGE_NOT_FOUND = 'Paket bulunamadı.';
 const CUSTOMER_PACKAGE_NOT_FOUND = 'Müşteri paketi bulunamadı.';
+
+/**
+ * Next period of a membership: continues from the current end date while it is still running,
+ * otherwise starts today. Unused sessions do not carry over.
+ */
+export function nextMembershipPeriod(current: { endDate?: string }, validityDays: number, today: string) {
+  const end = str(current.endDate);
+  const startDate = end && end >= today ? end : today;
+  return { startDate, endDate: addDays(startDate, validityDays) };
+}
 
 @Injectable()
 export class HairPackagesService {
@@ -134,6 +145,7 @@ export class HairPackagesService {
         customerName,
         packageId: dto.packageId,
         packageName: str(plan['name']),
+        kind: str(plan['kind']) || 'package',
         services: Array.isArray(plan['services']) ? plan['services'] : [],
         totalSessions: num(plan['totalSessions']),
         remainingSessions: num(plan['totalSessions']),
@@ -172,6 +184,85 @@ export class HairPackagesService {
         packageId: dto.packageId,
         price: outcome.doc['price'],
       });
+    }
+    return outcome.doc;
+  }
+
+  /** Renews a membership for one more period at the plan's current price (optionally with payment). */
+  async renew(id: string, dto: RenewCustomerPackageDto) {
+    const actor = await this.store.actorOrThrow();
+    const payments = assertPayments(dto.payments ?? [], { allowEmpty: true });
+    const existing = await this.store.getOrThrow(TENANT_COLLECTION.hairCustomerPackages, id, CUSTOMER_PACKAGE_NOT_FOUND);
+    const branchId =
+      dto.branchId ||
+      str(existing['branchId']) ||
+      (payments.length > 0 ? await this.defaultBranch(str(existing['customerId']), actor.branchIds) : undefined);
+    if (branchId) this.store.assertBranchAccess(actor, branchId);
+    if (payments.length > 0 && !branchId) throw hairInvalid('Ödeme alınacaksa branchId zorunludur.');
+    const today = dateIdInTz(await this.store.timeZone());
+    const userId = this.store.userId();
+    const pkgRef = this.store.ref(TENANT_COLLECTION.hairCustomerPackages, id);
+
+    const outcome = await this.store.runTransaction(async (tx) => {
+      const idem = await idempotency<HairDoc>(tx, this.store, 'membershipRenewal', dto.idempotencyKey, { id, ...dto });
+      if (idem.replay) return { doc: idem.replay, replay: true };
+      const current = live(await tx.get(pkgRef));
+      if (!current) throw hairNotFound(CUSTOMER_PACKAGE_NOT_FOUND);
+      if (str(current['kind']) !== 'membership') throw hairPrecondition('Yalnızca üyelikler yenilenebilir.');
+      if (current['status'] === 'cancelled') throw hairPrecondition('İptal edilmiş üyelik yenilenemez.');
+      const plan = live(await tx.get(this.store.ref(TENANT_COLLECTION.hairPackages, str(current['packageId']))));
+      const customerRef = this.store.ref(TENANT_COLLECTION.hairCustomers, str(current['customerId']));
+      const customer = payments.length > 0 ? live(await tx.get(customerRef)) : null;
+      const price = plan ? num(plan['price']) : num(current['price']);
+      const validity = plan ? num(plan['validityDays']) : 30;
+      const sessions = plan ? num(plan['totalSessions']) : num(current['totalSessions']);
+      if (payments.length > 0) {
+        const paid = round2(payments.reduce((sum, p) => sum + p.amount, 0));
+        if (Math.abs(paid - price) > MONEY_EPSILON) {
+          throw hairPrecondition(`Ödeme toplamı (${paid}) üyelik ücretine (${price}) eşit olmalı.`);
+        }
+        await assertCashAllowed(tx, this.store, branchId!, today, payments);
+      }
+      const now = new Date().toISOString();
+      const period = nextMembershipPeriod({ endDate: str(current['endDate']) }, validity, today);
+      const update = {
+        ...period,
+        status: 'active',
+        totalSessions: sessions,
+        remainingSessions: sessions,
+        price,
+        renewCount: num(current['renewCount']) + 1,
+        lastRenewedAt: now,
+        renewalNoticeAt: null,
+        paid: payments.length > 0,
+        updatedAt: now,
+        updatedBy: userId,
+      };
+      tx.update(pkgRef, update);
+      if (payments.length > 0) {
+        const paymentRef = this.store.newRef(TENANT_COLLECTION.hairPayments);
+        tx.set(paymentRef, {
+          ...createBaseFields(paymentRef.id, userId, now),
+          sessionId: null,
+          customerPackageId: id,
+          customerId: str(current['customerId']),
+          customerName: str(current['customerName']),
+          branchId,
+          staffId: dto.staffId ?? null,
+          lines: payments,
+          totalAmount: price,
+          date: today,
+          notes: `Üyelik yenileme: ${str(current['packageName'])}`,
+          isRefund: false,
+        });
+        if (customer) tx.update(customerRef, { totalSpent: round2(num(customer['totalSpent']) + price), updatedAt: now });
+      }
+      const doc = { ...current, ...update } as HairDoc;
+      idem.save(doc);
+      return { doc, replay: false };
+    });
+    if (!outcome.replay) {
+      await this.store.audit('hairCustomerPackages', 'update', id, null, { renewed: true, endDate: outcome.doc['endDate'] });
     }
     return outcome.doc;
   }

@@ -62,6 +62,11 @@ export class CreateHairPackageDto {
   @Min(0)
   price!: number;
 
+  @ApiPropertyOptional({ enum: ['package', 'membership'], description: 'membership = renewed every validityDays; sessions reset on renewal' })
+  @IsOptional()
+  @IsIn(['package', 'membership'])
+  kind?: 'package' | 'membership';
+
   @ApiProperty({ description: 'Days the package is valid after purchase' })
   @IsInt()
   @Min(1)
@@ -101,6 +106,26 @@ export class SellCustomerPackageDto extends IdempotentDto {
   staffId?: string;
 
   @ApiPropertyOptional({ type: [PaymentLineDto], description: 'Collected now; must add up to the package price' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentLineDto)
+  payments?: PaymentLineDto[];
+}
+
+export class RenewCustomerPackageDto extends IdempotentDto {
+  @ApiPropertyOptional({ description: 'Required when payments are given' })
+  @IsOptional()
+  @IsString()
+  branchId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  staffId?: string;
+
+  @ApiPropertyOptional({ type: [PaymentLineDto], description: 'Collected now; must add up to the membership price' })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)

@@ -8,6 +8,7 @@ import { HairPackagesService } from './hair-packages.service';
 import {
   CreateHairPackageDto,
   SellCustomerPackageDto,
+  RenewCustomerPackageDto,
   UpdateCustomerPackageDto,
   UpdateHairPackageDto,
 } from './package.dto';
@@ -71,6 +72,13 @@ export class HairCustomerPackagesController {
   @ApiOperation({ summary: 'Sell a package to a customer (optionally with payment)' })
   sell(@Body() dto: SellCustomerPackageDto) {
     return this.packages.sell(dto);
+  }
+
+  @Post(':id/renew')
+  @RequirePermission('hairPackages', 'create')
+  @ApiOperation({ summary: 'Renew a membership for one more period (sessions reset; optional payment)' })
+  renew(@Param('id') id: string, @Body() dto: RenewCustomerPackageDto) {
+    return this.packages.renew(id, dto);
   }
 
   @Patch(':id')

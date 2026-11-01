@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { HairNotificationsService } from '../notifications/hair-notifications.service';
 import { HairAppointmentSmsService } from '../notifications/sms/hair-appointment-sms.service';
 import { HairSmsService } from '../notifications/sms/hair-sms.service';
 import { HairReviewsService } from '../reviews/hair-reviews.service';
@@ -22,7 +23,10 @@ export interface HairJobResult {
   packagesExpired: number;
   reviewRequests: number;
   rebookReminders: number;
+  membershipNotices: number;
 }
+
+const MEMBERSHIP_NOTICE_DAYS = 3;
 
 /**
  * Scheduled hair jobs (cron / POST /hair/jobs/run): appointment reminders `reminderHoursBefore`
@@ -40,6 +44,7 @@ export class HairJobsService {
     private readonly appointmentSms: HairAppointmentSmsService,
     @Optional() private readonly reviews?: HairReviewsService,
     @Optional() private readonly sms?: HairSmsService,
+    @Optional() private readonly notifications?: HairNotificationsService,
   ) {}
 
   async runAll(now = new Date()): Promise<HairJobResult> {
@@ -48,6 +53,7 @@ export class HairJobsService {
       expired: await this.expirePackages(now),
       reviews: await this.requestReviews(now),
       rebook: await this.sendRebookReminders(now),
+      memberships: await this.membershipRenewalNotices(now),
     }));
     const total = {
       tenants: results.length,
@@ -56,6 +62,7 @@ export class HairJobsService {
       packagesExpired: results.reduce((sum, r) => sum + r.expired, 0),
       reviewRequests: results.reduce((sum, r) => sum + r.reviews, 0),
       rebookReminders: results.reduce((sum, r) => sum + r.rebook, 0),
+      membershipNotices: results.reduce((sum, r) => sum + r.memberships, 0),
     };
     this.logger.log(`Hair jobs: ${JSON.stringify(total)}`);
     return total;
@@ -181,6 +188,33 @@ export class HairJobsService {
       await batch.commit();
     }
     return sent;
+  }
+
+  /**
+   * Current tenant: one in-app notice per period for memberships ending within
+   * MEMBERSHIP_NOTICE_DAYS days, so the front desk can renew them (`renewalNoticeAt` marks it).
+   */
+  async membershipRenewalNotices(now = new Date()): Promise<number> {
+    if (!this.notifications) return 0;
+    const today = dateIdInTz(await this.store.timeZone(), now);
+    const until = addDays(today, MEMBERSHIP_NOTICE_DAYS);
+    const active = await this.store.rows(TENANT_COLLECTION.hairCustomerPackages, { field: 'status', op: '==', value: 'active' });
+    const due = active.filter(
+      (p) => p['kind'] === 'membership' && !p['renewalNoticeAt'] && str(p['endDate']) >= today && str(p['endDate']) <= until,
+    );
+    const stamp = new Date().toISOString();
+    for (const p of due) {
+      const [y, m, d] = str(p['endDate']).split('-');
+      await this.notifications.notifyStaff({
+        branchId: str(p['branchId']) || null,
+        type: 'membershipRenewal',
+        title: 'Üyelik yenileme',
+        body: `${str(p['customerName'])} · ${str(p['packageName'])} üyeliği ${d}.${m}.${y} tarihinde bitiyor.`,
+        link: '/packages',
+      });
+      await this.store.ref(TENANT_COLLECTION.hairCustomerPackages, p.id).update({ renewalNoticeAt: stamp });
+    }
+    return due.length;
   }
 
   /** Current tenant: active packages whose end date has passed become `expired`. */
