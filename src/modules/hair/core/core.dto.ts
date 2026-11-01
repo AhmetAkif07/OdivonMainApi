@@ -263,6 +263,11 @@ export class UpdateHairSettingsDto {
   @IsOptional()
   @IsBoolean()
   rebookReminderEnabled?: boolean;
+
+  @ApiPropertyOptional({ description: 'E-mail appointment messages to customers with an address' })
+  @IsOptional()
+  @IsBoolean()
+  emailNotificationsEnabled?: boolean;
 }
 
 export class SaveHairBranchDto {

@@ -498,6 +498,34 @@ export class MailService {
     }
   }
 
+  /** A provider (SMTP or Hostinger Mail API) is configured. */
+  isConfigured(): boolean {
+    return Boolean(process.env.SMTP_PASS) || this.hostingerApiConfigured();
+  }
+
+  /**
+   * Plain transactional mail sent in a salon's name (appointment messages to its customers).
+   * Awaited; resolves false (never throws) when no provider is configured or sending fails.
+   */
+  async sendTenantEmail(input: { to: string; fromName: string; subject: string; html: string }): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) return false;
+    }
+    try {
+      await this.sendMessage({
+        from: { name: input.fromName.replace(/["<>]/g, '').slice(0, 60) || 'Odivon', address: fromAddress() },
+        to: input.to,
+        subject: input.subject,
+        html: input.html,
+      });
+      return true;
+    } catch (error) {
+      this.logger.error(`Salon e-postası gönderilemedi (${input.to})`, error as Error);
+      return false;
+    }
+  }
+
   sendVerificationEmail(input: SendVerificationEmailInput): Promise<boolean> {
     return runInBackground(this.deliverVerificationEmail(input));
   }

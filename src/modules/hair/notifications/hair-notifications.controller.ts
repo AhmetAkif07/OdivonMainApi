@@ -8,6 +8,7 @@ import { SmsCampaignDto } from './campaign.dto';
 import { HairCampaignService } from './hair-campaign.service';
 import { HairNotificationsService } from './hair-notifications.service';
 import { SendHairNotificationDto } from './notification.dto';
+import { HairEmailService } from './email/hair-email.service';
 import { HairSmsService } from './sms/hair-sms.service';
 import { HairWhatsAppService } from './whatsapp/hair-whatsapp.service';
 
@@ -23,6 +24,7 @@ export class HairNotificationsController {
     private readonly sms: HairSmsService,
     private readonly campaigns: HairCampaignService,
     @Optional() private readonly whatsapp?: HairWhatsAppService,
+    @Optional() private readonly email?: HairEmailService,
   ) {}
 
   @Get()
@@ -45,9 +47,13 @@ export class HairNotificationsController {
 
   @Get('sms-status')
   @RequirePermission('hairSettings', 'view')
-  @ApiOperation({ summary: '{ configured, provider, whatsapp } of the SMS / WhatsApp gateways (credentials are server env only)' })
+  @ApiOperation({ summary: '{ configured, provider, whatsapp, email } of the SMS / WhatsApp gateways (credentials are server env only)' })
   smsStatus() {
-    return { ...this.sms.status(), whatsapp: this.whatsapp?.status() ?? { configured: false, provider: 'none' } };
+    return {
+      ...this.sms.status(),
+      whatsapp: this.whatsapp?.status() ?? { configured: false, provider: 'none' },
+      email: { configured: this.email?.isConfigured() ?? false },
+    };
   }
 
   @Post('campaigns/sms')
