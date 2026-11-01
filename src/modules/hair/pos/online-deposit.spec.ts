@@ -6,7 +6,7 @@ describe('online deposit payment line', () => {
 
   it('is only accepted where the caller allows it', () => {
     expect(() => assertPayments([{ method: 'onlineDeposit', amount: 150 }])).toThrow('Geçersiz ödeme yöntemi');
-    expect(assertPayments([{ method: 'onlineDeposit', amount: 150 }], { allowOnlineDeposit: true })).toHaveLength(1);
+    expect(assertPayments([{ method: 'onlineDeposit', amount: 150 }], { allowPosOnly: true })).toHaveLength(1);
   });
 
   it('must match the deposit paid online, once', () => {

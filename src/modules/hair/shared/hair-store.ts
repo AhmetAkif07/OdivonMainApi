@@ -65,6 +65,9 @@ export interface HairSettingsDoc extends BaseDocument {
   whatsappEnabled: boolean;
   birthdayMessageEnabled: boolean;
   reengagementDays: number;
+  /** Loyalty points: customers earn `loyaltyEarnPercent` % of what they pay as points (1 point = 1 TL). */
+  loyaltyEnabled: boolean;
+  loyaltyEarnPercent: number;
   /** Only a status flag: provider secrets never live in Firestore (plan §5.12). */
   smsConfigured: boolean;
   emailConfigured: boolean;
@@ -96,6 +99,8 @@ export const DEFAULT_HAIR_SETTINGS = {
   whatsappEnabled: false,
   birthdayMessageEnabled: false,
   reengagementDays: 30,
+  loyaltyEnabled: false,
+  loyaltyEarnPercent: 5,
   smsConfigured: false,
   emailConfigured: false,
 };

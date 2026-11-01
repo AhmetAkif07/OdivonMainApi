@@ -21,6 +21,7 @@ import { assertDiscountLimit, discountLimitFor } from '../shared/discount-limit'
 import { hairForbidden, hairInvalid, hairNotFound, hairPrecondition } from '../shared/hair-errors';
 import { HairListQueryDto } from '../shared/hair-list.dto';
 import { assertPayments, PaymentLine, PaymentMethod, round2 } from '../shared/hair-money';
+import { normalizeGiftCardCode, posBalanceUse } from '../shared/loyalty';
 import { HairStaffRole } from '../shared/hair-roles';
 import { idempotency } from '../shared/hair-idempotency';
 import { HairDoc, HairStore } from '../shared/hair-store';
@@ -78,7 +79,7 @@ export class HairPosService {
   async checkout(dto: CheckoutDto) {
     const actor = await this.store.actorOrThrow();
     this.store.assertBranchAccess(actor, dto.branchId);
-    const payments = assertPayments(dto.payments ?? [], { allowEmpty: true, allowOnlineDeposit: true });
+    const payments = assertPayments(dto.payments ?? [], { allowEmpty: true, allowPosOnly: true });
     const settings = await this.store.settings();
     const discountLimit = discountLimitFor(actor.role, settings.maxDiscountPercent);
     const timeZone = await this.store.timeZone();
@@ -132,6 +133,20 @@ export class HairPosService {
         }
       }
       assertOnlineDeposit(payments, appointment);
+      const giftCardCodes = unique(payments.filter((l) => l.method === 'giftCard').map((l) => normalizeGiftCardCode(l.reference)).filter(Boolean));
+      const giftCardSnaps = await Promise.all(giftCardCodes.map((code) => tx.get(ref(TENANT_COLLECTION.hairGiftCards, code))));
+      const giftCardDocs = new Map(giftCardCodes.map((code, i) => [code, live(giftCardSnaps[i])]));
+      const balances = posBalanceUse(payments, {
+        loyaltyEnabled: settings.loyaltyEnabled === true,
+        earnPercent: num(settings.loyaltyEarnPercent),
+        customerPoints: num(customer['loyaltyPoints']),
+        giftCards: new Map([...giftCardDocs].map(([code, doc]) => [code, doc ? {
+          balance: num(doc['balance']),
+          status: str(doc['status']),
+          expiresAt: str(doc['expiresAt']) || null,
+        } : null])),
+        today,
+      });
       await assertCashAllowed(tx, this.store, dto.branchId, today, payments);
       const counterRef = ref(TENANT_COLLECTION.hairCounters, 'sessions');
       const counterSnap = await tx.get(counterRef);
@@ -293,7 +308,32 @@ export class HairPosService {
           updatedBy: userId,
         });
       }
+      for (const [code, amount] of balances.giftCards) {
+        const card = giftCardDocs.get(code)!;
+        const balance = round2(num(card['balance']) - amount);
+        tx.update(ref(TENANT_COLLECTION.hairGiftCards, code), {
+          balance,
+          ...(balance <= 0 ? { status: 'used' } : {}),
+          updatedAt: now,
+          updatedBy: userId,
+        });
+        const ledgerRef = this.store.newRef(TENANT_COLLECTION.hairLoyaltyLedger);
+        tx.set(ledgerRef, stamp(ledgerRef, {
+          kind: 'giftCard', giftCardCode: code, customerId: dto.customerId, amount: -amount, balanceAfter: balance,
+          sessionId: sessionRef.id, branchId: dto.branchId, date: today, reason: 'Satışta kullanıldı',
+        }));
+      }
+      const pointsAfter = round2(num(customer['loyaltyPoints']) - balances.pointsUsed + balances.pointsEarned);
+      for (const [amount, reason] of [[-balances.pointsUsed, 'Satışta kullanıldı'], [balances.pointsEarned, 'Satıştan kazanıldı']] as const) {
+        if (!amount) continue;
+        const ledgerRef = this.store.newRef(TENANT_COLLECTION.hairLoyaltyLedger);
+        tx.set(ledgerRef, stamp(ledgerRef, {
+          kind: 'points', customerId: dto.customerId, amount, balanceAfter: pointsAfter,
+          sessionId: sessionRef.id, branchId: dto.branchId, date: today, reason,
+        }));
+      }
       tx.update(ref(TENANT_COLLECTION.hairCustomers, dto.customerId), {
+        ...(balances.pointsUsed || balances.pointsEarned ? { loyaltyPoints: pointsAfter } : {}),
         totalVisits: num(customer['totalVisits']) + 1,
         totalSpent: round2(num(customer['totalSpent']) + priced.totalAmount),
         lastVisitDate: today,
@@ -323,6 +363,8 @@ export class HairPosService {
         })),
         packageDecrements: [...priced.packageDecrements].map(([packageId, qty]) => ({ packageId, qty })),
         soldPackageIds,
+        loyaltyPointsEarned: balances.pointsEarned,
+        loyaltyPointsUsed: balances.pointsUsed,
         refunds: [],
         refundedAmount: 0,
         date: today,

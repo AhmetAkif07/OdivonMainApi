@@ -241,6 +241,18 @@ export class UpdateHairSettingsDto {
   @Min(1)
   @Max(365)
   reengagementDays?: number;
+
+  @ApiPropertyOptional({ description: 'Loyalty points on POS sales' })
+  @IsOptional()
+  @IsBoolean()
+  loyaltyEnabled?: boolean;
+
+  @ApiPropertyOptional({ example: 5, description: 'Percent of the money paid that is earned as points (1 point = 1 TL)' })
+  @IsOptional()
+  @Type(() => Number)
+  @Min(0)
+  @Max(50)
+  loyaltyEarnPercent?: number;
 }
 
 export class SaveHairBranchDto {
