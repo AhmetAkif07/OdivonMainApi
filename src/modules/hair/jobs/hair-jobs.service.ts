@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { HairAppointmentSmsService } from '../notifications/sms/hair-appointment-sms.service';
+import { HairReviewsService } from '../reviews/hair-reviews.service';
 import { HairStore } from '../shared/hair-store';
 import { dateIdInTz } from '../shared/hair-time';
 import { live, str } from '../shared/hair-tx';
@@ -15,6 +16,7 @@ export interface HairJobResult {
   remindersSent: number;
   remindersFailed: number;
   packagesExpired: number;
+  reviewRequests: number;
 }
 
 /**
@@ -31,18 +33,21 @@ export class HairJobsService {
     private readonly tenantContext: TenantContext,
     private readonly store: HairStore,
     private readonly appointmentSms: HairAppointmentSmsService,
+    @Optional() private readonly reviews?: HairReviewsService,
   ) {}
 
   async runAll(now = new Date()): Promise<HairJobResult> {
     const results = await this.forEachHairTenant(async () => ({
       reminders: await this.sendReminders(now),
       expired: await this.expirePackages(now),
+      reviews: await this.requestReviews(now),
     }));
     const total = {
       tenants: results.length,
       remindersSent: results.reduce((sum, r) => sum + r.reminders.sent, 0),
       remindersFailed: results.reduce((sum, r) => sum + r.reminders.failed, 0),
       packagesExpired: results.reduce((sum, r) => sum + r.expired, 0),
+      reviewRequests: results.reduce((sum, r) => sum + r.reviews, 0),
     };
     this.logger.log(`Hair jobs: ${JSON.stringify(total)}`);
     return total;
@@ -96,6 +101,30 @@ export class HairJobsService {
       }
     }
     return { sent, failed };
+  }
+
+  /**
+   * Current tenant: review links for appointments completed 2–26 hours ago (one per appointment;
+   * `reviewRequestedAt` marks it). Only when the salon turned it on and SMS is configured.
+   */
+  async requestReviews(now = new Date()): Promise<number> {
+    const settings = await this.store.settings();
+    if (!settings.reviewRequestEnabled || !this.reviews || !this.appointmentSms.isConfigured()) return 0;
+    const done = await this.store.rows(TENANT_COLLECTION.hairAppointments, undefined, {
+      field: 'completedAt',
+      from: new Date(now.getTime() - 26 * 3_600_000).toISOString(),
+      to: new Date(now.getTime() - 2 * 3_600_000).toISOString(),
+    });
+    let sent = 0;
+    for (const appointment of done) {
+      if (appointment['status'] !== 'completed' || appointment['reviewRequestedAt']) continue;
+      try {
+        if ((await this.reviews.request(appointment.id, true)).smsSent) sent++;
+      } catch (error) {
+        this.logger.warn(`Review request for ${appointment.id} skipped: ${(error as Error).message}`);
+      }
+    }
+    return sent;
   }
 
   /** Current tenant: active packages whose end date has passed become `expired`. */

@@ -31,6 +31,8 @@ import { HairFormulasController } from './formulas/hair-formulas.controller';
 import { HairFormulasService } from './formulas/hair-formulas.service';
 import { HairLoyaltyController } from './loyalty/hair-loyalty.controller';
 import { HairLoyaltyService } from './loyalty/hair-loyalty.service';
+import { HairReviewsController } from './reviews/hair-reviews.controller';
+import { HairReviewsService } from './reviews/hair-reviews.service';
 import { HairInventoryController } from './inventory/hair-inventory.controller';
 import { HairInventoryService } from './inventory/hair-inventory.service';
 import { HairNotificationsController } from './notifications/hair-notifications.controller';
@@ -91,6 +93,7 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairNotificationsController,
     HairWaitlistController,
     HairLoyaltyController,
+    HairReviewsController,
     HairBookingController,
     HairJobsController,
   ],
@@ -117,6 +120,7 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairJobSecretGuard,
     HairWaitlistService,
     HairLoyaltyService,
+    HairReviewsService,
     HairBookingService,
     HairBookingThrottlerGuard,
     SubscriptionGuard,

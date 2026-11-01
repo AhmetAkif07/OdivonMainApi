@@ -68,6 +68,8 @@ export interface HairSettingsDoc extends BaseDocument {
   /** Loyalty points: customers earn `loyaltyEarnPercent` % of what they pay as points (1 point = 1 TL). */
   loyaltyEnabled: boolean;
   loyaltyEarnPercent: number;
+  /** Text the customer a review link the day after a completed appointment. */
+  reviewRequestEnabled: boolean;
   /** Only a status flag: provider secrets never live in Firestore (plan §5.12). */
   smsConfigured: boolean;
   emailConfigured: boolean;
@@ -101,6 +103,7 @@ export const DEFAULT_HAIR_SETTINGS = {
   reengagementDays: 30,
   loyaltyEnabled: false,
   loyaltyEarnPercent: 5,
+  reviewRequestEnabled: false,
   smsConfigured: false,
   emailConfigured: false,
 };

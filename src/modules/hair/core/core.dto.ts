@@ -253,6 +253,11 @@ export class UpdateHairSettingsDto {
   @Min(0)
   @Max(50)
   loyaltyEarnPercent?: number;
+
+  @ApiPropertyOptional({ description: 'SMS a review link after completed appointments' })
+  @IsOptional()
+  @IsBoolean()
+  reviewRequestEnabled?: boolean;
 }
 
 export class SaveHairBranchDto {

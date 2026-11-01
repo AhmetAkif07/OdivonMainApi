@@ -11,6 +11,8 @@ import { PUBLIC_SLUGS_COLLECTION } from '../core/hair-core.service';
 import { HairCustomersService } from '../customers/hair-customers.service';
 import { HairNotificationsService } from '../notifications/hair-notifications.service';
 import { HairSmsService } from '../notifications/sms/hair-sms.service';
+import { HairReviewsService } from '../reviews/hair-reviews.service';
+import { SubmitReviewDto } from '../reviews/review.dto';
 import { addDays, isOpenStatus } from '../shared/appointment-plan';
 import { hairInvalid, hairNotFound, hairPrecondition } from '../shared/hair-errors';
 import { maskPhone, normalizePhone } from '../shared/hair-phone';
@@ -63,7 +65,36 @@ export class HairBookingService {
     private readonly notifications: HairNotificationsService,
     private readonly sms: HairSmsService,
     @Optional() private readonly payments?: PaymentsService,
+    @Optional() private readonly reviews?: HairReviewsService,
   ) {}
+
+  /** Published reviews of the branch (rating summary and recent comments). */
+  publicReviews(slug: string) {
+    return this.withSalon(slug, false, async (salon) =>
+      this.reviews ? this.reviews.published(salon.branch.id) : { count: 0, average: 0, counts: [0, 0, 0, 0, 0], recent: [] },
+    );
+  }
+
+  reviewForm(slug: string, id: string, token: string) {
+    return this.withSalon(slug, false, async (salon) => ({
+      ...(await this.requireReviews().publicForm(id, token)),
+      tenantName: salon.tenantName,
+      branchName: str(salon.branch['name']),
+    }));
+  }
+
+  submitReview(slug: string, id: string, token: string, dto: SubmitReviewDto) {
+    return this.withSalon(slug, false, async (salon) => ({
+      ...(await this.requireReviews().submit(id, token, dto)),
+      tenantName: salon.tenantName,
+      branchName: str(salon.branch['name']),
+    }));
+  }
+
+  private requireReviews(): HairReviewsService {
+    if (!this.reviews) throw hairNotFound('Değerlendirme bulunamadı.');
+    return this.reviews;
+  }
 
   info(slug: string) {
     return this.withSalon(slug, false, async (salon) => ({

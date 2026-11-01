@@ -12,6 +12,7 @@ import {
   PublicStaffQueryDto,
   PublicTokenQueryDto,
 } from './booking.dto';
+import { SubmitReviewDto } from '../reviews/review.dto';
 import { HairBookingService } from './hair-booking.service';
 
 /** Rate-limits the public booking API per client IP, also outside production. */
@@ -106,5 +107,24 @@ export class HairBookingController {
     @Query() query: PublicDepositStatusQueryDto,
   ) {
     return this.booking.depositStatus(slug, id, query.token, sessionId, query.reconcile === '1');
+  }
+
+  @Get('reviews')
+  @ApiOperation({ summary: 'Published reviews: { count, average, counts, recent }' })
+  reviews(@Param('slug') slug: string) {
+    return this.booking.publicReviews(slug);
+  }
+
+  @Get('reviews/:id')
+  @ApiOperation({ summary: 'Review form (?token= from the review link)' })
+  reviewForm(@Param('slug') slug: string, @Param('id') id: string, @Query() query: PublicTokenQueryDto) {
+    return this.booking.reviewForm(slug, id, query.token);
+  }
+
+  @Post('reviews/:id')
+  @Throttle({ default: { limit: 10, ttl: 600_000 } })
+  @ApiOperation({ summary: 'Submit a 1–5 rating and comment (?token=)' })
+  submitReview(@Param('slug') slug: string, @Param('id') id: string, @Query() query: PublicTokenQueryDto, @Body() dto: SubmitReviewDto) {
+    return this.booking.submitReview(slug, id, query.token, dto);
   }
 }
