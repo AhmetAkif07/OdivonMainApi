@@ -42,6 +42,7 @@ import { HairCampaignService } from './notifications/hair-campaign.service';
 import { HairNotificationsService } from './notifications/hair-notifications.service';
 import { HairSmsService } from './notifications/sms/hair-sms.service';
 import { HairEmailService } from './notifications/email/hair-email.service';
+import { HairPushService } from './notifications/push/hair-push.service';
 import { HairAppointmentSmsService } from './notifications/sms/hair-appointment-sms.service';
 import { HairJobsController, HairJobSecretGuard } from './jobs/hair-jobs.controller';
 import { HairJobsService } from './jobs/hair-jobs.service';
@@ -121,6 +122,7 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairSmsService,
     HairAppointmentSmsService,
     HairEmailService,
+    HairPushService,
     HairWhatsAppService,
     HairJobsService,
     HairJobSecretGuard,

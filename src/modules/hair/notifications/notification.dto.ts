@@ -40,3 +40,14 @@ export class SendHairNotificationDto {
   @MaxLength(60)
   type?: string;
 }
+
+export class PushSubscriptionDto {
+  @ApiProperty() @IsString() @MaxLength(1000) endpoint!: string;
+  @ApiProperty() @IsString() @MaxLength(200) p256dh!: string;
+  @ApiProperty() @IsString() @MaxLength(100) auth!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) userAgent?: string;
+}
+
+export class PushUnsubscribeDto {
+  @ApiProperty() @IsString() @MaxLength(1000) endpoint!: string;
+}

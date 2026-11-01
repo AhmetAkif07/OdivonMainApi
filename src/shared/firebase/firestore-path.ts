@@ -171,6 +171,7 @@ export const TENANT_COLLECTION = {
   hairFormulas: 'hairFormulas',
   hairMedia: 'hairMedia',
   hairNotifications: 'hairNotifications',
+  hairPushSubscriptions: 'hairPushSubscriptions',
   hairWaitlist: 'hairWaitlist',
   hairGiftCards: 'hairGiftCards',
   hairLoyaltyLedger: 'hairLoyaltyLedger',

@@ -1,10 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { runInBackground } from '../../../shared/http/background';
 import { hairInvalid, hairNotFound } from '../shared/hair-errors';
 import { HairListQueryDto } from '../shared/hair-list.dto';
 import { HairActor, HairDoc, HairStore } from '../shared/hair-store';
 import { str } from '../shared/hair-tx';
 import { SendHairNotificationDto } from './notification.dto';
+import { HairPushService } from './push/hair-push.service';
 import { SMS_LOG_KIND } from './sms/hair-sms.service';
 
 const NOT_FOUND = 'Bildirim bulunamadı.';
@@ -18,7 +20,10 @@ const NOT_FOUND = 'Bildirim bulunamadı.';
 export class HairNotificationsService {
   private readonly logger = new Logger(HairNotificationsService.name);
 
-  constructor(private readonly store: HairStore) {}
+  constructor(
+    private readonly store: HairStore,
+    @Optional() private readonly push?: HairPushService,
+  ) {}
 
   async list(query: HairListQueryDto) {
     const actor = await this.store.actorOrThrow();
@@ -70,7 +75,7 @@ export class HairNotificationsService {
     if (dto.customerId) {
       await this.store.getOrThrow(TENANT_COLLECTION.hairCustomers, dto.customerId, 'Müşteri bulunamadı.');
     }
-    return this.store.createNotification('hairNotifications', {
+    const created = await this.store.createNotification('hairNotifications', {
       recipientId: dto.recipientId ?? null,
       customerId: dto.customerId,
       branchId: dto.branchId,
@@ -82,6 +87,10 @@ export class HairNotificationsService {
       sentAt: external ? null : new Date().toISOString(),
       readAt: null,
     });
+    if (!external && this.push) {
+      void runInBackground(this.push.notify({ title: dto.title, body: dto.body, recipientId: dto.recipientId, branchId: dto.branchId }));
+    }
+    return created;
   }
 
   /** Best-effort in-app broadcast to a branch's staff (low stock, online booking …); never throws. */
@@ -102,6 +111,8 @@ export class HairNotificationsService {
     } catch (error) {
       this.logger.error(`Failed to write hair notification ${input.type}`, error as Error);
     }
+    // Push runs after the response (public booking must not wait for push services).
+    if (this.push) void runInBackground(this.push.notify({ title: input.title, body: input.body, link: input.link, branchId: input.branchId, tag: input.type }));
   }
 
   private visibleTo(actor: HairActor, item: HairDoc): boolean {
