@@ -28,4 +28,15 @@ describe('SMS providers', () => {
     const provider = new NetgsmSmsProvider({ usercode: 'u', password: 'p', header: 'SALON' }, http as never);
     await expect(provider.send('+905321234567', 'x')).resolves.toMatchObject({ ok: false, error: expect.stringContaining('30') });
   });
+
+  it('sends a campaign to many numbers in one request with the İYS filter', async () => {
+    const http = jest.fn(async () => ({ ok: true, json: async () => ({ code: '00', jobid: 'J2' }) }));
+    const provider = new NetgsmSmsProvider({ usercode: 'u', password: 'p', header: 'SALON' }, http as never);
+    await provider.sendBulk(['+905321234567', '+905321234568'], 'Kampanya', { commercial: true });
+    const [, init] = http.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      iysfilter: '11',
+      messages: [{ msg: 'Kampanya', no: '905321234567' }, { msg: 'Kampanya', no: '905321234568' }],
+    });
+  });
 });

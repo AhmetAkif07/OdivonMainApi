@@ -43,6 +43,59 @@ export class HairSmsService {
     return { configured: this.provider.isConfigured(), provider: this.provider.name };
   }
 
+  /**
+   * Campaign (ticari ileti) to many customers: one gateway request per 500 numbers, marked
+   * commercial so the gateway filters by İYS. Every recipient gets a log row (type `campaign`).
+   */
+  async sendCampaign(input: { campaignId: string; text: string; recipients: { to: string; customerId: string }[] }) {
+    let sent = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (let start = 0; start < input.recipients.length; start += 500) {
+      const chunk = input.recipients.slice(start, start + 500);
+      const result = this.provider.sendBulk
+        ? await this.provider.sendBulk(chunk.map((r) => r.to), input.text, { commercial: true })
+        : { ok: false, error: 'SMS sağlayıcısı toplu gönderimi desteklemiyor.' };
+      if (result.ok) sent += chunk.length;
+      else {
+        failed += chunk.length;
+        if (result.error) errors.push(result.error);
+        this.logger.warn(`Campaign ${input.campaignId} chunk failed: ${result.error}`);
+      }
+      const now = new Date().toISOString();
+      try {
+        const batch = this.store.db.batch();
+        for (const recipient of chunk) {
+          const ref = this.store.newRef(TENANT_COLLECTION.hairNotifications);
+          batch.set(ref, this.store.stamp(ref, {
+            kind: SMS_LOG_KIND,
+            recipientId: null,
+            channel: 'sms',
+            type: 'campaign',
+            campaignId: input.campaignId,
+            customerId: recipient.customerId,
+            branchId: null,
+            appointmentId: null,
+            to: recipient.to,
+            toMasked: maskPhone(recipient.to),
+            title: 'campaign',
+            body: input.text,
+            provider: this.provider.name,
+            providerMessageId: result.providerMessageId ?? null,
+            status: result.ok ? 'sent' : 'failed',
+            error: result.error ?? null,
+            sentAt: result.ok ? now : null,
+            readAt: null,
+          }));
+        }
+        await batch.commit();
+      } catch (error) {
+        this.logger.error(`Failed to log campaign ${input.campaignId}`, error as Error);
+      }
+    }
+    return { sent, failed, error: errors[0] };
+  }
+
   async send(message: SmsMessage): Promise<{ ok: boolean; logId: string; error?: string }> {
     const result = await this.provider.send(message.to, message.text);
     if (!result.ok) this.logger.warn(`SMS ${message.type} failed: ${result.error}`);

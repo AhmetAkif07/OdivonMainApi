@@ -4,6 +4,8 @@ import { RequireModule } from '../../../shared/authorization/module.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { HairGuards } from '../shared/hair-guards';
 import { HairListQueryDto } from '../shared/hair-list.dto';
+import { SmsCampaignDto } from './campaign.dto';
+import { HairCampaignService } from './hair-campaign.service';
 import { HairNotificationsService } from './hair-notifications.service';
 import { SendHairNotificationDto } from './notification.dto';
 import { HairSmsService } from './sms/hair-sms.service';
@@ -19,6 +21,7 @@ export class HairNotificationsController {
   constructor(
     private readonly notifications: HairNotificationsService,
     private readonly sms: HairSmsService,
+    private readonly campaigns: HairCampaignService,
     @Optional() private readonly whatsapp?: HairWhatsAppService,
   ) {}
 
@@ -45,6 +48,13 @@ export class HairNotificationsController {
   @ApiOperation({ summary: '{ configured, provider, whatsapp } of the SMS / WhatsApp gateways (credentials are server env only)' })
   smsStatus() {
     return { ...this.sms.status(), whatsapp: this.whatsapp?.status() ?? { configured: false, provider: 'none' } };
+  }
+
+  @Post('campaigns/sms')
+  @RequirePermission('hairSettings', 'update')
+  @ApiOperation({ summary: 'Bulk SMS (ticari ileti) to customers with İYS consent; dryRun=true only counts' })
+  campaign(@Body() dto: SmsCampaignDto) {
+    return this.campaigns.send(dto);
   }
 
   @Post('send')

@@ -11,6 +11,11 @@ export interface SmsProvider {
   isConfigured(): boolean;
   /** `to` is E.164 (`+905321234567`). */
   send(to: string, text: string): Promise<SmsSendResult>;
+  /**
+   * One text to many numbers in one request. `commercial` marks a campaign (ticari ileti): the
+   * gateway checks each number against İYS and drops those without consent.
+   */
+  sendBulk?(to: string[], text: string, options: { commercial: boolean }): Promise<SmsSendResult>;
 }
 
 /** Stand-in when no gateway is configured: every send fails without leaving the process. */
@@ -32,6 +37,8 @@ export interface NetgsmConfig {
   /** Approved sender name (başlık). */
   header: string;
   apiUrl?: string;
+  /** Netgsm `iysfilter` for commercial sends: `11` = to individuals (default), `12` = to merchants. */
+  iysFilter?: string;
 }
 
 const NETGSM_SEND_URL = 'https://api.netgsm.com.tr/sms/rest/v2/send';
@@ -54,6 +61,14 @@ export class NetgsmSmsProvider implements SmsProvider {
   }
 
   async send(to: string, text: string): Promise<SmsSendResult> {
+    return this.post([to], text, null);
+  }
+
+  async sendBulk(to: string[], text: string, options: { commercial: boolean }): Promise<SmsSendResult> {
+    return this.post(to, text, options.commercial ? (this.config.iysFilter || '11') : null);
+  }
+
+  private async post(to: string[], text: string, iysFilter: string | null): Promise<SmsSendResult> {
     if (!this.isConfigured()) return { ok: false, error: 'Netgsm yapılandırılmamış.' };
     const auth = Buffer.from(`${this.config.usercode}:${this.config.password}`).toString('base64');
     try {
@@ -63,7 +78,8 @@ export class NetgsmSmsProvider implements SmsProvider {
         body: JSON.stringify({
           msgheader: this.config.header,
           encoding: 'TR',
-          messages: [{ msg: text, no: to.replace(/^\+/, '') }],
+          messages: to.map((no) => ({ msg: text, no: no.replace(/^\+/, '') })),
+          ...(iysFilter ? { iysfilter: iysFilter } : {}),
         }),
         signal: AbortSignal.timeout(NETGSM_TIMEOUT_MS),
       });
@@ -85,6 +101,7 @@ export function smsProviderFromEnv(env: NodeJS.ProcessEnv = process.env): SmsPro
       password: env['NETGSM_PASSWORD'] ?? '',
       header: env['NETGSM_HEADER'] ?? '',
       apiUrl: env['NETGSM_API_URL'],
+      iysFilter: env['NETGSM_IYS_FILTER'],
     });
   }
   return new DisabledSmsProvider();
