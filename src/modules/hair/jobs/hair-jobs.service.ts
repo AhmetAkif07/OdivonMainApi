@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { reportError } from '../../../shared/monitoring/sentry-reporter';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { HairNotificationsService } from '../notifications/hair-notifications.service';
 import { HairAppointmentSmsService } from '../notifications/sms/hair-appointment-sms.service';
@@ -251,6 +252,7 @@ export class HairJobsService {
         );
       } catch (error) {
         this.logger.error(`Hair job failed for tenant ${doc.id}`, error as Error);
+        reportError({ error, tags: { tenantId: doc.id, module: 'hair', job: 'hair-jobs' } });
       }
     }
     return results;

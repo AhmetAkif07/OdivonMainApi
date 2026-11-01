@@ -12,6 +12,7 @@ import { ErrorCode } from './error-codes';
 import { ErrorLogService } from './error-log.service';
 import { opsDatabase } from '../ops-db/ops-db';
 import { RequestWithTenant } from '../tenancy/tenant.context';
+import { reportError } from '../monitoring/sentry-reporter';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -68,6 +69,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     this.logger.error(exception);
+    if (!isQuotaExceeded(exception)) {
+      reportError({
+        error: exception,
+        userId: request.currentUser?.userId,
+        tags: { tenantId: request.currentUser?.tenantId, module: request.currentUser?.modules?.[0], requestId },
+        request: { method: request.method, path: request.originalUrl || request.url },
+      });
+    }
 
     const stack = exception instanceof Error ? exception.stack : undefined;
     const message = exception instanceof Error ? exception.message : String(exception);
