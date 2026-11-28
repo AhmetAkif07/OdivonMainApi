@@ -94,6 +94,12 @@ describe('SaasPricingService', () => {
     expect(await service.price('pro', 'yearly', 'farm')).toBe(6990);
   });
 
+  it('charges diet its own package prices (Klinik = enterprise)', async () => {
+    expect(await service.price('starter', 'monthly', 'diet')).toBe(499);
+    expect(await service.price('pro', 'yearly', 'diet')).toBe(9996);
+    expect(await service.price('enterprise', 'monthly', 'diet')).toBe(1999);
+  });
+
   it('can stop selling one billing cycle with null', async () => {
     await service.update('starter', { yearly: null }, 'a');
     expect((await service.priceMap('gym')).starter).toEqual({ monthly: 1490 });

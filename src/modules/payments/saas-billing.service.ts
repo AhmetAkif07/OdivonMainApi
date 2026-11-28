@@ -75,6 +75,9 @@ export class SaasBillingService {
     const state = effectiveSubscription(tenant ?? {});
     return {
       ...state,
+      planId: tenant?.planId ?? null,
+      billingCycle: tenant?.billingCycle ?? null,
+      trialEndsAt: tenant?.trialEndsAt ?? null,
       graceDays: SAAS_GRACE_DAYS,
       daysLeft: state.subscriptionEndsAt ? daysUntil(state.subscriptionEndsAt, gymToday()) : null,
     };

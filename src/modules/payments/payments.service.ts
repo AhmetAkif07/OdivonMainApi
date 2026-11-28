@@ -45,6 +45,8 @@ const DEFAULT_RETURN_ORIGINS = [
   'https://vet.odivon.com',
   'https://hair.odivon.com',
   'https://odivonprohair.dogangns-98.workers.dev',
+  'https://diet.odivon.com',
+  'https://odivon-diet.dogangns-98.workers.dev',
   'http://localhost:4200',
 ];
 
@@ -58,6 +60,7 @@ const PRODUCT_HOME: Partial<Record<string, string>> = {
   farm: 'https://farm.odivon.com',
   rentacar: 'https://rent.odivon.com',
   parking: 'https://park.odivon.com',
+  diet: 'https://diet.odivon.com',
 };
 
 /** Live panel for a payment, from its source (SaaS payments use the tenant's product). */
