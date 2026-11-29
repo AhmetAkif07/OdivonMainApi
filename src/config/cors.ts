@@ -33,6 +33,7 @@ export const DEFAULT_CORS_ORIGINS: readonly string[] = [
   'https://park.odivon.com',
   'https://diet.odivon.com',
   'https://kids.odivon.com',
+  'https://driving.odivon.com',
 ];
 
 /** Local dev servers (`ng serve` on :4200 and friends) on any port. */

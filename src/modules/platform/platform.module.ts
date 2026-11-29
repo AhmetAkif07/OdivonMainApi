@@ -23,6 +23,7 @@ import { PlatformDashboardService } from './dashboard/dashboard.service';
 import { PlatformDashboardController } from './dashboard/dashboard.controller';
 import { PlatformTenantsService } from './tenants/tenants.service';
 import { PlatformTenantsController } from './tenants/tenants.controller';
+import { PlatformTenantPurgeService } from './tenants/tenant-purge.service';
 import { PlatformUsersService } from './users/users.service';
 import { PlatformUsersController } from './users/users.controller';
 import { PlatformRevenueService } from './revenue/revenue.service';
@@ -104,6 +105,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     PlatformDemosService,
     PlatformErrorLogsService,
     PlatformOrphanTenantsService,
+    PlatformTenantPurgeService,
     PlatformPaymentsService,
     HostingerMailClient,
     CrmDirectoryService,

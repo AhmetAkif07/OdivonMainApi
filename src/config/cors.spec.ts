@@ -7,6 +7,7 @@ describe('CORS origins', () => {
     expect(isCorsOriginAllowed('https://hair.odivon.com', allowed)).toBe(true);
     expect(isCorsOriginAllowed('https://beauty.odivon.com', allowed)).toBe(true);
     expect(isCorsOriginAllowed('https://farm.odivon.com', allowed)).toBe(true);
+    expect(isCorsOriginAllowed('https://driving.odivon.com', allowed, false)).toBe(true);
     expect(isCorsOriginAllowed('http://localhost:4200', allowed)).toBe(true);
     expect(isCorsOriginAllowed('http://127.0.0.1:8080', allowed)).toBe(true);
   });

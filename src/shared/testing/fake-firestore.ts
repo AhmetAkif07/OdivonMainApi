@@ -127,6 +127,18 @@ export class FakeDocRef {
     this.db.docs.delete(this.path);
   }
 
+  /** Direct sub-collections that hold at least one document, like Firestore's listCollections. */
+  async listCollections() {
+    const prefix = `${this.path}/`;
+    const names = new Set<string>();
+    for (const key of this.db.docs.keys()) {
+      if (!key.startsWith(prefix)) continue;
+      const parts = key.slice(prefix.length).split('/');
+      if (parts.length === 2) names.add(parts[0]);
+    }
+    return [...names].map((name) => this.db.collection(`${this.path}/${name}`));
+  }
+
   applyUpdate(data: Data) {
     const current = this.db.docs.get(this.path);
     if (!current) throw firestoreError(5, '5 NOT_FOUND');

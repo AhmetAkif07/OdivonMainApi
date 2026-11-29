@@ -70,3 +70,13 @@ export class SuspendTenantDto {
   @IsString()
   reason?: string;
 }
+
+export class PurgeTenantStepDto {
+  /** The tenant's name typed by the admin; must match before anything is deleted. */
+  @IsString()
+  confirmName!: string;
+
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
