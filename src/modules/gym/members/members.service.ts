@@ -1,7 +1,6 @@
-import { GymInfoService } from '../info/gym-info.service';
 import { Logger } from '@nestjs/common';
-import { MailService } from '../../../shared/mail/mail.service';
-import { GymMailTemplateService } from '../mail-template/gym-mail-template.service';
+import { runInBackground } from '../../../shared/http/background';
+import { MemberCrmService } from './member-crm.service';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { paginateInMemory } from '../../../shared/http/paginate-memory';
@@ -120,35 +119,20 @@ export class MembersService {
     return member;
   }
 
-  private async sendMemberWelcomeSafely(member: GymMember, rawPassword?: string) {
+  /** Fire-and-forget on sign-up; the CRM service sends and records it (also kept alive on Workers). */
+  private sendMemberWelcomeSafely(member: GymMember, rawPassword?: string) {
+    let crm: MemberCrmService | null = null;
     try {
-      if (!member?.email) return;
-
-      const gymInfoService = this.moduleRef.get(GymInfoService, { strict: false });
-      const mailTemplateService = this.moduleRef.get(GymMailTemplateService, { strict: false });
-      const mailService = this.moduleRef.get(MailService, { strict: false });
-
-      const gymInfo = await gymInfoService?.get().catch(() => null);
-      const tenantName = gymInfo?.businessName || 'Spor Salonu';
-      const template = await mailTemplateService?.getTemplate().catch(() => null);
-
-      if (template && !template.enabled) {
-        return;
-      }
-
-      await mailService?.sendMemberWelcomeEmail({
-        to: member.email,
-        displayName: member.displayName || 'Değerli Üyemiz',
-        tenantName,
-        password: rawPassword,
-        memberNumber: member.memberNumber || member.id,
-        template,
-      });
-    } catch (err: any) {
-      this.logger.error(
-        `Yeni üye karşılama e-postası gönderilemedi (${member?.email}): ${err?.message || err}`,
-      );
+      crm = this.moduleRef.get(MemberCrmService, { strict: false });
+    } catch {
+      crm = null;
     }
+    if (!crm) return;
+    void runInBackground(
+      crm.sendWelcome(member, { password: rawPassword, trigger: 'signup' }).catch((err: any) => {
+        this.logger.error(`Yeni üye karşılama e-postası gönderilemedi (${member?.email}): ${err?.message || err}`);
+      }),
+    );
   }
 }
 

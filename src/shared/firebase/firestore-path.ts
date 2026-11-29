@@ -110,6 +110,8 @@ export const TENANT_COLLECTION = {
   gymReceivables: 'gymReceivables',
   gymAuditLogs: 'gymAuditLogs',
   gymReminders: 'gymReminders',
+  /** Messages sent to one member (welcome e-mail, WhatsApp/phone contact) for the member CRM tab. */
+  gymMemberMessages: 'gymMemberMessages',
   gymReminderSettings: 'gymReminderSettings',
   gymAccessSettings: 'gymAccessSettings',
   gymReferralSettings: 'gymReferralSettings',
