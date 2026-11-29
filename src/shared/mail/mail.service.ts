@@ -8,6 +8,7 @@ import {
   buildModuleWelcomeEmail,
   buildStaffInviteEmail,
   DietPortalInviteInput,
+  escapeHtml,
   ModuleWelcomeInput,
   StaffInviteInput,
   WelcomeModule,
@@ -420,12 +421,33 @@ export class MailService {
     }
 
     const brand = input.module === 'gym' ? 'OdivonGYM' : MODULE_VERIFICATION_NAMES[input.module];
-    const tenantLabel = input.module === 'gym' ? 'Salon Adı' : input.module === 'vet' ? 'Klinik Adı' : input.module === 'farm' ? 'Çiftlik Adı' : 'İşletme Adı';
-    const accountDescription = input.module === 'gym' ? 'spor salonunuz' : input.module === 'vet' ? 'kliniğiniz' : input.module === 'farm' ? 'çiftliğiniz' : 'işletmeniz';
+    const tenantLabel =
+      input.module === 'gym'
+        ? 'Salon Adı'
+        : input.module === 'vet'
+          ? 'Klinik Adı'
+          : input.module === 'farm'
+            ? 'Çiftlik Adı'
+            : input.module === 'drivingschool'
+              ? 'Kurs Adı'
+              : 'İşletme Adı';
+    const accountDescription =
+      input.module === 'gym'
+        ? 'spor salonunuz'
+        : input.module === 'vet'
+          ? 'kliniğiniz'
+          : input.module === 'farm'
+            ? 'çiftliğiniz'
+            : input.module === 'drivingschool'
+              ? 'sürücü kursunuz'
+              : 'işletmeniz';
     const from = { name: brand, address: fromAddress() };
-    const recipientName = input.displayName?.trim() || 'İşletme Yöneticisi';
-    const tenantName = input.tenantName.trim();
-    const subject = `${brand} Hesabınızı Doğrulayın ✉️ (${tenantName})`;
+    const rawTenantName = input.tenantName.replace(/[\r\n]+/g, ' ').trim();
+    const recipientName = escapeHtml(input.displayName?.trim() || 'İşletme Yöneticisi');
+    const tenantName = escapeHtml(rawTenantName);
+    const recipientEmail = escapeHtml(input.to);
+    const safeLink = escapeHtml(input.verificationLink);
+    const subject = `${brand} Hesabınızı Doğrulayın ✉️ (${rawTenantName})`;
 
     const html = `
 <!DOCTYPE html>
@@ -484,7 +506,7 @@ export class MailService {
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; color: #94a3b8;">Yönetici E-posta:</td>
-                        <td style="padding: 6px 0; font-weight: 700; color: #ffffff; text-align: right;">${input.to}</td>
+                        <td style="padding: 6px 0; font-weight: 700; color: #ffffff; text-align: right;">${recipientEmail}</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; color: #94a3b8;">Bağlantı Geçerliliği:</td>
@@ -499,7 +521,7 @@ export class MailService {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom: 28px;">
                 <tr>
                   <td align="center">
-                    <a href="${input.verificationLink}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 16px 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(99,102,241,0.4); text-transform: uppercase; letter-spacing: 0.5px;">
+                    <a href="${safeLink}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 16px 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(99,102,241,0.4); text-transform: uppercase; letter-spacing: 0.5px;">
                       E-Posta Adresimi Doğrula →
                     </a>
                   </td>
@@ -510,7 +532,7 @@ export class MailService {
                 Buton çalışmıyorsa aşağıdaki bağlantıyı kopyalayıp tarayıcınızın adres çubuğuna yapıştırabilirsiniz:
               </p>
               <p style="margin: 0 0 24px; font-size: 11px; word-break: break-all; color: #818cf8; background-color: #0b1120; padding: 10px 14px; border-radius: 8px; border: 1px solid #1e293b;">
-                <a href="${input.verificationLink}" style="color: #818cf8; text-decoration: underline;">${input.verificationLink}</a>
+                <a href="${safeLink}" style="color: #818cf8; text-decoration: underline;">${safeLink}</a>
               </p>
 
               <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.5; text-align: center;">

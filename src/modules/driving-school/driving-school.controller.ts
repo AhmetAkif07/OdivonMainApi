@@ -6,13 +6,14 @@ import { RequireModule } from '../../shared/authorization/module.decorator';
 import { ModuleGuard } from '../../shared/authorization/module.guard';
 import { PermissionGuard } from '../../shared/authorization/permission.guard';
 import { RequirePermission } from '../../shared/authorization/require-permission.decorator';
+import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { TenantGuard } from '../../shared/tenancy/tenant.guard';
 import { CreateInstructorDto, CreateLessonDto, CreateStudentDto, CreateVehicleDto, LessonStatusDto, ListDrivingSchoolQueryDto, ScheduleQueryDto, UpdateInstructorDto, UpdateLessonDto, UpdateStudentDto, UpdateVehicleDto } from './driving-school.dto';
 import { DRIVING_SCHOOL_ROLE_TEMPLATES } from './driving-school-role-templates';
 import { DrivingSchoolService } from './driving-school.service';
 
 @ApiTags('driving-school') @ApiBearerAuth() @RequireModule('drivingschool')
-@UseGuards(FirebaseAuthGuard,TenantGuard,EmailVerifiedGuard,ModuleGuard,PermissionGuard) @Controller('driving-school')
+@UseGuards(FirebaseAuthGuard,TenantGuard,EmailVerifiedGuard,ModuleGuard,PermissionGuard,SubscriptionGuard) @Controller('driving-school')
 export class DrivingSchoolController {
   constructor(private readonly service:DrivingSchoolService){}
   @Get('me') me(){return this.service.me();}

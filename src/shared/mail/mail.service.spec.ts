@@ -82,4 +82,25 @@ describe('MailService', () => {
     expect(body.html).toContain('https://vet.odivon.com/verify-email?token=test');
     expect(body.html).not.toContain('OdivonGYM');
   });
+
+  it('escapes HTML in user-supplied fields in verification emails', async () => {
+    process.env.HOSTINGER_MAIL_API_TOKEN = 'test-token';
+    process.env.HOSTINGER_MAILBOX_RESOURCE_ID = 'ACtest';
+    global.fetch = jest.fn().mockResolvedValue({ status: 204 });
+
+    await service.sendVerificationEmail({
+      to: 'owner@example.com',
+      displayName: '<script>alert(1)</script>',
+      tenantName: 'Kurs <a href="https://evil.example">Tıkla</a>\r\nBcc: x@y.z',
+      verificationLink: 'https://driving.odivon.com/auth/verify-email?token=test',
+      module: 'drivingschool',
+    });
+
+    const body = JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body);
+    expect(body.subject).not.toMatch(/[\r\n]/);
+    expect(body.html).not.toContain('<script>');
+    expect(body.html).not.toContain('<a href="https://evil.example">');
+    expect(body.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(body.html).toContain('Odivon Driving School');
+  });
 });
