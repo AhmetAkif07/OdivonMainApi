@@ -1,4 +1,4 @@
-﻿import { PRODUCT_MODULES, ProductModule } from './constants';
+import { PRODUCT_MODULES, ProductModule } from './constants';
 
 export const PERMISSION_ACTIONS = ['view', 'create', 'update', 'delete', 'export', 'approve', 'refund'] as const;
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
@@ -151,6 +151,10 @@ export const PERMISSION_RESOURCES = [
   { key: 'drivingSchoolInstructors', label: 'Eğitmenler', group: 'drivingschool', modules: ['drivingschool'] },
   { key: 'drivingSchoolVehicles', label: 'Eğitim araçları', group: 'drivingschool', modules: ['drivingschool'] },
   { key: 'drivingSchoolLessons', label: 'Ders ve randevu planı', group: 'drivingschool', modules: ['drivingschool'] },
+  { key: 'drivingSchoolTerms', label: 'MEB dönemleri ve müfredat', group: 'drivingschool', modules: ['drivingschool'] },
+  { key: 'drivingSchoolExams', label: 'Sınav takvimi ve harçlar', group: 'drivingschool', modules: ['drivingschool'] },
+  { key: 'drivingSchoolFinance', label: 'Muhasebe, taksit ve kasa', group: 'drivingschool', modules: ['drivingschool'] },
+  { key: 'drivingSchoolSettings', label: 'Kurum ayarları ve ekip', group: 'drivingschool', modules: ['drivingschool'] },
   { key: 'parkingDashboard', label: 'Otopark gösterge paneli', group: 'parking', modules: ['parking'] },
   { key: 'parkingFacilities', label: 'Tesis, bölge ve park yerleri', group: 'parking', modules: ['parking'] },
   { key: 'parkingSessions', label: 'Giriş ve çıkış işlemleri', group: 'parking', modules: ['parking'] },
