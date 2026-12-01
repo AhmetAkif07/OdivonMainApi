@@ -12,6 +12,15 @@ export const DIET_COLLECTIONS = {
   requests: TENANT_COLLECTION.dietRequests,
   devices: TENANT_COLLECTION.dietDevices,
   notificationPrefs: TENANT_COLLECTION.dietNotificationPrefs,
+  mealLogs: TENANT_COLLECTION.dietMealLogs,
+  surveys: TENANT_COLLECTION.dietSurveys,
+  consentForms: TENANT_COLLECTION.dietConsentForms,
+  loyalty: TENANT_COLLECTION.dietLoyalty,
+  site: TENANT_COLLECTION.dietSite,
+  posts: TENANT_COLLECTION.dietPosts,
+  bookings: TENANT_COLLECTION.dietBookings,
+  orders: TENANT_COLLECTION.dietOrders,
+  vouchers: TENANT_COLLECTION.dietVouchers,
 } as const;
 
 export type DietCollection = (typeof DIET_COLLECTIONS)[keyof typeof DIET_COLLECTIONS];

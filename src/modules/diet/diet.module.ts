@@ -5,7 +5,10 @@ import { MailModule } from '../../shared/mail/mail.module';
 import { IdentityModule } from '../identity/identity.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { DietMemberGuard, DietStaffGuard } from './diet-access.guards';
+import { DietEngageController, DietPortalEngageController, DietPublicController, DietPublicThrottlerGuard } from './diet-engage.controller';
+import { DietEngageService } from './diet-engage.service';
 import { DietPortalController } from './diet-portal.controller';
+import { DietPublicService } from './diet-public.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietStaffService } from './diet-staff.service';
 import { DietController } from './diet.controller';
@@ -14,11 +17,14 @@ import { DietService } from './diet.service';
 
 @Module({
   imports: [IdentityModule, TenantModule, MailModule],
-  controllers: [DietPortalController, DietController],
+  controllers: [DietPublicController, DietPortalEngageController, DietPortalController, DietEngageController, DietController],
   providers: [
     DietService,
     DietPortalService,
     DietStaffService,
+    DietEngageService,
+    DietPublicService,
+    DietPublicThrottlerGuard,
     DietRepository,
     FirebaseAppCheckGuard,
     SubscriptionGuard,

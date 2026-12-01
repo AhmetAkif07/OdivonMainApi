@@ -285,6 +285,15 @@ export const TENANT_COLLECTION = {
   dietRequests: 'dietRequests',
   dietDevices: 'dietDevices',
   dietNotificationPrefs: 'dietNotificationPrefs',
+  dietMealLogs: 'dietMealLogs',
+  dietSurveys: 'dietSurveys',
+  dietConsentForms: 'dietConsentForms',
+  dietLoyalty: 'dietLoyalty',
+  dietSite: 'dietSite',
+  dietPosts: 'dietPosts',
+  dietBookings: 'dietBookings',
+  dietOrders: 'dietOrders',
+  dietVouchers: 'dietVouchers',
 } as const;
 
 export const ROOT_COLLECTION = {
