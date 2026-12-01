@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { FieldPath } from 'firebase-admin/firestore';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
@@ -101,6 +102,39 @@ export class MembersRepository {
       throw new AppException(ErrorCode.GYM_MEMBER_NOT_FOUND, 'Member not found');
     }
     return member;
+  }
+
+  /**
+   * One page of undeleted members in document-id order, reading only about one page of documents
+   * instead of the whole collection. Every member document has an id (unlike `createdAt`), so no
+   * member is skipped and no composite index is needed. `afterId` is the last id of the previous page.
+   */
+  async pageById(limit: number, afterId?: string): Promise<{ items: GymMember[]; lastId: string | null; hasMore: boolean }> {
+    const items: { docId: string; item: GymMember }[] = [];
+    let cursor = afterId;
+    let exhausted = false;
+    // Soft-deleted rows are skipped, so keep reading until the page (plus one look-ahead) is full.
+    while (items.length <= limit && !exhausted) {
+      let query = this.collection().orderBy(FieldPath.documentId()).limit(limit + 1);
+      if (cursor) {
+        query = query.startAfter(cursor);
+      }
+      const snapshot = await query.get();
+      exhausted = snapshot.docs.length < limit + 1;
+      for (const doc of snapshot.docs) {
+        const item = doc.data() as GymMember;
+        if (!isDeleted(item)) {
+          items.push({ docId: doc.id, item: { ...item, id: item.id ?? doc.id } });
+        }
+        cursor = doc.id;
+      }
+      if (!snapshot.docs.length) {
+        exhausted = true;
+      }
+    }
+    const hasMore = items.length > limit;
+    const page = hasMore ? items.slice(0, limit) : items;
+    return { items: page.map((row) => row.item), lastId: page.at(-1)?.docId ?? null, hasMore };
   }
 
   async list(query: ListMembersQueryDto) {

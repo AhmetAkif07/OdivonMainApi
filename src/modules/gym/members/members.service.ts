@@ -4,6 +4,8 @@ import { MemberCrmService } from './member-crm.service';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { paginateInMemory } from '../../../shared/http/paginate-memory';
+import { PaginatedResult } from '../../../shared/http/paginated.result';
+import { MAX_PAGE_LIMIT, resolveLimit } from '../../../shared/http/paging.dto';
 import { GymReceivablesService, OpeningSaleInput } from '../ops/receivables.service';
 import {
   CancelMemberDto,
@@ -58,6 +60,14 @@ export class MembersService {
   }
 
   async list(query: ListMembersQueryDto) {
+    const unfiltered = !query.q && !query.status && query.archived === undefined;
+    const afterId = decodeMemberCursor(query.cursor);
+    if (unfiltered && (!query.cursor || afterId)) {
+      // The panel loads every member page by page: read only one page of documents per request.
+      const limit = resolveLimit(query.limit ?? MAX_PAGE_LIMIT);
+      const page = await this.members.pageById(limit, afterId ?? undefined);
+      return new PaginatedResult(page.items, limit, page.hasMore && page.lastId ? encodeMemberCursor(page.lastId) : null);
+    }
     const items = await this.members.list(query);
     return paginateInMemory(items, query.limit ?? 100, query.cursor);
   }
@@ -167,4 +177,19 @@ function openingSaleOf(dto: CreateMemberDto): OpeningSaleInput | null {
     installmentCount: dto.debtInstallments,
     firstDueDate: dto.debtDueDate,
   };
+}
+
+/** Cursor of the id-ordered member list (`{ after: <document id> }`); null for any other cursor. */
+export function decodeMemberCursor(cursor?: string): string | null {
+  if (!cursor) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { after?: unknown };
+    return typeof parsed?.after === 'string' && parsed.after ? parsed.after : null;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeMemberCursor(afterId: string): string {
+  return Buffer.from(JSON.stringify({ after: afterId }), 'utf8').toString('base64url');
 }
