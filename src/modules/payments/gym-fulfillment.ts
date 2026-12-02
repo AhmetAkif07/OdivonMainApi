@@ -10,6 +10,7 @@ import type { GymReceivable } from '../gym/ops/receivables.service';
 import type { GymPackage } from '../gym/packages/package.entity';
 import { diff } from '../gym/audit/gym-audit.rules';
 import { applyPackage } from '../gym/shared/membership';
+import { stageStatsInTransaction } from '../gym/stats/gym-stats.writer';
 import { PaymentSession } from './payment-provider';
 
 /** Sources whose successful card payment changes gym data (wallet, membership or a debt plan). */
@@ -44,9 +45,10 @@ export async function fulfillGymPayment(
   const userId = session.userId ?? '';
   const memberRef = col(TENANT_COLLECTION.gymMembers).doc(userId);
   const base = (ref: DocumentReference) => ({ ...createBaseFields(ref.id, actor, at), tenantId: session.tenantId });
+  const incomeEntries: Record<string, unknown>[] = [];
   const income = (category: string, description: string, referenceId: string, referenceType: string) => {
     const ref = col(TENANT_COLLECTION.gymAccountingEntries).doc();
-    tx.set(ref, {
+    const entry = {
       ...base(ref),
       type: 'income',
       amount,
@@ -60,7 +62,9 @@ export async function fulfillGymPayment(
       providerPaymentId,
       paymentSessionId: session.id,
       entryDate: at,
-    });
+    };
+    incomeEntries.push(entry);
+    tx.set(ref, entry);
   };
   const walletTx = (type: 'deposit', value: number, description: string, referenceId: string, referenceType: string, method: string) => {
     const ref = col(TENANT_COLLECTION.gymWalletTx).doc();
@@ -210,5 +214,13 @@ export async function fulfillGymPayment(
     userAgent: null,
     durationMs: 0,
   });
+  // Report counters (gymStats) commit together with the income entries.
+  stageStatsInTransaction(
+    db,
+    tx,
+    session.tenantId,
+    incomeEntries.map((entry) => ({ collection: TENANT_COLLECTION.gymAccountingEntries, after: entry })),
+    new Map([[userId, member.branchId ?? null]]),
+  );
   return { renewedMember: renewed };
 }

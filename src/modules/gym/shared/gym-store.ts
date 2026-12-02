@@ -12,6 +12,8 @@ import {
 import { paginateInMemory } from '../../../shared/http/paginate-memory';
 import { decodeCursor, PagingQueryDto, resolveLimit } from '../../../shared/http/paging.dto';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { STATS_SOURCES } from '../stats/gym-stats.math';
+import { trackStats } from '../stats/gym-stats.writer';
 import { gymCollection, listUndeleted } from './gym-collection';
 
 const RECENT_PAGE_SLACK = 20;
@@ -43,7 +45,16 @@ export class GymStore {
       ...omitUndefined(fields as Record<string, unknown>),
     };
     await ref.set(item);
+    this.track(name, null, item);
     return item as unknown as T;
+  }
+
+  /** Report counters (gymStats) follow writes to the collections they summarise. */
+  private track(name: string, before: object | null, after: object | null) {
+    if (!STATS_SOURCES.has(name)) return;
+    void trackStats(this.firebase.db, this.tenantId(), [
+      { collection: name, before: before as Record<string, unknown> | null, after: after as Record<string, unknown> | null },
+    ]);
   }
 
   async getOrThrow<T extends BaseDocument>(name: string, id: string, code: ErrorCode, message: string): Promise<T> {
@@ -136,23 +147,29 @@ export class GymStore {
       ...touchBaseFields(this.userId()),
     } as T;
     await this.collection(name).doc(id).set(updated);
+    this.track(name, current, updated);
     return updated;
   }
 
   async save<T extends BaseDocument>(name: string, item: T): Promise<T> {
     const updated = { ...item, ...touchBaseFields(this.userId()) };
-    await this.collection(name).doc(item.id).set(updated);
+    const ref = this.collection(name).doc(item.id);
+    const before = STATS_SOURCES.has(name) ? ((await ref.get()).data() ?? null) : null;
+    await ref.set(updated);
+    this.track(name, before, updated);
     return updated;
   }
 
   async softDelete(name: string, id: string, code: ErrorCode, message: string) {
-    await this.getOrThrow(name, id, code, message);
+    const current = await this.getOrThrow(name, id, code, message);
+    const deletedAt = new Date().toISOString();
     await this.collection(name)
       .doc(id)
       .update({
-        deletedAt: new Date().toISOString(),
+        deletedAt,
         ...touchBaseFields(this.userId()),
       });
+    this.track(name, current, { ...current, deletedAt });
     return { id };
   }
 

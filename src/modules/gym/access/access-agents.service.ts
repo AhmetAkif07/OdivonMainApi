@@ -4,6 +4,8 @@ import { ErrorCode } from '../../../shared/errors/error-codes';
 import { runInBackground } from '../../../shared/http/background';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AccessSignal } from '../signals/presence.rules';
+import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { trackStats } from '../stats/gym-stats.writer';
 import { GymPresenceService } from '../signals/presence.service';
 import { GymMember } from '../members/member.entity';
 import {
@@ -361,6 +363,13 @@ export class AccessAgentsService {
     }
     // Only newly written events move presence: a re-sent duplicate must not greet the member twice.
     if (signals.length) void runInBackground(this.presence.record(agent.tenantId, signals, now.getTime()));
+    if (signals.length) {
+      void trackStats(
+        this.repo.db,
+        agent.tenantId,
+        signals.map((log) => ({ collection: TENANT_COLLECTION.gymAccessLogs, after: log as unknown as Record<string, unknown> })),
+      );
+    }
     return { accepted: written, duplicates, rejected };
   }
 

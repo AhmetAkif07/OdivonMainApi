@@ -5,7 +5,7 @@
  */
 
 export type Data = Record<string, unknown>;
-type Filter = { field: string; op: '==' | 'in' | '<' | '<=' | '>='; value: unknown };
+type Filter = { field: string; op: '==' | 'in' | '<' | '<=' | '>=' | '>'; value: unknown };
 
 function firestoreError(code: number, message: string) {
   return Object.assign(new Error(message), { code });
@@ -204,6 +204,7 @@ function matches(data: Data, filter: Filter) {
   if (filter.op === '==') return value === filter.value;
   if (filter.op === 'in') return (filter.value as unknown[]).includes(value);
   if (filter.op === '>=') return value !== null && value !== undefined && String(value) >= String(filter.value);
+  if (filter.op === '>') return value !== null && value !== undefined && typeof value === typeof filter.value && String(value) > String(filter.value);
   if (filter.op === '<=') return value !== null && value !== undefined && String(value) <= String(filter.value);
   return value !== null && value !== undefined && String(value) < String(filter.value);
 }

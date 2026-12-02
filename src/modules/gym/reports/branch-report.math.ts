@@ -71,6 +71,18 @@ function isActive(member: ReportMember, now: Date): boolean {
   return Number.isNaN(end) || end >= now.getTime();
 }
 
+/** Raw per-branch sums before rounding and the derived columns. */
+export interface BranchTotals {
+  totalMembers: number;
+  activeMembers: number;
+  newMembers: number;
+  revenue: number;
+  expense: number;
+  checkIns: number;
+}
+
+export const emptyBranchTotals = (): BranchTotals => ({ totalMembers: 0, activeMembers: 0, newMembers: 0, revenue: 0, expense: 0, checkIns: 0 });
+
 /**
  * Consolidated multi-branch report for the gym-local days `from`..`to` (inclusive). A record
  * belongs to its own `branchId`, else to its member's branch, else to "unassigned"; nothing is
@@ -95,7 +107,63 @@ export function buildBranchReport(input: {
     const viaMember = userId ? memberBranch.get(userId) : null;
     return viaMember && known.has(viaMember) ? viaMember : UNASSIGNED;
   };
+  const totals = new Map<string, BranchTotals>();
+  const add = (id: string, field: keyof BranchTotals, value: number) => {
+    const current = totals.get(id) ?? emptyBranchTotals();
+    current[field] += value;
+    totals.set(id, current);
+  };
 
+  for (const member of input.members) {
+    if (member.isArchived) continue;
+    const id = branchOf(member.branchId);
+    add(id, 'totalMembers', 1);
+    if (isActive(member, now)) add(id, 'activeMembers', 1);
+    const joined = safeDay(member.createdAt);
+    if (joined >= input.from && joined <= input.to) add(id, 'newMembers', 1);
+  }
+
+  const monthly = new Map(input.months.map((month) => [month, {} as Record<string, number>]));
+  for (const entry of input.entries) {
+    const amount = amountOf(entry);
+    if (!amount) continue;
+    const day = dayOf(entry);
+    if (!day) continue;
+    const branchId = branchOf(entry.branchId, entry.userId);
+    const isExpense = String(entry.type ?? 'income').toLowerCase() === 'expense';
+    const bucket = monthly.get(day.slice(0, 7));
+    if (bucket && !isExpense) bucket[branchId] = round2((bucket[branchId] ?? 0) + amount);
+    if (day < input.from || day > input.to) continue;
+    add(branchId, isExpense ? 'expense' : 'revenue', amount);
+  }
+
+  for (const event of input.events) {
+    if (!passedIn(event)) continue;
+    const day = safeDay(eventTime(event));
+    if (day < input.from || day > input.to) continue;
+    add(branchOf((event as AccessEvent & { branchId?: string | null }).branchId, event.userId), 'checkIns', 1);
+  }
+
+  return finalizeBranchReport({
+    branches: input.branches,
+    totals,
+    monthly: [...monthly.entries()].map(([month, revenue]) => ({ month, revenue })),
+    from: input.from,
+    to: input.to,
+  });
+}
+
+/**
+ * Rounds and derives the report columns from per-branch sums (keys: branch ids or `unassigned`).
+ * Shared by the raw-data path above and the summary-document path in the reports service.
+ */
+export function finalizeBranchReport(input: {
+  branches: ReportBranch[];
+  totals: Map<string, BranchTotals>;
+  monthly: { month: string; revenue: Record<string, number> }[];
+  from: string;
+  to: string;
+}): BranchReport {
   const rows = new Map<string, BranchReportRow>();
   const row = (id: string): BranchReportRow => {
     let current = rows.get(id);
@@ -121,37 +189,14 @@ export function buildBranchReport(input: {
     return current;
   };
   input.branches.filter((branch) => branch.status !== 'closed').forEach((branch) => row(branch.id));
-
-  for (const member of input.members) {
-    if (member.isArchived) continue;
-    const target = row(branchOf(member.branchId));
-    target.totalMembers += 1;
-    if (isActive(member, now)) target.activeMembers += 1;
-    const joined = safeDay(member.createdAt);
-    if (joined >= input.from && joined <= input.to) target.newMembers += 1;
-  }
-
-  const monthly = new Map(input.months.map((month) => [month, {} as Record<string, number>]));
-  for (const entry of input.entries) {
-    const amount = amountOf(entry);
-    if (!amount) continue;
-    const day = dayOf(entry);
-    if (!day) continue;
-    const branchId = branchOf(entry.branchId, entry.userId);
-    const isExpense = String(entry.type ?? 'income').toLowerCase() === 'expense';
-    const bucket = monthly.get(day.slice(0, 7));
-    if (bucket && !isExpense) bucket[branchId] = round2((bucket[branchId] ?? 0) + amount);
-    if (day < input.from || day > input.to) continue;
-    const target = row(branchId);
-    if (isExpense) target.expense += amount;
-    else target.revenue += amount;
-  }
-
-  for (const event of input.events) {
-    if (!passedIn(event)) continue;
-    const day = safeDay(eventTime(event));
-    if (day < input.from || day > input.to) continue;
-    row(branchOf((event as AccessEvent & { branchId?: string | null }).branchId, event.userId)).checkIns += 1;
+  for (const [id, sums] of input.totals) {
+    const target = row(id);
+    target.totalMembers += sums.totalMembers;
+    target.activeMembers += sums.activeMembers;
+    target.newMembers += sums.newMembers;
+    target.revenue += sums.revenue;
+    target.expense += sums.expense;
+    target.checkIns += sums.checkIns;
   }
 
   const days = Math.max(1, Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86_400_000) + 1);
@@ -193,6 +238,6 @@ export function buildBranchReport(input: {
       avgDailyCheckIns: round1(checkIns / days),
       revenuePerActiveMember: activeMembers ? round2(revenue / activeMembers) : 0,
     },
-    monthly: [...monthly.entries()].map(([month, revenueByBranch]) => ({ month, revenue: revenueByBranch })),
+    monthly: input.monthly,
   };
 }

@@ -77,6 +77,8 @@ export const TENANT_COLLECTION = {
   gymAccountingCategories: 'gymAccountingCategories',
   gymTurnstileGates: 'gymTurnstileGates',
   gymAccessLogs: 'gymAccessLogs',
+  /** Daily (`d-YYYY-MM-DD`) and monthly (`m-YYYY-MM`) report counters, kept up to date on writes. */
+  gymStats: 'gymStats',
   gymDeviceCommands: 'gymDeviceCommands',
   gymAccessAgents: 'gymAccessAgents',
   gymCampaigns: 'gymCampaigns',

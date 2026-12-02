@@ -243,6 +243,8 @@ describe('gym route authorization', () => {
     expect(allowed(find('GET /gym/reports/occupancy/hourly'), reception)).toBe(false);
     expect(allowed(find('GET /gym/reports/churn'), reception)).toBe(false);
     expect(allowed(find('GET /gym/reports/churn'), admin)).toBe(true);
+    expect(allowed(find('POST /gym/reports/stats/rebuild'), reception)).toBe(false);
+    expect(allowed(find('POST /gym/reports/stats/rebuild'), owner)).toBe(true);
   });
 
   it('shows the audit log to owners and manager-role admins only', () => {
