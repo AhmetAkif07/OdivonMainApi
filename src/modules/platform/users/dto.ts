@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEmail, IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class ListUsersQueryDto {
   @IsOptional()
@@ -42,5 +42,23 @@ export class UpdatePlatformUserDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   displayName?: string;
+
+  /** Login e-mail: changed on the Firebase Auth account and the profile together. */
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
+
+  /** Empty string clears the phone. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  /** The owner role is not assigned here; an owner's role cannot be changed either. */
+  @IsOptional()
+  @IsIn(['admin', 'user'])
+  role?: 'admin' | 'user';
 }
