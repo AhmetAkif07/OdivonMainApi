@@ -10,6 +10,31 @@ export interface DrivingSchoolDocument {
 
 export type MebDocKey = 'idCard' | 'diploma' | 'healthReport' | 'biometricPhoto' | 'criminalRecord' | 'contract';
 
+export const MEB_DOC_KEYS: readonly MebDocKey[] = [
+  'idCard',
+  'diploma',
+  'healthReport',
+  'biometricPhoto',
+  'criminalRecord',
+  'contract',
+];
+
+export interface DrivingSchoolDocFileMeta {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+export interface DrivingSchoolStoredDocument extends DrivingSchoolDocFileMeta {
+  id: string;
+  tenantId: string;
+  studentId: string;
+  docKey: MebDocKey;
+  dataBase64: string;
+  uploadedBy: string;
+}
+
 export interface DrivingSchoolStudent extends DrivingSchoolDocument {
   fullName: string;
   email: string;
@@ -22,6 +47,7 @@ export interface DrivingSchoolStudent extends DrivingSchoolDocument {
   transmission?: 'manual' | 'auto';
   bloodGroup?: string;
   docs?: Partial<Record<MebDocKey, boolean>>;
+  docFiles?: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>>;
   theoryCompletedHours?: number;
   practicalCompletedHours?: number;
   eExamAttempts?: number;
@@ -168,4 +194,50 @@ export interface DrivingSchoolSettings {
   staff: DrivingSchoolStaffMember[];
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface DrivingSchoolDemoRequest {
+  id: string;
+  schoolName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  note: string;
+  lang: string;
+  createdAt: string;
+  emailSent: boolean;
+}
+
+export type DrivingSchoolReminderCategory = 'lesson' | 'installment' | 'exam' | 'missing_docs' | 'vehicle_due';
+export type DrivingSchoolReminderChannel = 'email' | 'whatsapp';
+
+export interface DrivingSchoolReminderCandidate {
+  id: string;
+  category: DrivingSchoolReminderCategory;
+  priority: 'high' | 'medium';
+  title: string;
+  dueLabel: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientPhone: string;
+  whatsappPhone: string;
+  subject: string;
+  message: string;
+  targetId: string;
+}
+
+export interface DrivingSchoolReminderRecord {
+  id: string;
+  tenantId: string;
+  channel: DrivingSchoolReminderChannel;
+  category: DrivingSchoolReminderCategory;
+  recipientName: string;
+  recipientEmail: string;
+  recipientPhone: string;
+  subject: string;
+  message: string;
+  targetId: string;
+  status: 'sent' | 'logged' | 'failed';
+  sentAt: string;
+  sentBy: string;
 }

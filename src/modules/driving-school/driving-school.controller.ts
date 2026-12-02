@@ -18,10 +18,13 @@ import {
   CreateTermDto,
   CreateTransactionDto,
   CreateVehicleDto,
+  InviteDrivingSchoolStaffDto,
   LessonStatusDto,
   ListDrivingSchoolQueryDto,
   PayInstallmentDto,
   ScheduleQueryDto,
+  SendReminderDto,
+  UpdateDrivingSchoolStaffDto,
   UpdateExamCandidateDto,
   UpdateExamDto,
   UpdateInstructorDto,
@@ -30,8 +33,10 @@ import {
   UpdateStudentDto,
   UpdateTermDto,
   UpdateVehicleDto,
+  UploadStudentDocDto,
 } from './driving-school.dto';
 import { DRIVING_SCHOOL_ROLE_TEMPLATES } from './driving-school-role-templates';
+import { DrivingSchoolStaffService } from './driving-school-staff.service';
 import { DrivingSchoolService } from './driving-school.service';
 
 @ApiTags('driving-school')
@@ -40,7 +45,10 @@ import { DrivingSchoolService } from './driving-school.service';
 @UseGuards(FirebaseAuthGuard, TenantGuard, EmailVerifiedGuard, ModuleGuard, PermissionGuard, SubscriptionGuard)
 @Controller('driving-school')
 export class DrivingSchoolController {
-  constructor(private readonly service: DrivingSchoolService) {}
+  constructor(
+    private readonly service: DrivingSchoolService,
+    private readonly staffService: DrivingSchoolStaffService,
+  ) {}
 
   @Get('me') me() { return this.service.me(); }
   @Get('roles/templates') @RequirePermission('roles', 'view') roles() { return DRIVING_SCHOOL_ROLE_TEMPLATES; }
@@ -99,4 +107,33 @@ export class DrivingSchoolController {
   // School Settings & Team
   @Get('settings') @RequirePermission('drivingSchoolSettings', 'view') getSettings() { return this.service.getSettings(); }
   @Patch('settings') @RequirePermission('drivingSchoolSettings', 'update') updateSettings(@Body() d: UpdateSchoolSettingsDto) { return this.service.updateSettings(d); }
+
+  // Real RBAC Staff Accounts (Firebase Auth + Role Templates + Invite Mail)
+  @Get('staff') @RequirePermission('drivingSchoolSettings', 'view') listStaff() { return this.staffService.list(); }
+  @Post('staff') @RequirePermission('drivingSchoolSettings', 'update') inviteStaff(@Body() d: InviteDrivingSchoolStaffDto) { return this.staffService.invite(d); }
+  @Post('staff/:uid/resend-invite') @RequirePermission('drivingSchoolSettings', 'update') resendStaffInvite(@Param('uid') uid: string) { return this.staffService.resendInvite(uid); }
+  @Patch('staff/:uid') @RequirePermission('drivingSchoolSettings', 'update') updateStaff(@Param('uid') uid: string, @Body() d: UpdateDrivingSchoolStaffDto) { return this.staffService.update(uid, d); }
+  @Delete('staff/:uid') @RequirePermission('drivingSchoolSettings', 'delete') removeStaff(@Param('uid') uid: string) { return this.staffService.remove(uid); }
+
+  // Student MEB Document File Storage (PDF/Image Upload & Preview)
+  @Post('students/:id/documents/:docKey')
+  @RequirePermission('drivingSchoolStudents', 'update')
+  uploadStudentDoc(@Param('id') id: string, @Param('docKey') docKey: string, @Body() d: UploadStudentDocDto) {
+    return this.service.uploadStudentDocument(id, docKey, d);
+  }
+  @Get('students/:id/documents/:docKey')
+  @RequirePermission('drivingSchoolStudents', 'view')
+  getStudentDoc(@Param('id') id: string, @Param('docKey') docKey: string) {
+    return this.service.getStudentDocument(id, docKey);
+  }
+  @Delete('students/:id/documents/:docKey')
+  @RequirePermission('drivingSchoolStudents', 'update')
+  deleteStudentDoc(@Param('id') id: string, @Param('docKey') docKey: string, @Query('uncheck') uncheck?: string) {
+    return this.service.deleteStudentDocument(id, docKey, uncheck === 'true');
+  }
+
+  // WhatsApp & Email Reminder Center
+  @Get('reminders/candidates') @RequirePermission('drivingSchoolDashboard', 'view') reminderCandidates() { return this.service.reminderCandidates(); }
+  @Get('reminders/history') @RequirePermission('drivingSchoolDashboard', 'view') reminderHistory() { return this.service.reminderHistory(); }
+  @Post('reminders/send') @RequirePermission('drivingSchoolStudents', 'update') sendReminder(@Body() d: SendReminderDto) { return this.service.sendReminder(d); }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -7,10 +7,12 @@ import { createBaseFields, omitUndefined, touchBaseFields } from '../../shared/f
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { PaginatedResult } from '../../shared/http/paginated.result';
+import { MailService } from '../../shared/mail/mail.service';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import {
   AddExamCandidateDto,
   CreateAccountDto,
+  CreateDemoRequestDto,
   CreateExamDto,
   CreateInstructorDto,
   CreateLessonDto,
@@ -19,6 +21,7 @@ import {
   CreateTransactionDto,
   CreateVehicleDto,
   ListDrivingSchoolQueryDto,
+  SendReminderDto,
   UpdateExamCandidateDto,
   UpdateExamDto,
   UpdateInstructorDto,
@@ -27,9 +30,12 @@ import {
   UpdateStudentDto,
   UpdateTermDto,
   UpdateVehicleDto,
+  UploadStudentDocDto,
 } from './driving-school.dto';
 import {
   DrivingSchoolAccount,
+  DrivingSchoolDemoRequest,
+  DrivingSchoolDocFileMeta,
   DrivingSchoolDocument,
   DrivingSchoolExam,
   DrivingSchoolExamCandidate,
@@ -37,11 +43,17 @@ import {
   DrivingSchoolInstructor,
   DrivingSchoolLesson,
   DrivingSchoolPaymentMethod,
+  DrivingSchoolReminderCandidate,
+  DrivingSchoolReminderCategory,
+  DrivingSchoolReminderRecord,
   DrivingSchoolSettings,
+  DrivingSchoolStoredDocument,
   DrivingSchoolStudent,
   DrivingSchoolTerm,
   DrivingSchoolTransaction,
   DrivingSchoolVehicle,
+  MEB_DOC_KEYS,
+  MebDocKey,
 } from './driving-school.types';
 
 type SchoolCollection =
@@ -54,13 +66,25 @@ type SchoolCollection =
   | 'drivingSchoolAccounts'
   | 'drivingSchoolTransactions'
   | 'drivingSchoolSettings'
+  | 'drivingSchoolStudentDocs'
+  | 'drivingSchoolReminders'
   | 'drivingSchoolAuditLogs';
+
+const MAX_DOC_BYTES = 700 * 1024;
+const REMINDER_CATEGORY_LABELS: Record<DrivingSchoolReminderCategory, string> = {
+  lesson: 'Direksiyon Dersi Hatırlatması',
+  installment: 'Ödeme / Taksit Hatırlatması',
+  exam: 'MEB Sınav Hatırlatması',
+  missing_docs: 'MEB Eksik Evrak Bildirimi',
+  vehicle_due: 'Araç Muayene / Sigorta Uyarısı',
+};
 
 @Injectable()
 export class DrivingSchoolService {
   constructor(
     private readonly firebase: FirebaseService,
     private readonly tenant: TenantContext,
+    @Optional() private readonly mail?: MailService,
   ) {}
 
   me() {
@@ -411,7 +435,313 @@ export class DrivingSchoolService {
     return next;
   }
 
-  remove(collection: Exclude<SchoolCollection, 'drivingSchoolAuditLogs' | 'drivingSchoolSettings'>, id: string) {
+  // --- Public Demo / Lead Request ---
+  async submitDemoRequest(dto: CreateDemoRequestDto) {
+    const ref = this.firebase.db.collection('drivingSchoolDemoRequests').doc();
+    const emailSent = this.mail
+      ? await this.mail.sendDrivingSchoolDemoNotification({
+          schoolName: dto.schoolName.trim(),
+          contactName: dto.contactName.trim(),
+          email: dto.email.trim().toLowerCase(),
+          phone: dto.phone?.trim(),
+          note: dto.note?.trim(),
+          lang: dto.lang?.trim() || 'tr',
+        })
+      : false;
+
+    const record: DrivingSchoolDemoRequest = {
+      id: ref.id,
+      schoolName: dto.schoolName.trim(),
+      contactName: dto.contactName.trim(),
+      email: dto.email.trim().toLowerCase(),
+      phone: dto.phone?.trim() ?? '',
+      note: dto.note?.trim() ?? '',
+      lang: dto.lang?.trim() || 'tr',
+      createdAt: new Date().toISOString(),
+      emailSent,
+    };
+    await ref.set(record);
+    return { id: record.id, received: true, emailSent };
+  }
+
+  // --- Student MEB Document Upload / Preview / Delete ---
+  async uploadStudentDocument(studentId: string, docKey: string, dto: UploadStudentDocDto) {
+    const key = assertDocKey(docKey);
+    const student = await this.get<DrivingSchoolStudent>('drivingSchoolStudents', studentId);
+    const cleanBase64 = dto.dataBase64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'Geçersiz dosya içeriği (base64).');
+    }
+    const sizeBytes = Buffer.byteLength(cleanBase64, 'base64');
+    if (sizeBytes <= 0 || sizeBytes > MAX_DOC_BYTES) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'Dosya boyutu en fazla 700 KB olabilir.');
+    }
+
+    const now = new Date().toISOString();
+    const docId = `${studentId}__${key}`;
+    const stored: DrivingSchoolStoredDocument = {
+      id: docId,
+      tenantId: this.tenant.getTenantId(),
+      studentId,
+      docKey: key,
+      fileName: dto.fileName.trim().slice(0, 140),
+      mimeType: dto.mimeType,
+      sizeBytes,
+      dataBase64: cleanBase64,
+      uploadedAt: now,
+      uploadedBy: this.tenant.getUserId(),
+    };
+    await this.ref('drivingSchoolStudentDocs', docId).set(stored);
+
+    const fileMeta: DrivingSchoolDocFileMeta = {
+      fileName: stored.fileName,
+      mimeType: stored.mimeType,
+      sizeBytes: stored.sizeBytes,
+      uploadedAt: stored.uploadedAt,
+    };
+    const nextDocs: Partial<Record<MebDocKey, boolean>> = { ...(student.docs ?? {}), [key]: true };
+    const nextFiles: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>> = { ...(student.docFiles ?? {}), [key]: fileMeta };
+    const nextCount = MEB_DOC_KEYS.reduce((acc, k) => acc + (nextDocs[k] ? 1 : 0), 0);
+
+    const updatedStudent = await this.update<DrivingSchoolStudent>('drivingSchoolStudents', studentId, {
+      docs: nextDocs,
+      docFiles: nextFiles,
+      documentCount: nextCount,
+    });
+    return { student: updatedStudent, file: fileMeta };
+  }
+
+  async getStudentDocument(studentId: string, docKey: string): Promise<DrivingSchoolStoredDocument> {
+    const key = assertDocKey(docKey);
+    await this.get<DrivingSchoolStudent>('drivingSchoolStudents', studentId);
+    const snap = await this.ref('drivingSchoolStudentDocs', `${studentId}__${key}`).get();
+    const data = snap.data() as DrivingSchoolStoredDocument | undefined;
+    if (!snap.exists || !data) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Yüklenmiş evrak dosyası bulunamadı.');
+    }
+    return data;
+  }
+
+  async deleteStudentDocument(studentId: string, docKey: string, uncheck = false) {
+    const key = assertDocKey(docKey);
+    const student = await this.get<DrivingSchoolStudent>('drivingSchoolStudents', studentId);
+    await this.ref('drivingSchoolStudentDocs', `${studentId}__${key}`).delete();
+
+    const nextFiles: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>> = { ...(student.docFiles ?? {}) };
+    delete nextFiles[key];
+    const nextDocs: Partial<Record<MebDocKey, boolean>> = { ...(student.docs ?? {}) };
+    if (uncheck) nextDocs[key] = false;
+    const nextCount = MEB_DOC_KEYS.reduce((acc, k) => acc + (nextDocs[k] ? 1 : 0), 0);
+
+    const updatedStudent = await this.update<DrivingSchoolStudent>('drivingSchoolStudents', studentId, {
+      docs: nextDocs,
+      docFiles: nextFiles,
+      documentCount: nextCount,
+    });
+    return { student: updatedStudent, deletedKey: key };
+  }
+
+  // --- Automated WhatsApp & Email Reminder Center ---
+  async reminderCandidates(): Promise<DrivingSchoolReminderCandidate[]> {
+    const [studentsRes, lessonsRes, accountsRes, examsRes, vehiclesRes, settings] = await Promise.all([
+      this.list<DrivingSchoolStudent>('drivingSchoolStudents', { limit: 100 }),
+      this.list<DrivingSchoolLesson>('drivingSchoolLessons', { limit: 100 }),
+      this.list<DrivingSchoolAccount>('drivingSchoolAccounts', { limit: 100 }),
+      this.list<DrivingSchoolExam>('drivingSchoolExams', { limit: 100 }),
+      this.list<DrivingSchoolVehicle>('drivingSchoolVehicles', { limit: 100 }),
+      this.getSettings(),
+    ]);
+
+    const schoolName = settings.schoolName || 'Odivon Sürücü Kursu';
+    const studentById = new Map(studentsRes.items.map((s) => [s.id, s]));
+    const studentByName = new Map(studentsRes.items.map((s) => [s.fullName.toLocaleLowerCase('tr'), s]));
+    const now = Date.now();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const in3DaysIso = new Date(now + 3 * 86_400_000).toISOString().slice(0, 10);
+    const in7DaysIso = new Date(now + 7 * 86_400_000).toISOString().slice(0, 10);
+    const candidates: DrivingSchoolReminderCandidate[] = [];
+
+    // 1) Upcoming scheduled lessons within 48 hours
+    for (const lesson of lessonsRes.items) {
+      if (lesson.status !== 'scheduled') continue;
+      const startMs = Date.parse(lesson.startsAt);
+      if (!Number.isFinite(startMs) || startMs < now - 3_600_000 || startMs > now + 48 * 3_600_000) continue;
+      const student = studentById.get(lesson.studentId);
+      const dateStr = formatTrDateTime(lesson.startsAt);
+      candidates.push({
+        id: `lesson-${lesson.id}`,
+        category: 'lesson',
+        priority: startMs - now <= 12 * 3_600_000 ? 'high' : 'medium',
+        title: `Direksiyon Dersi: ${lesson.studentName}`,
+        dueLabel: dateStr,
+        recipientName: lesson.studentName || student?.fullName || 'Kursiyer',
+        recipientEmail: student?.email ?? '',
+        recipientPhone: student?.phone ?? '',
+        whatsappPhone: normalizeTrPhone(student?.phone ?? ''),
+        subject: `${schoolName} — Direksiyon Dersi Hatırlatması (${dateStr})`,
+        message: `Merhaba ${lesson.studentName}, ${dateStr} tarihinde ${lesson.instructorName} eğitmenimiz ve ${lesson.vehiclePlate} plakalı araç ile direksiyon dersiniz bulunmaktadır. Lütfen 10 dakika önce hazır bulununuz. — ${schoolName}`,
+        targetId: lesson.id,
+      });
+    }
+
+    // 2) Overdue & due-within-3-days student installments
+    for (const acc of accountsRes.items) {
+      const student = studentById.get(acc.studentId) ?? studentByName.get(acc.studentName.toLocaleLowerCase('tr'));
+      for (const inst of acc.installments ?? []) {
+        if (inst.status === 'paid') continue;
+        if (inst.dueDate > in3DaysIso) continue;
+        const overdue = inst.dueDate < todayIso;
+        candidates.push({
+          id: `inst-${acc.id}-${inst.id}`,
+          category: 'installment',
+          priority: overdue ? 'high' : 'medium',
+          title: `${overdue ? 'Geciken' : 'Yaklaşan'} Taksit: ${acc.studentName}`,
+          dueLabel: `${inst.installmentNo}. Taksit · ${inst.dueDate} (${inst.amount.toLocaleString('tr-TR')} ₺)`,
+          recipientName: acc.studentName,
+          recipientEmail: student?.email ?? '',
+          recipientPhone: student?.phone ?? '',
+          whatsappPhone: normalizeTrPhone(student?.phone ?? ''),
+          subject: `${schoolName} — ${overdue ? 'Geciken' : 'Yaklaşan'} Taksit Hatırlatması`,
+          message: `Merhaba ${acc.studentName}, ${inst.dueDate} vadeli ${inst.installmentNo}. kurs taksitiniz (${inst.amount.toLocaleString('tr-TR')} TL) ${overdue ? 'vadesini geçmiştir' : 'yaklaşmaktadır'}. Ödeme için kursumuzla iletişime geçebilirsiniz. — ${schoolName}`,
+          targetId: `${acc.id}:${inst.id}`,
+        });
+      }
+    }
+
+    // 3) Upcoming exams within 7 days
+    for (const exam of examsRes.items) {
+      const examDay = (exam.examDate || '').slice(0, 10);
+      if (!examDay || examDay < todayIso || examDay > in7DaysIso) continue;
+      for (const cand of exam.candidates ?? []) {
+        if (cand.outcome !== 'pending') continue;
+        const student = studentById.get(cand.studentId) ?? studentByName.get(cand.studentName.toLocaleLowerCase('tr'));
+        const examKind = exam.type === 'e-exam' ? 'MEB e-Sınav' : 'Direksiyon Uygulama Sınavı';
+        const feeNote = cand.feePaid ? '' : ` (${cand.feeAmount.toLocaleString('tr-TR')} TL sınav harcı ödemesi beklenmektedir.)`;
+        candidates.push({
+          id: `exam-${exam.id}-${cand.id}`,
+          category: 'exam',
+          priority: !cand.feePaid ? 'high' : 'medium',
+          title: `${examKind}: ${cand.studentName}`,
+          dueLabel: `${exam.examDate}${exam.location ? ` · ${exam.location}` : ''}`,
+          recipientName: cand.studentName,
+          recipientEmail: student?.email ?? '',
+          recipientPhone: student?.phone ?? '',
+          whatsappPhone: normalizeTrPhone(student?.phone ?? ''),
+          subject: `${schoolName} — ${examKind} Bilgilendirmesi`,
+          message: `Merhaba ${cand.studentName}, ${exam.examDate} tarihinde "${exam.title}" (${examKind}) sınavınız bulunmaktadır.${exam.location ? ` Yer: ${exam.location}.` : ''}${feeNote} Başarılar dileriz. — ${schoolName}`,
+          targetId: `${exam.id}:${cand.id}`,
+        });
+      }
+    }
+
+    // 4) Active students missing mandatory MEB documents
+    for (const student of studentsRes.items) {
+      if (student.status !== 'active') continue;
+      const done = student.docs ? MEB_DOC_KEYS.reduce((acc, k) => acc + (student.docs?.[k] ? 1 : 0), 0) : student.documentCount || 0;
+      if (done >= MEB_DOC_KEYS.length) continue;
+      const missingCount = MEB_DOC_KEYS.length - done;
+      candidates.push({
+        id: `docs-${student.id}`,
+        category: 'missing_docs',
+        priority: 'medium',
+        title: `Eksik MEB Evrakı: ${student.fullName}`,
+        dueLabel: `${done}/${MEB_DOC_KEYS.length} tamamlandı (${missingCount} eksik)`,
+        recipientName: student.fullName,
+        recipientEmail: student.email,
+        recipientPhone: student.phone,
+        whatsappPhone: normalizeTrPhone(student.phone),
+        subject: `${schoolName} — MEB Eksik Evrak Tamamlama Hatırlatması`,
+        message: `Merhaba ${student.fullName}, MEBBİS dönem kaydınızın tamamlanabilmesi için ${missingCount} adet zorunlu MEB belgeniz eksik görünmektedir (${done}/6). Lütfen belgelerinizi en kısa sürede kursumuza iletiniz. — ${schoolName}`,
+        targetId: student.id,
+      });
+    }
+
+    // 5) Vehicles with inspection or insurance due within 30 days
+    for (const v of vehiclesRes.items) {
+      if (v.status === 'inactive') continue;
+      const alerts: string[] = [];
+      for (const [label, iso] of [
+        ['Muayene', v.inspectionDate],
+        ['Trafik Sigortası', v.insuranceDate],
+        ['Kasko', v.kaskoDate ?? ''],
+      ] as const) {
+        if (!iso) continue;
+        const days = Math.ceil((Date.parse(iso) - now) / 86_400_000);
+        if (Number.isFinite(days) && days <= 30) {
+          alerts.push(days < 0 ? `${label} ${Math.abs(days)} gün geçti` : `${label} ${days} gün kaldı`);
+        }
+      }
+      if (!alerts.length) continue;
+      candidates.push({
+        id: `veh-${v.id}`,
+        category: 'vehicle_due',
+        priority: alerts.some((a) => a.includes('geçti')) ? 'high' : 'medium',
+        title: `Filo Uyarısı: ${v.plate} (${v.brand} ${v.model})`,
+        dueLabel: alerts.join(' · '),
+        recipientName: settings.schoolName || 'Kurum Yöneticisi',
+        recipientEmail: settings.email || this.tenant.getStore().email || '',
+        recipientPhone: settings.phone || '',
+        whatsappPhone: normalizeTrPhone(settings.phone || ''),
+        subject: `${schoolName} — Araç Evrak Uyarısı (${v.plate})`,
+        message: `${v.plate} plakalı ${v.brand} ${v.model} eğitim aracı için yaklaşan/geçen tarih uyarısı: ${alerts.join(', ')}. — ${schoolName}`,
+        targetId: v.id,
+      });
+    }
+
+    return candidates.sort((a, b) => Number(b.priority === 'high') - Number(a.priority === 'high'));
+  }
+
+  async reminderHistory(): Promise<DrivingSchoolReminderRecord[]> {
+    const snap = await this.collection('drivingSchoolReminders').limit(200).get();
+    return snap.docs
+      .map((d) => d.data() as DrivingSchoolReminderRecord)
+      .sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''))
+      .slice(0, 100);
+  }
+
+  async sendReminder(dto: SendReminderDto): Promise<DrivingSchoolReminderRecord> {
+    const settings = await this.getSettings();
+    let status: DrivingSchoolReminderRecord['status'] = 'logged';
+
+    if (dto.channel === 'email') {
+      const to = dto.recipientEmail?.trim();
+      if (!to) {
+        throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'E-posta göndermek için geçerli alıcı e-posta adresi gereklidir.');
+      }
+      const ok = this.mail
+        ? await this.mail.sendDrivingSchoolReminderEmail({
+            to,
+            recipientName: dto.recipientName.trim(),
+            schoolName: settings.schoolName || 'Odivon Sürücü Kursu',
+            subject: dto.subject.trim(),
+            message: dto.message.trim(),
+            categoryLabel: REMINDER_CATEGORY_LABELS[dto.category],
+          })
+        : false;
+      status = ok ? 'sent' : 'failed';
+    }
+
+    const ref = this.collection('drivingSchoolReminders').doc();
+    const record: DrivingSchoolReminderRecord = {
+      id: ref.id,
+      tenantId: this.tenant.getTenantId(),
+      channel: dto.channel,
+      category: dto.category,
+      recipientName: dto.recipientName.trim(),
+      recipientEmail: dto.recipientEmail?.trim() ?? '',
+      recipientPhone: dto.recipientPhone?.trim() ?? '',
+      subject: dto.subject.trim(),
+      message: dto.message.trim(),
+      targetId: dto.targetId?.trim() ?? '',
+      status,
+      sentAt: new Date().toISOString(),
+      sentBy: this.tenant.getUserId(),
+    };
+    await ref.set(record);
+    return record;
+  }
+
+  remove(collection: Exclude<SchoolCollection, 'drivingSchoolAuditLogs' | 'drivingSchoolSettings' | 'drivingSchoolStudentDocs' | 'drivingSchoolReminders'>, id: string) {
     return this.softDelete(collection, id);
   }
 
@@ -547,4 +877,33 @@ function normalizePlate(value: string) {
 function sanitize(input: Record<string, unknown>) {
   const forbidden = new Set(['id', 'tenantId', 'createdAt', 'createdBy', 'deletedAt']);
   return Object.fromEntries(Object.entries(input).filter(([key, value]) => !forbidden.has(key) && value !== undefined));
+}
+
+function assertDocKey(raw: string): MebDocKey {
+  if (!MEB_DOC_KEYS.includes(raw as MebDocKey)) {
+    throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, `Geçersiz MEB belge türü: ${raw}`);
+  }
+  return raw as MebDocKey;
+}
+
+function normalizeTrPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('90') && digits.length >= 12) return digits;
+  if (digits.startsWith('0') && digits.length === 11) return `9${digits}`;
+  if (digits.length === 10) return `90${digits}`;
+  return digits;
+}
+
+function formatTrDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Istanbul',
+  }).format(d);
 }

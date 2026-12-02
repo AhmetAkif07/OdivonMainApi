@@ -14,7 +14,12 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { DrivingSchoolPaymentMethod, DrivingSchoolStaffMember } from './driving-school.types';
+import {
+  DrivingSchoolPaymentMethod,
+  DrivingSchoolReminderCategory,
+  DrivingSchoolReminderChannel,
+  DrivingSchoolStaffMember,
+} from './driving-school.types';
 
 export class ListDrivingSchoolQueryDto {
   @IsOptional() @IsString() search?: string;
@@ -259,4 +264,47 @@ export class UpdateSchoolSettingsDto {
   @IsOptional() @IsNumber() @Min(0) defaultRetakeTrainingFee?: number;
   @IsOptional() @IsNumber() @Min(0) defaultCourseFeeB?: number;
   @IsOptional() @IsArray() staff?: DrivingSchoolStaffMember[];
+}
+
+// --- Public Demo / Contact Request ---
+export class CreateDemoRequestDto {
+  @IsString() @MinLength(2) schoolName!: string;
+  @IsString() @MinLength(2) contactName!: string;
+  @IsEmail() email!: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() note?: string;
+  @IsOptional() @IsString() lang?: string;
+}
+
+// --- Real RBAC Staff Invite & Management ---
+export class InviteDrivingSchoolStaffDto {
+  @IsString() @MinLength(2) displayName!: string;
+  @IsEmail() email!: string;
+  @IsIn(['course_admin', 'staff', 'instructor']) role!: 'course_admin' | 'staff' | 'instructor';
+}
+
+export class UpdateDrivingSchoolStaffDto {
+  @IsOptional() @IsString() @MinLength(2) displayName?: string;
+  @IsOptional() @IsIn(['course_admin', 'staff', 'instructor']) role?: 'course_admin' | 'staff' | 'instructor';
+  @IsOptional() @IsIn(['active', 'inactive']) status?: 'active' | 'inactive';
+}
+
+// --- Student MEB Document File Upload ---
+export class UploadStudentDocDto {
+  @IsString() @MinLength(1) fileName!: string;
+  @IsIn(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+  mimeType!: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  @IsString() @MinLength(8) dataBase64!: string;
+}
+
+// --- Reminders Dispatch ---
+export class SendReminderDto {
+  @IsIn(['email', 'whatsapp']) channel!: DrivingSchoolReminderChannel;
+  @IsIn(['lesson', 'installment', 'exam', 'missing_docs', 'vehicle_due']) category!: DrivingSchoolReminderCategory;
+  @IsString() @MinLength(2) recipientName!: string;
+  @IsOptional() @IsString() recipientEmail?: string;
+  @IsOptional() @IsString() recipientPhone?: string;
+  @IsString() @MinLength(2) subject!: string;
+  @IsString() @MinLength(5) message!: string;
+  @IsOptional() @IsString() targetId?: string;
 }
