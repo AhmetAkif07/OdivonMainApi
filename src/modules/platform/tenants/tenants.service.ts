@@ -21,6 +21,7 @@ import {
   SuspendTenantDto,
   UpdateTenantDto,
 } from './dto';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 /** A tenant user as the panel sees it: Firebase Auth account joined with its Firestore profile. */
 export type PlatformTenantUser = {
@@ -76,7 +77,7 @@ export class PlatformTenantsService {
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
     const allowedModules = parseModuleFilter(query.module);
 
-    const snapshot = await this.tenantsCollection().get();
+    const snapshot = await liveSnapshot(this.tenantsCollection());
     const now = new Date();
 
     let items = snapshot.docs

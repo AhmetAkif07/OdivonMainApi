@@ -5,6 +5,7 @@ import { createBaseFields, touchBaseFields } from '../../../shared/firestore/bas
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { CreateVetBranchDto, UpdateVetBranchDto } from './branch.dto';
 import { VetBranch } from './branch.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class BranchesRepository {
@@ -18,7 +19,7 @@ export class BranchesRepository {
   }
 
   async list(): Promise<VetBranch[]> {
-    const snap = await this.col().get();
+    const snap = await liveSnapshot(this.col());
     return snap.docs
       .map((d) => d.data() as VetBranch)
       .filter((b) => !b.deletedAt)

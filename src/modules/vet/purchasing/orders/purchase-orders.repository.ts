@@ -13,6 +13,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreatePurchaseOrderDto, PurchaseOrderLineDto } from './purchase-order.dto';
 import { PurchaseOrder, PurchaseOrderLine } from './purchase-order.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class PurchaseOrdersRepository {
@@ -105,7 +106,7 @@ export class PurchaseOrdersRepository {
   }
 
   async collect(): Promise<PurchaseOrder[]> {
-    const snap = await this.collection().get();
+    const snap = await liveSnapshot(this.collection());
     return snap.docs
       .map((d) => d.data() as PurchaseOrder)
       .filter((po) => !isDeleted(po))

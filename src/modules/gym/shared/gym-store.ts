@@ -15,6 +15,7 @@ import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { STATS_SOURCES } from '../stats/gym-stats.math';
 import { trackStats } from '../stats/gym-stats.writer';
 import { gymCollection, listUndeleted } from './gym-collection';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 const RECENT_PAGE_SLACK = 20;
 
@@ -75,7 +76,7 @@ export class GymStore {
    * index and reads only the matching documents, unlike `list` which reads the whole collection.
    */
   async listBy<T extends BaseDocument>(name: string, field: string, value: string): Promise<T[]> {
-    const snapshot = await this.collection(name).where(field, '==', value).get();
+    const snapshot = await liveSnapshot(this.collection(name), (q) => q.where(field, '==', value));
     return snapshot.docs
       .map((doc) => doc.data() as T)
       .filter((item) => !isDeleted(item))

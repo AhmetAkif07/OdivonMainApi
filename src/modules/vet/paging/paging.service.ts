@@ -9,6 +9,7 @@ import { IdentityRepository } from '../../identity/identity.repository';
 import { DocStoreConfig, TenantDocStore } from '../shared/tenant-doc-store';
 import { InboxQueryDto, SendPageDto } from './paging.dto';
 import { ClinicPage, PageInbox, PageRecipients, SentPage } from './paging.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 const DAY_MS = 86_400_000;
 const INBOX_WINDOW_MS = DAY_MS;
@@ -30,9 +31,7 @@ export class ClinicPagesRepository extends TenantDocStore<ClinicPage> {
   };
 
   async roles(): Promise<Array<{ id: string; name: string }>> {
-    const snapshot = await this.firebase.db
-      .collection(tenantCollectionPath(this.tenantContext.getTenantId(), TENANT_COLLECTION.roles))
-      .get();
+    const snapshot = await liveSnapshot(this.firebase.db.collection(tenantCollectionPath(this.tenantContext.getTenantId(), TENANT_COLLECTION.roles)));
     return snapshot.docs
       .map((doc) => doc.data() as { id: string; name?: string; deletedAt?: string | null })
       .filter((role) => !isDeleted(role))

@@ -9,6 +9,7 @@ import { createBaseFields, isDeleted, omitUndefined, touchBaseFields } from '../
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateStockMovementDto, UpdateStockMovementDto } from './stock-movement.dto';
 import { StockMovement } from './stock-movement.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class StockMovementsRepository {
@@ -67,7 +68,7 @@ export class StockMovementsRepository {
   }
 
   async collect(): Promise<StockMovement[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as StockMovement)
       .filter((item) => !isDeleted(item))

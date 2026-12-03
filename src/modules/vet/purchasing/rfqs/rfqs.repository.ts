@@ -14,6 +14,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateRfqDto, UpdateRfqDto } from './rfq.dto';
 import { Rfq } from './rfq.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class RfqsRepository {
@@ -65,7 +66,7 @@ export class RfqsRepository {
   }
 
   async collect(): Promise<Rfq[]> {
-    const snap = await this.collection().get();
+    const snap = await liveSnapshot(this.collection());
     return snap.docs
       .map((d) => d.data() as Rfq)
       .filter((r) => !isDeleted(r))

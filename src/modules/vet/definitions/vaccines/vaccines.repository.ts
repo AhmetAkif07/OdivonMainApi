@@ -14,6 +14,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateVaccineDto, UpdateVaccineDto, VaccineMedicineDto } from './vaccine.dto';
 import { Vaccine, VaccineMedicine } from './vaccine.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class VaccinesRepository {
@@ -75,7 +76,7 @@ export class VaccinesRepository {
   }
 
   async collect(): Promise<Vaccine[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as Vaccine)
       .filter((item) => !isDeleted(item))

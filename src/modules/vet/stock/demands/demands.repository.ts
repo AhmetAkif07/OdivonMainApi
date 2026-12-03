@@ -9,6 +9,7 @@ import { createBaseFields, isDeleted, omitUndefined, touchBaseFields } from '../
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateDemandDto, UpdateDemandDto } from './demand.dto';
 import { Demand, DemandLine } from './demand.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class DemandsRepository {
@@ -57,7 +58,7 @@ export class DemandsRepository {
   }
 
   async collect(): Promise<Demand[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as Demand)
       .filter((item) => !isDeleted(item))

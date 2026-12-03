@@ -14,6 +14,7 @@ import { CreateHotelRoomDto } from './dto/create-hotel-room.dto';
 import { ListHotelRoomsQueryDto } from './dto/list-hotel-rooms.query.dto';
 import { UpdateHotelRoomDto } from './dto/update-hotel-room.dto';
 import { HotelRoom, HotelRoomStatus } from './entities/hotel-room.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class HotelRoomsRepository {
@@ -29,7 +30,7 @@ export class HotelRoomsRepository {
   }
 
   async list(query?: ListHotelRoomsQueryDto) {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     let items = snapshot.docs
       .map((doc) => doc.data() as HotelRoom)
       .filter((item) => !isDeleted(item));
@@ -53,7 +54,7 @@ export class HotelRoomsRepository {
   }
 
   async getAll(): Promise<HotelRoom[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as HotelRoom)
       .filter((item) => !isDeleted(item))

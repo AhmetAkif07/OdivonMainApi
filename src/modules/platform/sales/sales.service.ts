@@ -48,6 +48,7 @@ import {
   SalesDeliveryMode,
   SalesOfferKind,
 } from './sales.config';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 type Doc = Record<string, any>;
 
@@ -251,7 +252,7 @@ export class PlatformSalesService {
   // ---------------------------------------------------------------- templates
 
   async listTemplates() {
-    const snap = await this.templates().get();
+    const snap = await liveSnapshot(this.templates());
     return snap.docs
       .map((d) => d.data())
       .filter((t) => !t.deletedAt)

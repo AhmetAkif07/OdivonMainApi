@@ -12,6 +12,7 @@ import { paginateInMemory } from '../../../shared/http/paginate-memory';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { ListHotelStaysQueryDto } from './dto/list-hotel-stays.query.dto';
 import { HotelStay } from './entities/hotel-stay.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class HotelStaysRepository {
@@ -27,7 +28,7 @@ export class HotelStaysRepository {
   }
 
   async list(query?: ListHotelStaysQueryDto) {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     let items = snapshot.docs
       .map((doc) => doc.data() as HotelStay)
       .filter((item) => !isDeleted(item));
@@ -65,7 +66,7 @@ export class HotelStaysRepository {
   }
 
   async getAll(): Promise<HotelStay[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as HotelStay)
       .filter((item) => !isDeleted(item));

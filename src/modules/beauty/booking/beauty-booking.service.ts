@@ -18,6 +18,7 @@ import {
   PublicBookAppointmentDto,
   SaveBookingLinkDto,
 } from './beauty-booking.dto';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export const PUBLIC_SLUGS_COLLECTION = 'publicSlugs';
 
@@ -389,17 +390,15 @@ export class BeautyBookingService {
       const slotEndAt = `${dto.date}T${endH}:${endM}:00+03:00`;
 
       // Get eligible staff
-      const staffSnap = await this.store.collection('beautyStaff').where('branchId', '==', branch.id).get();
+      const staffSnap = await liveSnapshot(this.store.collection('beautyStaff'), (q) => q.where('branchId', '==', branch.id));
       const allStaff: StaffData[] = staffSnap.docs
         .filter((doc) => !isDeleted(doc.data() as BeautyDoc) && doc.data()['status'] !== 'inactive')
         .map((doc) => ({ id: doc.id, ...(doc.data() as Record<string, unknown>) }));
 
       // Fetch appointments on this date
-      const apptsSnap = await this.store
-        .collection('beautyAppointments')
-        .where('branchId', '==', branch.id)
-        .where('date', '==', dto.date)
-        .get();
+      const apptsSnap = await liveSnapshot(this.store.collection('beautyAppointments'), (q) =>
+        q.where('branchId', '==', branch.id).where('date', '==', dto.date),
+      );
       const activeAppts = apptsSnap.docs
         .filter((d) => !isDeleted(d.data() as BeautyDoc) && d.data()['status'] !== 'cancelled')
         .map((d) => d.data());

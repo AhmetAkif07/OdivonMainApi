@@ -8,6 +8,7 @@ import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { BaseDocument, createBaseFields, isDeleted, touchBaseFields } from '../../shared/firestore/base-document';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { DietCollection } from './diet.constants';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 const NOT_FOUND: Record<string, string> = {
   dietClients: 'Danışan bulunamadı.',
@@ -39,12 +40,12 @@ export class DietRepository {
   }
 
   async all<T extends BaseDocument>(name: DietCollection): Promise<T[]> {
-    const snapshot = await this.collection(name).get();
+    const snapshot = await liveSnapshot(this.collection(name));
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 
   async where<T extends BaseDocument>(name: DietCollection, field: string, value: string): Promise<T[]> {
-    const snapshot = await this.collection(name).where(field, '==', value).get();
+    const snapshot = await liveSnapshot(this.collection(name), (q) => q.where(field, '==', value));
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 

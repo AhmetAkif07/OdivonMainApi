@@ -10,6 +10,7 @@ import { PlatformAuditService } from '../audit/platform-audit.service';
 import { PlatformAdminUser } from '../platform-admin.guard';
 import { CreateReleaseDto, ListReleasesQueryDto, UpdateReleaseDto } from './dto';
 import { PlatformRelease, TenantVersionEvent } from './release.types';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export type TenantVersionStatus = 'up_to_date' | 'outdated' | 'ahead' | 'unknown';
 
@@ -145,7 +146,7 @@ export class PlatformReleasesService {
   async overview() {
     const [releases, tenantsSnap] = await Promise.all([
       this.loadAll(),
-      this.firebase.db.collection(ROOT_COLLECTION.tenants).get(),
+      liveSnapshot(this.firebase.db.collection(ROOT_COLLECTION.tenants)),
     ]);
     const latest = this.latestByModule(releases);
     const tenants = tenantsSnap.docs.map((d) => d.data() as TenantDocument).filter((t) => !t.deletedAt);

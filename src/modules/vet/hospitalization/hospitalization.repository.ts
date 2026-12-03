@@ -19,6 +19,7 @@ import { UpdateCageDto } from './dto/update-cage.dto';
 import { UpdateHospitalizationDto } from './dto/update-hospitalization.dto';
 import { Cage } from './entities/cage.entity';
 import { Hospitalization, HospitalizationVitalLog } from './entities/hospitalization.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class HospitalizationRepository {
@@ -42,7 +43,7 @@ export class HospitalizationRepository {
 
   // --- CAGE OPERATIONS ---
   async listCages(): Promise<Cage[]> {
-    const snapshot = await this.cagesCollection().get();
+    const snapshot = await liveSnapshot(this.cagesCollection());
     let cages = snapshot.docs
       .map((doc) => doc.data() as Cage)
       .filter((c) => !isDeleted(c));
@@ -167,7 +168,7 @@ export class HospitalizationRepository {
   }
 
   async collect(query: ListHospitalizationsQueryDto): Promise<Hospitalization[]> {
-    const snapshot = await this.hospitalizationsCollection().get();
+    const snapshot = await liveSnapshot(this.hospitalizationsCollection());
     return snapshot.docs
       .map((doc) => doc.data() as Hospitalization)
       .filter((h) => !isDeleted(h))

@@ -26,6 +26,7 @@ import {
   summarize,
 } from './memberships';
 import { TenantDocument } from '../../tenant/entities/tenant.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 const TIMEOUT_MS = 6000;
 /** Bu süreden yavaş yanıt veren API "yavaş" (degraded) sayılır. */
@@ -272,7 +273,7 @@ export class PlatformBackendsService {
           let rows: MembershipRow[] = [];
           let hasSubscriptionData = false;
           if (b.tenantSource === 'main') {
-            const snap = await this.firebase.db.collection(ROOT_COLLECTION.tenants).get();
+            const snap = await liveSnapshot(this.firebase.db.collection(ROOT_COLLECTION.tenants));
             rows = snap.docs
               .map((d) => ({ ...(d.data() as TenantDocument), id: d.id }))
               .filter((t) => !t.deletedAt)

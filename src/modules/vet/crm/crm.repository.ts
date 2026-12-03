@@ -8,6 +8,7 @@ import { CreateCommunicationLogDto } from './dto/create-communication-log.dto';
 import { ListCommunicationLogsQueryDto } from './dto/list-communication-logs.query.dto';
 import { CommunicationLog } from './entities/communication-log.entity';
 import { PetVetExportRecord, PetVetSummary } from './entities/petvet-compliance.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class CrmRepository {
@@ -47,7 +48,7 @@ export class CrmRepository {
   }
 
   async listLogs(query: ListCommunicationLogsQueryDto) {
-    const snapshot = await this.logsCollection().get();
+    const snapshot = await liveSnapshot(this.logsCollection());
     let items = snapshot.docs
       .map((doc) => doc.data() as CommunicationLog)
       .filter((item) => !isDeleted(item));

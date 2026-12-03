@@ -12,6 +12,7 @@ import {
   touchBaseFields,
 } from '../../../../shared/firestore/base-document';
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 export interface DefinitionDocument extends BaseDocument {
   name: string;
@@ -98,7 +99,7 @@ export abstract class DefinitionRepository<
   }
 
   async collect(): Promise<T[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as T)
       .filter((item) => !isDeleted(item))

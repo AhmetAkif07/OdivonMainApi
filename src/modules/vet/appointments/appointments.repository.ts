@@ -17,6 +17,7 @@ import { ListAppointmentsQueryDto } from './dto/list-appointments.query.dto';
 import { UpdateAppointmentDto } from './dto/update-appointment.dto';
 import { Appointment, AppointmentLine, AppointmentStatus } from './entities/appointment.entity';
 import { isAlreadyExistsError, reservationSlotIds } from './reservation-slots';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class AppointmentsRepository {
@@ -115,7 +116,7 @@ export class AppointmentsRepository {
   }
 
   async collect(query: ListAppointmentsQueryDto): Promise<Appointment[]> {
-    const snapshot = await this.appointments().get();
+    const snapshot = await liveSnapshot(this.appointments());
     const from = query.from ? new Date(query.from) : undefined;
     const to = query.to ? new Date(query.to) : undefined;
     return snapshot.docs

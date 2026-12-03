@@ -4,6 +4,7 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { GymMember } from '../members/member.entity';
 import { SYNC_KIND } from './access-rules';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export type AccessDoc = Record<string, unknown> & { id: string };
 
@@ -56,7 +57,7 @@ export class AccessRepository {
   }
 
   async listGates(tenantId: string): Promise<AccessDoc[]> {
-    const snapshot = await this.gates(tenantId).get();
+    const snapshot = await liveSnapshot(this.gates(tenantId));
     return snapshot.docs.map((doc) => withId(doc.id, doc.data())).filter((gate) => !gate['deletedAt']);
   }
 

@@ -16,6 +16,7 @@ import { CreateExaminationDto } from './dto/create-examination.dto';
 import { ListExaminationsQueryDto } from './dto/list-examinations.query.dto';
 import { UpdateExaminationDto } from './dto/update-examination.dto';
 import { Examination } from './entities/examination.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class ExaminationsRepository {
@@ -87,7 +88,7 @@ export class ExaminationsRepository {
   }
 
   async collect(query: ListExaminationsQueryDto): Promise<Examination[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     const from = query.from ? new Date(query.from) : undefined;
     const to = query.to ? new Date(query.to) : undefined;
     return snapshot.docs

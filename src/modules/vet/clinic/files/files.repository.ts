@@ -9,6 +9,7 @@ import { createBaseFields, isDeleted, omitUndefined, touchBaseFields } from '../
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateFileItemDto, UpdateFileItemDto } from './file-item.dto';
 import { FileItem } from './file-item.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class FilesRepository {
@@ -55,7 +56,7 @@ export class FilesRepository {
   }
 
   async collect(): Promise<FileItem[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as FileItem)
       .filter((item) => !isDeleted(item))

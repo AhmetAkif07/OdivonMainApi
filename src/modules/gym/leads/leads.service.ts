@@ -17,6 +17,7 @@ import {
   rewardId,
   stageChange,
 } from './leads.rules';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 type Lead = BaseDocument & LeadRecord & Record<string, unknown>;
 
@@ -173,7 +174,7 @@ export class GymLeadsService {
   /** Member app: the programme and the member's own referrals. */
   async memberSummary(userId: string) {
     const settings = await this.referralSettings();
-    const mine = (await this.store.collection(TENANT_COLLECTION.gymReferralRewards).where('referrerMemberId', '==', userId).get()).docs
+    const mine = (await liveSnapshot(this.store.collection(TENANT_COLLECTION.gymReferralRewards), (q) => q.where('referrerMemberId', '==', userId))).docs
       .map((doc) => doc.data() as ReferralReward)
       .filter((item) => !isDeleted(item))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

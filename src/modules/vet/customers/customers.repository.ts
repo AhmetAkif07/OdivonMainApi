@@ -20,6 +20,7 @@ import { CreateCustomerDto } from './dto/create-customer.dto';
 import { ListCustomersQueryDto } from './dto/list-customers.query.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { Customer } from './entities/customer.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class CustomersRepository {
@@ -109,7 +110,7 @@ export class CustomersRepository {
   }
 
   async collect(query: ListCustomersQueryDto): Promise<Customer[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     const term = query.q ? normalizeSearch(query.q) : '';
     return snapshot.docs
       .map((doc) => doc.data() as Customer)

@@ -18,6 +18,7 @@ import {
   ParkingCashShift, ParkingFacility, ParkingLane, ParkingPayment, ParkingSession, ParkingSlot,
   ParkingTariff, ParkingZone,
 } from './parking.types';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 type ParkingDoc = { id: string; createdAt: string; updatedAt: string; deletedAt?: string | null };
 
@@ -316,7 +317,7 @@ export class ParkingService {
     const rows = (await this.rows<T>(name)).filter(scope).filter((item) => { const record = item as unknown as Record<string, unknown>; return (!query.facilityId || record['facilityId'] === query.facilityId || item.id === query.facilityId) && (!query.zoneId || record['zoneId'] === query.zoneId) && (!query.status || record['status'] === query.status) && (!query.search || JSON.stringify(item).toLocaleLowerCase('tr').includes(query.search.toLocaleLowerCase('tr'))); }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
     const limit = query.limit ?? 20; const start = query.cursor ? Number(Buffer.from(query.cursor, 'base64url').toString('utf8')) || 0 : 0; const items = rows.slice(start, start + limit); return { items, nextCursor: start + limit < rows.length ? Buffer.from(String(start + limit)).toString('base64url') : null };
   }
-  private async rows<T extends ParkingDoc>(name: string): Promise<T[]> { const snapshot = await this.collection(name).get(); return snapshot.docs.map((doc) => ({ ...(doc.data() as T), id: doc.id })).filter((item) => !item.deletedAt); }
+  private async rows<T extends ParkingDoc>(name: string): Promise<T[]> { const snapshot = await liveSnapshot(this.collection(name)); return snapshot.docs.map((doc) => ({ ...(doc.data() as T), id: doc.id })).filter((item) => !item.deletedAt); }
   private async get<T extends ParkingDoc>(name: string, id: string): Promise<T> { const snapshot = await this.ref(name, id).get(); const value = snapshot.exists ? ({ ...(snapshot.data() as T), id: snapshot.id } as T) : null; if (!value || value.deletedAt) this.notFound('Kayıt bulunamadı.'); return value; }
   private async create<T extends ParkingDoc>(name: string, entity: string, fields: object): Promise<T> { const ref = this.collection(name).doc(); const item = { ...createBaseFields(ref.id, this.actor()), ...omitUndefined(fields as Record<string, unknown>), id: ref.id, tenantId: this.tenant.getTenantId() } as unknown as T; await ref.set(item); await this.audit(`${entity}.created`, ref.id, {}); return item; }
   private async update<T extends ParkingDoc>(name: string, entity: string, id: string, fields: object): Promise<T> { const current = await this.get<T>(name, id); const item = { ...current, ...omitUndefined(fields as Record<string, unknown>), ...touchBaseFields(this.actor()) } as T; await this.ref(name, id).set(item); await this.audit(`${entity}.updated`, id, {}); return item; }

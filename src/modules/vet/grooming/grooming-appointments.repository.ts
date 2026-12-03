@@ -12,6 +12,7 @@ import { paginateInMemory } from '../../../shared/http/paginate-memory';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { ListGroomingAppointmentsQueryDto } from './dto/list-grooming-appointments.query.dto';
 import { GroomingAppointment } from './entities/grooming-appointment.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class GroomingAppointmentsRepository {
@@ -27,7 +28,7 @@ export class GroomingAppointmentsRepository {
   }
 
   async list(query?: ListGroomingAppointmentsQueryDto) {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     let items = snapshot.docs
       .map((doc) => doc.data() as GroomingAppointment)
       .filter((item) => !isDeleted(item));
@@ -74,7 +75,7 @@ export class GroomingAppointmentsRepository {
   }
 
   async getAll(): Promise<GroomingAppointment[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as GroomingAppointment)
       .filter((item) => !isDeleted(item));

@@ -149,7 +149,7 @@ export class FakeDocRef {
 export class FakeQuery {
   constructor(
     private readonly db: FakeFirestore,
-    private readonly path: string,
+    private readonly collectionPath: string,
     private readonly filters: Filter[],
     private readonly max: number | undefined,
   ) {}
@@ -158,16 +158,21 @@ export class FakeQuery {
     return this.db;
   }
 
+  /** Collection path (like CollectionReference.path; also set on filtered queries here). */
+  get path() {
+    return this.collectionPath;
+  }
+
   doc(id?: string) {
-    return new FakeDocRef(this.db, `${this.path}/${id ?? this.db.nextId()}`);
+    return new FakeDocRef(this.db, `${this.collectionPath}/${id ?? this.db.nextId()}`);
   }
 
   where(field: string, op: Filter['op'], value: unknown) {
-    return new FakeQuery(this.db, this.path, [...this.filters, { field, op, value }], this.max);
+    return new FakeQuery(this.db, this.collectionPath, [...this.filters, { field, op, value }], this.max);
   }
 
   limit(max: number) {
-    return new FakeQuery(this.db, this.path, this.filters, max);
+    return new FakeQuery(this.db, this.collectionPath, this.filters, max);
   }
 
   /** Field selection is a no-op: tests read whole documents. */
@@ -181,7 +186,7 @@ export class FakeQuery {
   }
 
   snapshotQuery() {
-    const prefix = `${this.path}/`;
+    const prefix = `${this.collectionPath}/`;
     const docs = [...this.db.docs.keys()]
       .filter((key) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
       .map((key) => new FakeDocRef(this.db, key).snapshot())

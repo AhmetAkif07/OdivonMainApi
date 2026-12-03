@@ -18,6 +18,7 @@ import { hairForbidden, hairNotFound } from './hair-errors';
 import { HAIR_DEFAULT_LIST_LIMIT, HairPage } from './hair-list.dto';
 import { HairScope, HairStaffRole, isHairStaffRole, scopeFor } from './hair-roles';
 import { DEFAULT_TIMEZONE, TenantSchedule } from './hair-time';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export type HairDoc = BaseDocument & Record<string, unknown>;
 
@@ -213,11 +214,16 @@ export class HairStore {
     filter?: { field: string; op: '==' | '>=' | '<' | 'in'; value: unknown },
     range?: { field: string; from?: string; to?: string },
   ): Promise<T[]> {
+    // Equality-only reads filter deleted rows in the query; a range needs a composite index with
+    // deletedAt, so those still drop deleted rows in memory.
+    const equalityOnly = !range?.from && !range?.to && (!filter || filter.op === '==');
     let query: Query = this.collection(name);
     if (filter) query = query.where(filter.field, filter.op, filter.value);
     if (range?.from) query = query.where(range.field, '>=', range.from);
     if (range?.to) query = query.where(range.field, '<', range.to);
-    const snapshot = await query.get();
+    const snapshot = equalityOnly
+      ? await liveSnapshot(this.collection(name), (q) => (filter ? q.where(filter.field, '==', filter.value) : q))
+      : await query.get();
     return snapshot.docs
       .map((doc) => ({ ...(doc.data() as T), id: doc.id }))
       .filter((item) => !isDeleted(item));
