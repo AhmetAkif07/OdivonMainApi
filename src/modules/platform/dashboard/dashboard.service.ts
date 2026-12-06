@@ -119,6 +119,15 @@ export class PlatformDashboardService {
     // Error metrics (last 24 hours)
     const errorSummary = await this.errorLogsService.getSummary(24);
 
+    // Total profiles as one count aggregation (1 read per 1,000 docs), so the panel no longer
+    // pages through every users document (and every Auth user) just to show a number.
+    const usersTotal = await this.firebase.db
+      .collection(ROOT_COLLECTION.users)
+      .count()
+      .get()
+      .then((snap) => snap.data().count)
+      .catch(() => null);
+
     return {
       tenants: {
         total: tenants.length,
@@ -135,6 +144,7 @@ export class PlatformDashboardService {
         totalRevenueTRY: revenueStats.summary.totalRevenueTRY,
         monthlyTrend: revenueStats.monthlyBreakdown.slice(-12),
       },
+      users: { total: usersTotal },
       errors: {
         last24hCount: errorSummary.totalErrors,
         topPaths: errorSummary.topPaths.slice(0, 5),
