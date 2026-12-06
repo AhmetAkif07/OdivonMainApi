@@ -18,10 +18,18 @@ export async function listUndeleted<T extends { deletedAt?: string | null; creat
 ): Promise<T[]> {
   const snapshot = await liveSnapshot(collection);
   return snapshot.docs
-    .map((doc) => doc.data() as T)
+    .map((doc) => withDocId(doc.data() as T, doc.id))
     .filter((item) => !isDeleted(item))
     .sort(
       (left, right) =>
         String(right.createdAt ?? '').localeCompare(String(left.createdAt ?? '')) || String(right.id ?? '').localeCompare(String(left.id ?? '')),
     );
+}
+
+/**
+ * Records written long ago by the panel's Firestore SDK may not store their own `id`: the panel
+ * then cannot edit or delete them (e.g. a stock category opened for editing was saved as a new one).
+ */
+export function withDocId<T extends { id?: string }>(item: T, id: string): T {
+  return item.id ? item : { ...item, id };
 }

@@ -165,13 +165,13 @@ export class GymCommerceService {
   createCategory(dto: GymRecordDto) {
     return this.store.create(TENANT_COLLECTION.gymShopCategories, {
       ...dto,
-      key: dto.key || (dto.name || 'cat').toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+      key: dto.key || categoryKey(String(dto.name || 'cat')),
     });
   }
 
   updateCategory(id: string, dto: GymRecordDto) {
     const payload = { ...dto };
-    if (!payload.key && payload.name) payload.key = String(payload.name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    if (!payload.key && payload.name) payload.key = categoryKey(String(payload.name));
     return this.store.update(
       TENANT_COLLECTION.gymShopCategories,
       id,
@@ -947,4 +947,19 @@ export class GymCommerceService {
       'Invoice not found',
     );
   }
+}
+
+/** Stock category code from its name; Turkish letters simplified ("İçecek & Su" -> "icecek_su"). */
+export function categoryKey(name: string): string {
+  const key = name
+    .toLocaleLowerCase('tr')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return key || 'cat';
 }

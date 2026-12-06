@@ -40,6 +40,16 @@ describe('GymStore.page (ordered paging, panel lists every page)', () => {
     expect(seen.indexOf('same-a')).toBe(seen.indexOf('e20') - 1);
   });
 
+  it('fills in the id of records that do not store it (old panel writes)', async () => {
+    const { db, store, put } = setup();
+    put('e1', day(1));
+    db.docs.set('tenants/tPage/gymAccountingEntries/legacy', { createdAt: day(2), deletedAt: null, name: 'old' });
+    const page = await store.page<Doc>('gymAccountingEntries', { limit: 10 });
+    expect(page.items.map((item) => item.id)).toEqual(['legacy', 'e1']);
+    const one = await store.getOrThrow<Doc>('gymAccountingEntries', 'legacy', 'X' as never, 'x');
+    expect(one.id).toBe('legacy');
+  });
+
   it('applies the filter across batches and still fills the page', async () => {
     const { store, put } = setup();
     for (let n = 1; n <= 28; n++) put(`e${n}`, day(n), { userId: n % 9 === 0 ? 'u1' : 'other' });

@@ -19,7 +19,7 @@ import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { STATS_SOURCES } from '../stats/gym-stats.math';
 import { trackStats } from '../stats/gym-stats.writer';
 import { changedSince } from './changes';
-import { gymCollection, listUndeleted } from './gym-collection';
+import { gymCollection, listUndeleted, withDocId } from './gym-collection';
 import { liveSnapshot } from '../../../shared/firestore/live-docs';
 import { AccessLog, AccessLogStore } from '../access/access-log.store';
 import { RecordStore } from '../../../shared/ops-db/record-store';
@@ -183,7 +183,7 @@ export class GymStore {
 
   async getOrThrow<T extends BaseDocument>(name: string, id: string, code: ErrorCode, message: string): Promise<T> {
     const snapshot = await this.collection(name).doc(id).get();
-    const item = snapshot.exists ? (snapshot.data() as T) : null;
+    const item = snapshot.exists ? withDocId(snapshot.data() as T, snapshot.id) : null;
     if (!item || isDeleted(item)) {
       throw new AppException(code, message);
     }
@@ -306,7 +306,7 @@ export class GymStore {
       if (after) ordered = ordered.startAfter(after.createdAt, after.id);
       const snapshot = await ordered.limit(batch).get();
       for (const doc of snapshot.docs) {
-        const item = doc.data() as T;
+        const item = withDocId(doc.data() as T, doc.id);
         if (!isDeleted(item) && (!filter || filter(item))) found.push({ item, createdAt: String(item.createdAt), id: doc.id });
       }
       if (snapshot.docs.length < batch) break;
