@@ -6,7 +6,7 @@ describe('PagingService', () => {
   const pages = { create: jest.fn(), since: jest.fn(), getByIdOrThrow: jest.fn(), saveQuietly: jest.fn(), roles: jest.fn() };
   const identity = { listByCurrentTenant: jest.fn() };
   let me = 'dr';
-  const tenant = { getUserId: () => me, getStore: () => ({ email: 'me@x', displayName: null }) };
+  const tenant = { getUserId: () => me, getTenantId: () => 't1', getStore: () => ({ email: 'me@x', displayName: null }) };
   let service: PagingService;
 
   const page = (overrides: Partial<ClinicPage>): ClinicPage =>

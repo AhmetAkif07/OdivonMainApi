@@ -1,3 +1,4 @@
+import * as configModule from '../../config/configuration';
 import { ExecutionContext } from '@nestjs/common';
 import { AppException } from '../errors/app.exception';
 import { ErrorCode } from '../errors/error-codes';
@@ -50,6 +51,20 @@ describe('ClientVersionGuard', () => {
       expect(error).toBeInstanceOf(AppException);
       expect((error as AppException).code).toBe(ErrorCode.CLIENT_UPGRADE_REQUIRED);
       expect((error as AppException).getStatus()).toBe(426);
+    }
+  });
+
+  it('loads configuration only once per guard instance instead of every HTTP request', () => {
+    const spy = jest.spyOn(configModule, 'loadConfiguration');
+    try {
+      delete process.env.MIN_CLIENT_VERSION;
+      const guard = new ClientVersionGuard();
+      guard.canActivate(ctx({ 'x-client-version': '1.0.0' }));
+      guard.canActivate(ctx({ 'x-client-version': '1.0.0' }));
+      guard.canActivate(ctx({ 'x-client-version': '1.0.0' }));
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
     }
   });
 });

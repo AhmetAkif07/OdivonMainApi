@@ -4,13 +4,28 @@
     {
       "name": "mainapi-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "start:dev"],
+      "runtimeArgs": [
+        "run",
+        "start:dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "mainapi-emu",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start:emu"
+      ],
       "port": 3000
     },
     {
       "name": "mainapi-worker",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:worker"],
+      "runtimeArgs": [
+        "run",
+        "dev:worker"
+      ],
       "port": 8799
     }
   ]

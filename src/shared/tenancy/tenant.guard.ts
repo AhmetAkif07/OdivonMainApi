@@ -17,6 +17,7 @@ import {
 } from '../firebase/firestore-path';
 import { TenantContext, TenantStore, RequestWithTenant } from './tenant.context';
 import { getDecodedToken } from '../auth/firebase-auth.guard';
+import { permissionCache, permissionKey, profileCache } from '../auth/auth-cache';
 
 interface UserProfileDoc {
   tenantId: string;
@@ -49,15 +50,16 @@ export class TenantGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & RequestWithTenant>();
     const decoded = getDecodedToken(request);
-    const snapshot = await this.firebase.db
-      .collection(ROOT_COLLECTION.users)
-      .doc(decoded.uid)
-      .get();
-    if (!snapshot.exists) {
+    // Cached per isolate for AUTH_CACHE_MS (shared/auth/auth-cache); a copy, so edits below stay local.
+    const data = await profileCache.get(decoded.uid, async () => {
+      const snapshot = await this.firebase.db.collection(ROOT_COLLECTION.users).doc(decoded.uid).get();
+      return snapshot.exists ? (snapshot.data() ?? {}) : null;
+    });
+    if (!data) {
       throw new AppException(ErrorCode.USER_NOT_FOUND, 'User profile was not found');
     }
 
-    const profile = snapshot.data() as UserProfileDoc;
+    const profile = { ...data } as UserProfileDoc;
     if (!profile.tenantId) {
       throw new AppException(ErrorCode.TENANT_NOT_FOUND, 'User is not assigned to a tenant');
     }
@@ -117,6 +119,10 @@ export class TenantGuard implements CanActivate {
     if (unique.length === 0) {
       return {};
     }
+    return permissionCache.get(permissionKey(tenantId, unique), () => this.readPermissions(tenantId, unique));
+  }
+
+  private async readPermissions(tenantId: string, unique: string[]): Promise<PermissionMap> {
     const collection = this.firebase.db.collection(
       tenantCollectionPath(tenantId, TENANT_COLLECTION.roles),
     );

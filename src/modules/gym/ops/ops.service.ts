@@ -83,16 +83,13 @@ export class GymOpsService {
   }
 
   listAccessLogs(query: GymListQueryDto) {
-    if (!query.userId) {
-      // Polled every few seconds by the panel: read only the newest page, not the whole log.
-      return this.store.pageRecent<Doc>(TENANT_COLLECTION.gymAccessLogs, query);
-    }
-    return this.store.page<Doc>(TENANT_COLLECTION.gymAccessLogs, query, (item) => item['userId'] === query.userId);
+    // Polled every few seconds by the panel: D1 serves the newest page; Firestore only for older rows.
+    return this.store.pageAccessLogs(query) as Promise<PaginatedResult<Doc>>;
   }
 
   async createAccessLog(dto: GymRecordDto) {
     const cardNo = dto.card?.trim() || dto.rfidCardNumber?.trim() || null;
-    const log = await this.store.create<Doc>(TENANT_COLLECTION.gymAccessLogs, {
+    const log = await this.store.createAccessLog<Doc>({
       ...dto,
       card: cardNo,
       rfidCardNumber: cardNo,
@@ -143,8 +140,12 @@ export class GymOpsService {
     }
     const scannedCard = (dto.rfidCardNumber || dto.card)?.trim() || null;
     if (!member && scannedCard) {
-      const all = await this.members.list({});
-      member = all.find((item) => item.rfidCardNumber?.trim() === scannedCard) ?? null;
+      if (typeof this.members.findByRfidCard === 'function') {
+        member = await this.members.findByRfidCard(scannedCard);
+      } else {
+        const all = await this.members.list({});
+        member = all.find((item) => item.rfidCardNumber?.trim() === scannedCard) ?? null;
+      }
     }
     let allowed = true;
     let status = 'granted';
@@ -179,7 +180,7 @@ export class GymOpsService {
       }
     }
     const resolvedCard = scannedCard ?? member?.rfidCardNumber ?? null;
-    const log = await this.store.create(TENANT_COLLECTION.gymAccessLogs, {
+    const log = await this.store.createAccessLog<Doc>({
       userId: member?.uid ?? null,
       userName: member?.displayName ?? dto.userName ?? 'Bilinmeyen',
       userPhoto: member?.photoURL ?? null,
@@ -200,11 +201,6 @@ export class GymOpsService {
         updatedAt: new Date().toISOString(),
       });
     }
-    await this.store.create(TENANT_COLLECTION.gymDeviceCommands, {
-      gateName: dto.gateName ?? 'Turnike',
-      command: allowed ? 'open' : 'deny',
-      status: 'queued',
-    });
     return {
       allowed,
       status,
@@ -219,7 +215,7 @@ export class GymOpsService {
 
   private async denyScan(dto: GymRecordDto, message: string) {
     const cardNo = (dto.card || dto.rfidCardNumber)?.trim() || null;
-    const log = await this.store.create(TENANT_COLLECTION.gymAccessLogs, {
+    const log = await this.store.createAccessLog<Doc>({
       userId: null,
       userName: dto.userName ?? 'Bilinmeyen',
       userPhoto: null,
@@ -232,11 +228,6 @@ export class GymOpsService {
       gateName: dto.gateName ?? 'Turnike',
       notes: message,
       timestamp: new Date().toISOString(),
-    });
-    await this.store.create(TENANT_COLLECTION.gymDeviceCommands, {
-      gateName: dto.gateName ?? 'Turnike',
-      command: 'deny',
-      status: 'queued',
     });
     return {
       allowed: false,

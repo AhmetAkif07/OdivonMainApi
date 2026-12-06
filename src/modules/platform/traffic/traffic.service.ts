@@ -20,6 +20,8 @@ export interface TrafficBucket {
   errors4xx: number;
   errors5xx: number;
   avgMs: number;
+  reads: number;
+  writes: number;
 }
 
 export interface TrafficGroup {
@@ -29,6 +31,11 @@ export interface TrafficGroup {
   errors4xx: number;
   errors5xx: number;
   avgMs: number;
+  /** Firestore document reads / writes+deletes (double4 / double5+double6, recorded since 2026-12-03). */
+  reads: number;
+  writes: number;
+  /** reads per request, one decimal. */
+  readsPerRequest: number;
 }
 
 export interface TrafficRouteGroup extends TrafficGroup {
@@ -46,6 +53,8 @@ export interface TrafficRecentRequest {
   country: string;
   status: number;
   durationMs: number;
+  reads: number;
+  writes: number;
 }
 
 const QUERY_TIMEOUT_MS = 10_000;
@@ -60,6 +69,8 @@ const AGG = [
   `SUM(${W} * if(double1 >= 400 AND double1 < 500, 1, 0)) AS e4`,
   `SUM(${W} * if(double1 >= 500, 1, 0)) AS e5`,
   `SUM(${W} * double2) AS sumMs`,
+  `SUM(${W} * double4) AS reads`,
+  `SUM(${W} * (double5 + double6)) AS writes`,
 ].join(', ');
 
 const num = (v: unknown): number => {
@@ -79,12 +90,16 @@ export function aeTime(value: unknown): string {
 
 function toGroup(row: Row, key: string): TrafficGroup {
   const requests = num(row.requests);
+  const reads = num(row.reads);
   return {
     key,
     requests: Math.round(requests),
     errors4xx: Math.round(num(row.e4)),
     errors5xx: Math.round(num(row.e5)),
     avgMs: requests > 0 ? Math.round(num(row.sumMs) / requests) : 0,
+    reads: Math.round(reads),
+    writes: Math.round(num(row.writes)),
+    readsPerRequest: requests > 0 ? Math.round((reads / requests) * 10) / 10 : 0,
   };
 }
 
@@ -100,7 +115,15 @@ export function fillBuckets(rows: Row[], seconds: number, bucket: number, now = 
   const out: TrafficBucket[] = [];
   for (let t = start; t <= end; t += bucket) {
     const g = toGroup(byTime.get(t) ?? {}, '');
-    out.push({ t: new Date(t * 1000).toISOString(), requests: g.requests, errors4xx: g.errors4xx, errors5xx: g.errors5xx, avgMs: g.avgMs });
+    out.push({
+      t: new Date(t * 1000).toISOString(),
+      requests: g.requests,
+      errors4xx: g.errors4xx,
+      errors5xx: g.errors5xx,
+      avgMs: g.avgMs,
+      reads: g.reads,
+      writes: g.writes,
+    });
   }
   return out;
 }
@@ -146,11 +169,13 @@ export class PlatformTrafficService {
     const where = `timestamp > NOW() - INTERVAL '${seconds}' SECOND`;
     const q = (sql: string) => this.sql(cfg, sql);
 
-    const [totals, series, statuses, routes, tenants, modules, countries, origins, latency] = await Promise.all([
+    const [totals, series, statuses, routes, readRoutes, tenants, modules, countries, origins, latency] = await Promise.all([
       q(`SELECT ${AGG}, SUM(${W} * double3) AS bytes FROM ${ds} WHERE ${where}`),
       q(`SELECT toStartOfInterval(timestamp, INTERVAL '${bucket}' SECOND) AS t, ${AGG} FROM ${ds} WHERE ${where} GROUP BY t ORDER BY t ASC`),
       q(`SELECT double1 AS status, SUM(${W}) AS requests FROM ${ds} WHERE ${where} GROUP BY status ORDER BY requests DESC LIMIT 20`),
       q(`SELECT blob1 AS method, blob2 AS route, ${AGG} FROM ${ds} WHERE ${where} GROUP BY method, route ORDER BY requests DESC LIMIT 60`),
+      // Firestore cost: routes and cron runs by document reads, not by request count.
+      q(`SELECT blob1 AS method, blob2 AS route, ${AGG} FROM ${ds} WHERE ${where} GROUP BY method, route ORDER BY reads DESC LIMIT 15`),
       q(`SELECT blob4 AS k, ${AGG} FROM ${ds} WHERE ${where} AND blob4 != '' GROUP BY k ORDER BY requests DESC LIMIT 10`),
       q(`SELECT blob3 AS k, ${AGG} FROM ${ds} WHERE ${where} GROUP BY k ORDER BY requests DESC LIMIT 25`),
       q(`SELECT blob5 AS k, ${AGG} FROM ${ds} WHERE ${where} GROUP BY k ORDER BY requests DESC LIMIT 12`),
@@ -166,11 +191,12 @@ export class PlatformTrafficService {
     ]);
 
     const total = toGroup(totals[0] ?? {}, 'total');
-    const routeGroups: TrafficRouteGroup[] = routes.map((r) => ({
+    const toRoute = (r: Row): TrafficRouteGroup => ({
       ...toGroup(r, `${str(r.method)} ${str(r.route)}`),
       method: str(r.method),
       route: str(r.route),
-    }));
+    });
+    const routeGroups = routes.map(toRoute);
     const tenantGroups = tenants.map((r) => toGroup(r, str(r.k)));
     const tenantNames = await this.tenantNames(tenantGroups.map((g) => g.key));
     for (const g of tenantGroups) g.label = tenantNames.get(g.key) ?? undefined;
@@ -185,6 +211,9 @@ export class PlatformTrafficService {
         errors4xx: total.errors4xx,
         errors5xx: total.errors5xx,
         avgMs: total.avgMs,
+        reads: total.reads,
+        writes: total.writes,
+        readsPerRequest: total.readsPerRequest,
         bytes: Math.round(num(totals[0]?.bytes)),
         p50Ms: l ? Math.round(num(l.p50)) : null,
         p95Ms: l ? Math.round(num(l.p95)) : null,
@@ -194,6 +223,7 @@ export class PlatformTrafficService {
       series: fillBuckets(series, seconds, bucket),
       statuses: statuses.map((r) => ({ status: Math.round(num(r.status)), requests: Math.round(num(r.requests)) })),
       routes: routeGroups.slice(0, 15),
+      readRoutes: readRoutes.map(toRoute).filter((g) => g.reads > 0),
       slowRoutes: routeGroups
         .filter((g) => g.requests >= 3)
         .sort((a, b) => b.avgMs - a.avgMs)
@@ -219,7 +249,7 @@ export class PlatformTrafficService {
       this.sql(
         cfg,
         `SELECT timestamp AS at, blob1 AS method, blob2 AS route, blob3 AS module, blob4 AS tenantId, blob5 AS country, ` +
-          `double1 AS status, double2 AS ms FROM ${ds} WHERE ${where} ORDER BY timestamp DESC LIMIT ${recent}`,
+          `double1 AS status, double2 AS ms, double4 AS reads, double5 + double6 AS writes FROM ${ds} WHERE ${where} ORDER BY timestamp DESC LIMIT ${recent}`,
       ),
     ]);
     const names = await this.tenantNames(rows.map((r) => str(r.tenantId)));
@@ -233,6 +263,8 @@ export class PlatformTrafficService {
       country: str(r.country),
       status: Math.round(num(r.status)),
       durationMs: Math.round(num(r.ms)),
+      reads: Math.round(num(r.reads)),
+      writes: Math.round(num(r.writes)),
     }));
     return {
       generatedAt: new Date().toISOString(),

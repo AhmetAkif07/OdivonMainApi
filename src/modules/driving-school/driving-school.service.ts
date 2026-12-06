@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
+import { deleteMedia, getBase64, mediaKey, putBase64 } from '../../shared/media/media-store';
 import { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -55,6 +56,7 @@ import {
   MEB_DOC_KEYS,
   MebDocKey,
 } from './driving-school.types';
+import { writeAuditLog } from '../../shared/audit/audit-log-store';
 
 type SchoolCollection =
   | 'drivingSchoolStudents'
@@ -491,7 +493,9 @@ export class DrivingSchoolService {
       uploadedAt: now,
       uploadedBy: this.tenant.getUserId(),
     };
-    await this.ref('drivingSchoolStudentDocs', docId).set(stored);
+    // R2 when configured: the Firestore document keeps only the metadata and the object key.
+    const objectKey = await putBase64(mediaKey(stored.tenantId, 'driving-school-docs', docId), cleanBase64, stored.mimeType);
+    await this.ref('drivingSchoolStudentDocs', docId).set(objectKey ? { ...stored, dataBase64: '', mediaKey: objectKey } : stored);
 
     const fileMeta: DrivingSchoolDocFileMeta = {
       fileName: stored.fileName,
@@ -519,13 +523,21 @@ export class DrivingSchoolService {
     if (!snap.exists || !data) {
       throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Yüklenmiş evrak dosyası bulunamadı.');
     }
+    if (data.mediaKey && !data.dataBase64) {
+      const bytes = await getBase64(data.mediaKey);
+      if (bytes === null) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Yüklenmiş evrak dosyası bulunamadı.');
+      return { ...data, dataBase64: bytes };
+    }
     return data;
   }
 
   async deleteStudentDocument(studentId: string, docKey: string, uncheck = false) {
     const key = assertDocKey(docKey);
     const student = await this.get<DrivingSchoolStudent>('drivingSchoolStudents', studentId);
-    await this.ref('drivingSchoolStudentDocs', `${studentId}__${key}`).delete();
+    const docRef = this.ref('drivingSchoolStudentDocs', `${studentId}__${key}`);
+    const storedKey = (await docRef.get()).data()?.['mediaKey'] as string | undefined;
+    await docRef.delete();
+    await deleteMedia(storedKey);
 
     const nextFiles: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>> = { ...(student.docFiles ?? {}) };
     delete nextFiles[key];
@@ -844,8 +856,13 @@ export class DrivingSchoolService {
   }
 
   private async audit(action: string, entity: string, entityId: string) {
-    const ref = this.collection('drivingSchoolAuditLogs').doc();
-    await ref.set({ id: ref.id, action, entity, entityId, userId: this.tenant.getUserId(), timestamp: new Date().toISOString() });
+    await writeAuditLog(this.collection('drivingSchoolAuditLogs'), 'drivingSchoolAuditLogs', this.tenant.getTenantId(), {
+      action,
+      entity,
+      entityId,
+      userId: this.tenant.getUserId(),
+      timestamp: new Date().toISOString(),
+    });
   }
 }
 

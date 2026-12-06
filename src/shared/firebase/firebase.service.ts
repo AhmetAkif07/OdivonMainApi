@@ -2,9 +2,19 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { App, cert, getApps, initializeApp } from 'firebase-admin/app';
 import { Auth, getAuth } from 'firebase-admin/auth';
 import { AppCheck, getAppCheck } from 'firebase-admin/app-check';
-import { Firestore, getFirestore } from 'firebase-admin/firestore';
+import {
+  AggregateQuery,
+  CollectionReference,
+  DocumentReference,
+  Firestore,
+  Query,
+  Transaction,
+  WriteBatch,
+  getFirestore,
+} from 'firebase-admin/firestore';
 import { Messaging, getMessaging } from 'firebase-admin/messaging';
 import { loadConfiguration } from '../../config/configuration';
+import { installFirestoreUsageCounter } from '../firestore/firestore-usage';
 
 @Injectable()
 export class FirebaseService implements OnModuleInit {
@@ -15,6 +25,8 @@ export class FirebaseService implements OnModuleInit {
 
   onModuleInit(): void {
     const config = loadConfiguration();
+    // Trafik Analizi: Firestore reads/writes per request (worker/index.mjs records them).
+    installFirestoreUsageCounter({ Firestore, Query, AggregateQuery, CollectionReference, DocumentReference, Transaction, WriteBatch });
     const existing = getApps()[0];
     if (existing) {
       this.app = existing;

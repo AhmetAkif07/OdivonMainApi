@@ -40,7 +40,7 @@ export class HairJobsController {
 
   @Post('run')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Reminders + package expiry for all hair tenants (run hourly)' })
+  @ApiOperation({ summary: 'Reminders + package expiry for all hair tenants (manual run; the crons call them separately)' })
   run() {
     return this.jobs.runAll();
   }

@@ -13,6 +13,7 @@ import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { spaNotFound } from './spa-errors';
 import { isSpaStaffRole, SpaStaffRole } from './spa-roles';
 import { DEFAULT_TIMEZONE, TenantSchedule } from './spa-time';
+import { writeAuditLog } from '../../../shared/audit/audit-log-store';
 
 export type SpaDoc = BaseDocument & Record<string, unknown>;
 
@@ -26,6 +27,8 @@ export interface SpaListOptions {
   equals?: Record<string, string | boolean | undefined>;
   orderBy: { field: string; dir: 'asc' | 'desc' };
   limit?: number;
+  /** Rows from elsewhere (D1 audit entries) listed together with the collection's. */
+  include?: SpaDoc[];
 }
 
 export interface SpaSettingsDoc extends BaseDocument {
@@ -108,8 +111,9 @@ export class SpaStore {
     const snapshot = await query.get();
     const { field, dir } = options.orderBy;
     const sign = dir === 'asc' ? 1 : -1;
-    const items = snapshot.docs
-      .map((doc) => ({ ...(doc.data() as T), id: doc.id }))
+    const read = snapshot.docs.map((doc) => ({ ...(doc.data() as T), id: doc.id }));
+    const known = new Set(read.map((item) => item.id));
+    const items = [...(options.include ?? []).filter((item) => !known.has(item.id)).map((item) => item as T), ...read]
       .filter((item) => !isDeleted(item))
       .filter((item) => equals.every(([key, value]) => item[key] === value))
       .sort((left, right) => sign * compareValues(left[field], right[field]));
@@ -180,9 +184,7 @@ export class SpaStore {
   ): Promise<void> {
     try {
       const store = this.tenantContext.getStore();
-      const ref = this.collection(TENANT_COLLECTION.spaAuditLogs).doc();
-      await ref.set({
-        id: ref.id,
+      await writeAuditLog(this.collection(TENANT_COLLECTION.spaAuditLogs), TENANT_COLLECTION.spaAuditLogs, this.tenantContext.getTenantId(), {
         entity,
         action,
         entityId,

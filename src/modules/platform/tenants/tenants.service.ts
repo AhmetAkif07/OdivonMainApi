@@ -229,14 +229,22 @@ export class PlatformTenantsService {
       throw new AppException(ErrorCode.TENANT_NOT_FOUND, 'Tenant not found');
     }
     const current = tenantDoc.data() as TenantDocument;
+    const nowIso = new Date().toISOString();
+
+    const modules = dto.modules ? [...new Set(dto.modules)] : undefined;
+    const modulesChanged = !!modules && !sameModules(modules, current.modules ?? []);
 
     const patch: Partial<TenantDocument> = {
       ...(dto.name ? { name: dto.name.trim() } : {}),
-      ...(dto.modules ? { modules: dto.modules } : {}),
-      updatedAt: new Date().toISOString(),
+      ...(modulesChanged ? { modules } : {}),
+      updatedAt: nowIso,
     };
 
     await this.tenantsCollection().doc(id).update(patch);
+
+    // The request-time module list comes from each user's profile (TenantGuard) and the token
+    // claims, not from the tenant doc, so a category change must reach them too.
+    const syncedUsers = modulesChanged ? await this.syncUserModules(id, modules!, nowIso) : 0;
 
     await this.audit.record({
       adminUid: admin.uid,
@@ -246,10 +254,37 @@ export class PlatformTenantsService {
       tenantId: id,
       targetId: id,
       before: { name: current.name, modules: current.modules },
-      after: patch,
+      after: { ...patch, ...(modulesChanged ? { syncedUsers } : {}) },
     });
 
-    return { success: true };
+    return { success: true, modules: modulesChanged ? modules : (current.modules ?? []), syncedUsers };
+  }
+
+  /** Writes the tenant's new module list to its users' profiles and merges it into their Auth claims. */
+  private async syncUserModules(tenantId: string, modules: ProductModule[], nowIso: string): Promise<number> {
+    const usersSnap = await this.usersCollection().where('tenantId', '==', tenantId).get();
+    const docs = usersSnap.docs.filter((d) => !sameModules((d.data() as UserProfile).modules ?? [], modules));
+    if (docs.length === 0) return 0;
+
+    for (let i = 0; i < docs.length; i += 400) {
+      const batch = this.firebase.db.batch();
+      for (const d of docs.slice(i, i + 400)) batch.update(d.ref, { modules, updatedAt: nowIso });
+      await batch.commit();
+    }
+
+    // Claims are best effort: the profile is what TenantGuard reads. Bounded to keep a single
+    // Worker invocation under the subrequest limit.
+    for (const d of docs.slice(0, 40)) {
+      try {
+        const authUser = await this.firebase.auth.getUser(d.id);
+        if (authUser.customClaims && 'modules' in authUser.customClaims) {
+          await this.firebase.auth.setCustomUserClaims(d.id, { ...authUser.customClaims, modules });
+        }
+      } catch (err) {
+        this.logger.warn(`Could not update module claims for user ${d.id}: ${(err as Error).message}`);
+      }
+    }
+    return docs.length;
   }
 
   async extendDuration(id: string, dto: ExtendTenantDurationDto, admin: PlatformAdminUser) {
@@ -741,4 +776,10 @@ export class PlatformTenantsService {
     } while (pageToken);
     return users;
   }
+}
+
+function sameModules(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(b);
+  return a.every((m) => set.has(m));
 }

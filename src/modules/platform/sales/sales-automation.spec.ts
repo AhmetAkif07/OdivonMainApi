@@ -7,6 +7,17 @@ import { SalesSequencesService } from './sales-sequences.service';
 import { nextBusinessSlot, scoreLead } from './sales-scoring';
 import { PlatformSalesService } from './sales.service';
 
+/** A lead field by dot path, stored flat (FakeFirestore keeps update paths as keys) or nested (Mongo). */
+function leadField(doc: unknown, path: string): unknown {
+  const d = doc as Record<string, unknown> | undefined;
+  if (d && path in d) return d[path];
+  return path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), d);
+}
+
+function expectLead(doc: unknown, expected: Record<string, unknown>) {
+  expect(Object.fromEntries(Object.keys(expected).map((path) => [path, leadField(doc, path)]))).toEqual(expected);
+}
+
 const admin = { uid: 'admin1', email: 'admin@odivon.com' } as never;
 const audit = { record: jest.fn(async () => undefined) };
 
@@ -98,16 +109,16 @@ describe('consent and tracking', () => {
     const demoIndex = offer.links.indexOf(`https://mainapi.odivon.com/api/v1/public/sales/o/${offer.publicToken}/demo`);
     await expect(assistant.recordClick(offer.publicToken, demoIndex)).resolves.toContain('/demo');
     await expect(assistant.recordClick(offer.publicToken, 99)).resolves.toBe('https://odivon.com');
-    expect(db.docs.get('aiLeads/a')).toHaveProperty(['pipeline.lastClickAt']);
+    expect(leadField(db.docs.get('aiLeads/a'), 'pipeline.lastClickAt')).toBeDefined();
 
     await assistant.requestDemo(offer.publicToken, { name: 'Ayşe <b>', phone: '0532 111 22 33', when: 'Salı' });
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'demo', 'pipeline.contact.contactName': 'Ayşe b' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'demo', 'pipeline.contact.contactName': 'Ayşe b' });
     expect(activities(db).find((x) => x.type === 'demo')?.text).toContain('Tel: 0532 111 22 33');
 
     await expect(assistant.unsubscribe('bad-token-xxxx')).resolves.toEqual({ ok: false, leadName: null });
     await assistant.unsubscribe(offer.publicToken);
     expect(await consent.suppressed(['a@fit.com'])).toEqual(new Set(['a@fit.com']));
-    expect(db.docs.get('aiLeads/a')).toHaveProperty(['pipeline.optedOut']);
+    expect(leadField(db.docs.get('aiLeads/a'), 'pipeline.optedOut')).toBeDefined();
   });
 });
 
@@ -120,11 +131,11 @@ describe('sales assistant', () => {
     const r = await assistant.logReply({ leadId: 'a', channel: 'whatsapp', text: 'Fiyat nedir?' }, admin);
     expect(r.aiUsed).toBe(false);
     expect(r.analysis.intent).toBe('price_question');
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'replied' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'replied' });
     expect(activities(db).some((x) => x.type === 'followup' && !x.done)).toBe(true);
 
     await assistant.logReply({ leadId: 'a', channel: 'whatsapp', text: 'Mesaj atmayın lütfen' }, admin);
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'ignored' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'ignored' });
     expect(await consent.suppressed(['+905321112233'])).toEqual(new Set(['+905321112233']));
   });
 

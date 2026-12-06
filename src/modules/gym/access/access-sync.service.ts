@@ -14,6 +14,7 @@ import {
 } from './access-rules';
 import { SyncListQueryDto, SyncStatus, SYNC_STATUSES } from './access.dto';
 import { AccessDoc, AccessRepository } from './access.repository';
+import { SyncQueueStore } from './sync-queue.store';
 
 /** Firestore allows 500 writes per transaction; stay well below it. */
 const RESYNC_CHUNK = 200;
@@ -33,11 +34,14 @@ interface NextDocOptions {
 @Injectable()
 export class AccessSyncService {
   private readonly logger = new Logger(AccessSyncService.name);
+  private readonly queue: SyncQueueStore;
 
   constructor(
     private readonly repo: AccessRepository,
     private readonly tenantContext: TenantContext,
-  ) {}
+  ) {
+    this.queue = new SyncQueueStore(repo);
+  }
 
   /** Member hooks call this; device sync must never fail the member operation itself. */
   async syncMemberSafely(member: GymMember): Promise<void> {
@@ -55,6 +59,17 @@ export class AccessSyncService {
     if (!memberId) return 0;
     const desired = computeDesiredState(member, now);
     const nowIso = now.toISOString();
+    const ops = await this.queue.ready(tenantId);
+    if (ops) {
+      const ids = gates.map((gate) => syncDocId(gate.id, memberId));
+      const current = await this.queue.getMany(ops, tenantId, ids);
+      const next = gates
+        .map((gate, index) =>
+          nextSyncDoc(current.get(ids[index]) ?? null, tenantId, gate.id, memberId, desired, nowIso, { force: false, createDisabled: false }),
+        )
+        .filter((doc): doc is AccessDoc => doc !== null);
+      return this.queue.putMany(ops, tenantId, next);
+    }
     return this.repo.runTransaction(async (tx) => {
       const refs = gates.map((gate) => this.repo.syncDocs(tenantId).doc(syncDocId(gate.id, memberId)));
       const snapshots = await tx.getAll(...refs);
@@ -85,10 +100,25 @@ export class AccessSyncService {
     }
     const members = await this.repo.listAllMembers(tenantId);
     const nowIso = now.toISOString();
+    const ops = await this.queue.ready(tenantId);
     let queued = 0;
     for (let start = 0; start < members.length; start += RESYNC_CHUNK) {
       const chunk = members.slice(start, start + RESYNC_CHUNK).filter((member) => member.uid);
       if (chunk.length === 0) continue;
+      if (ops) {
+        const ids = chunk.map((member) => syncDocId(gateId, member.uid));
+        const current = await this.queue.getMany(ops, tenantId, ids);
+        const next = chunk
+          .map((member, index) =>
+            nextSyncDoc(current.get(ids[index]) ?? null, tenantId, gateId, member.uid, computeDesiredState(member, now), nowIso, {
+              force: true,
+              createDisabled: true,
+            }),
+          )
+          .filter((doc): doc is AccessDoc => doc !== null);
+        queued += await this.queue.putMany(ops, tenantId, next);
+        continue;
+      }
       queued += await this.repo.runTransaction(async (tx) => {
         const refs = chunk.map((member) => this.repo.syncDocs(tenantId).doc(syncDocId(gateId, member.uid)));
         const snapshots = await tx.getAll(...refs);
@@ -112,9 +142,11 @@ export class AccessSyncService {
   }
 
   async list(query: SyncListQueryDto) {
-    const docs = await this.repo.listSyncDocs(this.tenantContext.getTenantId());
+    const tenantId = this.tenantContext.getTenantId();
     // "pending" also covers items an agent picked up but has not confirmed yet (delivered).
     const statuses = query.status === 'pending' ? ['pending', 'delivered'] : query.status ? [query.status] : null;
+    const ops = await this.queue.ready(tenantId);
+    const docs = ops ? await this.queue.list(ops, tenantId, query.gateId, statuses) : await this.repo.listSyncDocs(tenantId);
     const filtered = docs
       .filter((doc) => (!query.gateId || doc['gateId'] === query.gateId) && (!statuses || statuses.includes(String(doc['status']))))
       .map((doc) => ({ ...doc, createdAt: String(doc['createdAt'] ?? ''), updatedAt: String(doc['updatedAt'] ?? doc['createdAt'] ?? '') }))
@@ -130,6 +162,11 @@ export class AccessSyncService {
   async summary() {
     const tenantId = this.tenantContext.getTenantId();
     const gates = (await this.repo.listGates(tenantId)).filter((gate) => gateCapabilities(gate['protocol'], gate).userSync);
+    const ops = await this.queue.ready(tenantId);
+    if (ops) {
+      const counts = await this.queue.counts(ops, tenantId);
+      return Object.fromEntries(gates.map((gate) => [gate.id, counts.get(gate.id) ?? { pending: 0, delivered: 0, applied: 0, error: 0 }]));
+    }
     const counts = await Promise.all(
       gates.flatMap((gate) =>
         SYNC_STATUSES.map(async (status) => ({

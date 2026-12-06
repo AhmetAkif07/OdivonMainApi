@@ -1,7 +1,9 @@
 import {
   AnalyticsEngineDataset,
+  FIRESTORE_USAGE_HEADER,
   TRAFFIC_TAG_HEADER,
   normalizeRoute,
+  recordCronRun,
   recordTraffic,
   routeSegment,
 } from '../../../shared/http/traffic-metrics';
@@ -33,13 +35,38 @@ describe('traffic metrics', () => {
       status: 201,
       headers: { [TRAFFIC_TAG_HEADER]: 't1|gym', 'content-length': '2' },
     });
-    const out = recordTraffic(ds, request, response, 1000, 1042);
+    const out = recordTraffic(ds, request, response, 1000, { now: 1042 });
     expect(out.headers.get(TRAFFIC_TAG_HEADER)).toBeNull();
     expect(out.status).toBe(201);
     expect(points).toHaveLength(1);
     expect(points[0].indexes).toEqual(['t1']);
     expect(points[0].blobs).toEqual(['GET', '/gym/members/:id', 'gym', 't1', '', '', '2xx', 'gym.odivon.com']);
-    expect(points[0].doubles).toEqual([201, 42, 2]);
+    expect(points[0].doubles).toEqual([201, 42, 2, 0, 0, 0]);
+    expect(out.headers.get(FIRESTORE_USAGE_HEADER)).toBeNull();
+  });
+
+  it('records Firestore usage and exposes it only when asked', () => {
+    const { ds, points } = dataset();
+    const usage = { reads: 37, writes: 2, deletes: 1 };
+    const request = new Request('https://x/api/v1/gym/mobile/home');
+    const hidden = recordTraffic(ds, request, new Response('{}'), 0, { now: 5, usage });
+    expect(hidden.headers.get(FIRESTORE_USAGE_HEADER)).toBeNull();
+    const shown = recordTraffic(ds, request, new Response('{}'), 0, { now: 5, usage, exposeUsage: true });
+    expect(shown.headers.get(FIRESTORE_USAGE_HEADER)).toBe('r=37;w=2;d=1');
+    expect(points.map((p) => p.doubles?.slice(3))).toEqual([
+      [37, 2, 1],
+      [37, 2, 1],
+    ]);
+  });
+
+  it('writes one point per cron run', () => {
+    const { ds, points } = dataset();
+    recordCronRun(ds, 'hourly', false, 100, { now: 350, usage: { reads: 4200, writes: 3, deletes: 0 } });
+    expect(points).toHaveLength(1);
+    expect(points[0].indexes).toEqual(['cron']);
+    expect(points[0].blobs?.slice(0, 4)).toEqual(['CRON', '/cron/hourly', 'cron', '']);
+    expect(points[0].doubles).toEqual([500, 250, 0, 4200, 3, 0]);
+    expect(() => recordCronRun(undefined, 'daily', true, 0)).not.toThrow();
   });
 
   it('skips preflights and works without a binding', () => {
@@ -67,9 +94,9 @@ describe('PlatformTrafficService', () => {
   it('parses Analytics Engine times and zero-fills buckets', () => {
     expect(aeTime('2026-11-26 23:50:00')).toBe('2026-11-26T23:50:00.000Z');
     const now = Date.parse('2026-11-26T23:50:05Z');
-    const buckets = fillBuckets([{ t: '2026-11-26 23:50:00', requests: '4', e4: 1, e5: 0, sumMs: 80 }], 60, 10, now);
+    const buckets = fillBuckets([{ t: '2026-11-26 23:50:00', requests: '4', e4: 1, e5: 0, sumMs: 80, reads: 12, writes: 1 }], 60, 10, now);
     expect(buckets).toHaveLength(6);
-    expect(buckets.at(-1)).toEqual({ t: '2026-11-26T23:50:00.000Z', requests: 4, errors4xx: 1, errors5xx: 0, avgMs: 20 });
+    expect(buckets.at(-1)).toEqual({ t: '2026-11-26T23:50:00.000Z', requests: 4, errors4xx: 1, errors5xx: 0, avgMs: 20, reads: 12, writes: 1 });
     expect(buckets[0].requests).toBe(0);
   });
 

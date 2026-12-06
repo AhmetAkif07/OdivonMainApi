@@ -29,7 +29,7 @@ export abstract class TenantDocStore<T extends BaseDocument> {
   constructor(
     protected readonly firebase: FirebaseService,
     protected readonly tenantContext: TenantContext,
-    private readonly audit: AuditService,
+    protected readonly audit: AuditService,
   ) {}
 
   protected collection() {

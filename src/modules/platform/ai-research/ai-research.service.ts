@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
-import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { createBaseFields } from '../../../shared/firestore/base-document';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
@@ -92,12 +92,17 @@ export class PlatformAiResearchService {
     private readonly audit: PlatformAuditService,
   ) {}
 
+  /** Faz 3.2: MongoDB Atlas when configured, otherwise Firestore (see shared/ai-data). */
+  private get ai() {
+    return aiStore(this.firebase.db);
+  }
+
   private runs() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiResearchRuns);
+    return this.ai.collection('aiResearchRuns');
   }
 
   private leads() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiLeads);
+    return this.ai.collection('aiLeads');
   }
 
   getConfig() {
@@ -113,10 +118,7 @@ export class PlatformAiResearchService {
   }
 
   async getRunnerStatus() {
-    const snap = await this.firebase.db
-      .collection(ROOT_COLLECTION.platformSettings)
-      .doc(AI_RUNNER_SETTINGS_DOC)
-      .get();
+    const snap = await this.ai.collection('platformSettings').doc(AI_RUNNER_SETTINGS_DOC).get();
     const d = snap.exists ? (snap.data() as Doc) : null;
     const lastSeenAt: string | null = d?.lastSeenAt ?? null;
     const online = Boolean(lastSeenAt && Date.now() - Date.parse(lastSeenAt) < AI_RUNNER_OFFLINE_AFTER_MS);
@@ -201,10 +203,9 @@ export class PlatformAiResearchService {
     const ref = this.runs().doc(id);
     const runner = await this.getRunnerStatus();
     const runnerOwnsRun = runner.online && runner.currentRunId === id;
-    return this.firebase.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
-      const run = snap.data() as Doc;
+    return this.ai.transact(ref, (data) => {
+      if (!data) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
+      const run = data;
       if (run.status !== 'queued' && run.status !== 'running') {
         throw new AppException(ErrorCode.CRM_INVALID_STATE, 'Sadece bekleyen veya çalışan araştırma iptal edilebilir');
       }
@@ -213,8 +214,7 @@ export class PlatformAiResearchService {
         run.status === 'queued' || !runnerOwnsRun
           ? { status: 'cancelled', cancelRequested: false, step: null, finishedAt: now, updatedAt: now, updatedBy: admin.uid }
           : { cancelRequested: true, updatedAt: now, updatedBy: admin.uid };
-      tx.update(ref, patch);
-      return { ...run, ...patch };
+      return { patch, result: { ...run, ...patch } };
     });
   }
 
@@ -224,10 +224,9 @@ export class PlatformAiResearchService {
    */
   async retryRun(id: string, admin: PlatformAdminUser) {
     const ref = this.runs().doc(id);
-    return this.firebase.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
-      const run = snap.data() as Doc;
+    return this.ai.transact(ref, (data) => {
+      if (!data) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
+      const run = data;
       if (run.status !== 'failed' && run.status !== 'cancelled') {
         throw new AppException(ErrorCode.CRM_INVALID_STATE, 'Sadece hatalı veya iptal edilmiş araştırma tekrar denenebilir');
       }
@@ -246,8 +245,7 @@ export class PlatformAiResearchService {
         updatedAt: now,
         updatedBy: admin.uid,
       };
-      tx.update(ref, patch);
-      return { ...run, ...patch };
+      return { patch, result: { ...run, ...patch } };
     });
   }
 
@@ -353,10 +351,10 @@ export class PlatformAiResearchService {
   async bulkUpdateProducts(dto: BulkUpdateAiLeadProductsDto, admin: PlatformAdminUser) {
     const ids = [...new Set(dto.leadIds)];
     const refs = ids.map((id) => this.leads().doc(id));
-    const snaps = await this.firebase.db.getAll(...refs);
+    const snaps = await this.ai.getAll(...refs);
     const mode = dto.mode ?? 'set';
     const now = new Date().toISOString();
-    const batch = this.firebase.db.batch();
+    const batch = this.ai.batch();
     let updated = 0;
     const missing: string[] = [];
     for (const snap of snaps) {

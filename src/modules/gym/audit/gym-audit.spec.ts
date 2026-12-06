@@ -179,6 +179,16 @@ describe('GymAuditInterceptor', () => {
     const handle = { handle: () => of('ok') };
     await lastValueFrom(interceptor.intercept(context(MembersController, 'list', { method: 'GET', currentUser: user }), handle));
     await lastValueFrom(interceptor.intercept(context(AccessAgentController, 'heartbeat', { method: 'POST' }), handle));
+    // AgentAuthGuard signs agents in as `agent:<id>`: heartbeats, events and acks are not audited.
+    const agent = { ...user, userId: 'agent:ag1', role: 'user', email: '', permissions: {} };
+    for (const handler of ['heartbeat', 'events', 'ack']) {
+      await lastValueFrom(
+        interceptor.intercept(
+          context(AccessAgentController, handler, { method: 'POST', currentUser: agent, params: { id: 'c1' } }),
+          handle,
+        ),
+      );
+    }
     await lastValueFrom(
       interceptor.intercept(context(GymMobileController, 'addWater', { method: 'POST', currentUser: user }), handle),
     );

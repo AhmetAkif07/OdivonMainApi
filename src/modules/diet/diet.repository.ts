@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../../shared/audit/audit.service';
+import { RecordStore } from '../../shared/ops-db/record-store';
 import { AuditAction } from '../../shared/audit/audit.types';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -33,6 +34,28 @@ export class DietRepository {
 
   userId(): string {
     return this.tenant.getUserId();
+  }
+
+  /**
+   * Chat messages in D1: both sides poll a conversation every few seconds, and in Firestore each
+   * poll read the client's whole message history. A client's older Firestore messages are copied
+   * to D1 on first read (RecordStore.ownerRows); no retention (the history is the record).
+   */
+  private get messageRecords() {
+    return new RecordStore(this.firebase, { collection: 'dietMessages', ownerField: 'clientId' });
+  }
+
+  async clientMessages<T extends BaseDocument>(clientId: string): Promise<T[]> {
+    const rows = await this.messageRecords.ownerRows<T>(this.tenant.getTenantId(), clientId);
+    if (!rows) return this.where<T>('dietMessages' as DietCollection, 'clientId', clientId);
+    return rows.filter((item) => !isDeleted(item));
+  }
+
+  async createMessage<T extends BaseDocument>(fields: Omit<T, keyof BaseDocument>): Promise<T> {
+    if (!this.messageRecords.ops) return this.create<T>('dietMessages' as DietCollection, fields, { audit: false });
+    const item = { ...createBaseFields(this.collection('dietMessages' as DietCollection).doc().id, this.userId()), ...fields } as T;
+    await this.messageRecords.put(this.tenant.getTenantId(), item);
+    return item;
   }
 
   collection(name: DietCollection) {

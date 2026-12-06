@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { BaseDocument, createBaseFields } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
-import { MembersRepository } from '../members/members.repository';
 import { GymOpsService } from '../ops/ops.service';
 import { gymToday } from '../ops/receivables.math';
 import { GymStore } from '../shared/gym-store';
@@ -51,16 +51,26 @@ export interface ReminderRunResult {
 
 const SYSTEM_USER = 'system:reminders';
 const DAY_MS = 86_400_000;
+/** The daily cron runs three jobs over the same gym tenants: one query serves all of them. */
+const GYM_TENANTS_TTL_MS = 10 * 60_000;
+/** Check-ins read per page when looking for a visit between an old reminder and the window. */
+const VISIT_PAGE = 20;
+/** Members checked at once for a visit since their last reminder. */
+const VISIT_CHECKS_AT_ONCE = 10;
+
+type AccessLog = { userId?: string; status?: string; direction?: string; createdAt?: string; timestamp?: string };
+const isVisit = (log: AccessLog) => log.status === 'granted' && log.direction !== 'out';
+const visitAt = (log: AccessLog) => String(log.timestamp ?? log.createdAt ?? '');
 
 @Injectable()
 export class GymRemindersService {
   private readonly logger = new Logger(GymRemindersService.name);
+  private gymTenants: { at: number; docs: Promise<QueryDocumentSnapshot[]> } | null = null;
 
   constructor(
     private readonly firebase: FirebaseService,
     private readonly tenantContext: TenantContext,
     private readonly store: GymStore,
-    private readonly members: MembersRepository,
     private readonly ops: GymOpsService,
   ) {}
 
@@ -148,7 +158,7 @@ export class GymRemindersService {
         result.skippedExisting += 1; // created concurrently by another run
         continue;
       }
-      await this.store.create(TENANT_COLLECTION.gymMemberNotifications, {
+      await this.store.createNotification({
         userId: candidate.userId,
         // Same type as the member app's lazy expiry notice, so it is not shown twice.
         type: candidate.type === 'membership_expiring' ? `membership_expiry_${candidate.milestone}` : candidate.type,
@@ -184,9 +194,8 @@ export class GymRemindersService {
    * system user). A failure in one gym is logged and does not stop the others.
    */
   async forEachGymTenant<T>(job: string, run: () => Promise<T>): Promise<T[]> {
-    const snapshot = await this.firebase.db.collection(ROOT_COLLECTION.tenants).where('modules', 'array-contains', 'gym').get();
     const results: T[] = [];
-    for (const doc of snapshot.docs) {
+    for (const doc of await this.gymTenantDocs()) {
       const tenant = doc.data() as { status?: string };
       if (tenant.status && tenant.status !== 'active') continue;
       try {
@@ -200,16 +209,36 @@ export class GymRemindersService {
     return results;
   }
 
+  private gymTenantDocs(): Promise<QueryDocumentSnapshot[]> {
+    const now = Date.now();
+    if (!this.gymTenants || now - this.gymTenants.at >= GYM_TENANTS_TTL_MS) {
+      const docs = this.firebase.db
+        .collection(ROOT_COLLECTION.tenants)
+        .where('modules', 'array-contains', 'gym')
+        .get()
+        .then((snapshot) => snapshot.docs);
+      const entry = { at: now, docs };
+      docs.catch(() => {
+        if (this.gymTenants === entry) this.gymTenants = null;
+      });
+      this.gymTenants = entry;
+    }
+    return this.gymTenants.docs;
+  }
+
   private message(candidate: ReminderCandidate, settings: ReminderSettings) {
     const template = settings.templates[candidate.type];
     return { title: render(template.title, candidate.vars), body: render(template.body, candidate.vars) };
   }
 
   private async collect(day: string, settings: ReminderSettings): Promise<ReminderCandidate[]> {
-    const members = (await this.members.list({ archived: false })) as unknown as ReminderMember[];
-    const plans = (await this.store.list<BaseDocument & ReminderPlan>(TENANT_COLLECTION.gymReceivables)).filter(
-      (plan) => plan.status === 'open',
-    );
+    // Only active members get expiry or inactivity reminders, only open plans overdue ones: two
+    // equality reads instead of every member and every plan ever.
+    const [active, plans] = await Promise.all([
+      this.store.listBy<BaseDocument & ReminderMember>(TENANT_COLLECTION.gymMembers, 'membershipStatus', 'active'),
+      this.store.listBy<BaseDocument & ReminderPlan>(TENANT_COLLECTION.gymReceivables, 'status', 'open'),
+    ]);
+    const members = active.filter((member) => !member.isArchived);
     const inactive = await this.inactiveInputs(day, settings, members);
     return [
       ...expiringReminders(members, day, settings),
@@ -218,31 +247,81 @@ export class GymRemindersService {
     ];
   }
 
-  /** Reads only the check-ins it needs: the last `inactiveDays` plus those after earlier reminders. */
+  /**
+   * Check-ins of the last `inactiveDays` (recent visitors), plus, only for members still away whose
+   * previous inactivity reminder predates that window, whether they came back in between: a
+   * per-member (userId, createdAt) query instead of every check-in since the oldest reminder.
+   */
   private async inactiveInputs(day: string, settings: ReminderSettings, members: ReminderMember[]) {
     const windowStart = new Date(Date.parse(`${day}T00:00:00+03:00`) - settings.inactiveDays * DAY_MS).toISOString();
-    const previous = await this.store
-      .collection(TENANT_COLLECTION.gymReminders)
-      .where('type', '==', 'inactive_member')
-      .get();
+    const tenantId = this.store.tenantId();
+    const [previous, logs] = await Promise.all([
+      this.store.collection(TENANT_COLLECTION.gymReminders).where('type', '==', 'inactive_member').get(),
+      this.store.accessLogs.range(tenantId, windowStart),
+    ]);
     const lastReminderAt = new Map<string, string>();
     for (const doc of previous.docs) {
       const item = doc.data() as GymReminder;
       if ((lastReminderAt.get(item.userId) ?? '') < item.createdAt) lastReminderAt.set(item.userId, item.createdAt);
     }
-    const earliest = [...lastReminderAt.values(), windowStart].sort()[0];
-    const logs = await this.store.collection(TENANT_COLLECTION.gymAccessLogs).where('createdAt', '>=', earliest).get();
     const recentVisitors = new Set<string>();
     const visitedSince = new Set<string>();
     const memberIds = new Set(members.map((m) => m.uid));
-    for (const doc of logs.docs) {
-      const log = doc.data() as { userId?: string; status?: string; direction?: string; createdAt?: string; timestamp?: string };
-      if (!log.userId || !memberIds.has(log.userId) || log.status !== 'granted' || log.direction === 'out') continue;
-      const at = String(log.timestamp ?? log.createdAt ?? '');
+    const note = (log: AccessLog) => {
+      if (!log.userId || !memberIds.has(log.userId) || !isVisit(log)) return;
+      const at = visitAt(log);
       if (at >= windowStart) recentVisitors.add(log.userId);
       const reminded = lastReminderAt.get(log.userId);
       if (reminded && at > reminded) visitedSince.add(log.userId);
+    };
+    logs.forEach((log) => note(log as unknown as AccessLog));
+
+    const away = members
+      .map((m) => m.uid)
+      .filter((uid) => !recentVisitors.has(uid) && !visitedSince.has(uid) && (lastReminderAt.get(uid) ?? windowStart) < windowStart);
+    try {
+      for (let i = 0; i < away.length; i += VISIT_CHECKS_AT_ONCE) {
+        await Promise.all(
+          away.slice(i, i + VISIT_CHECKS_AT_ONCE).map(async (uid) => {
+            if (await this.visitedBetween(uid, lastReminderAt.get(uid)!, windowStart)) visitedSince.add(uid);
+          }),
+        );
+      }
+    } catch (error) {
+      // Without the (userId, createdAt) index: read the check-ins since the oldest such reminder.
+      this.logger.warn(`Per-member check-in lookup failed, reading the range instead: ${(error as Error).message}`);
+      const earliest = away.map((uid) => lastReminderAt.get(uid)!).sort()[0];
+      const older = await this.store.accessLogs.range(tenantId, earliest, windowStart);
+      older.forEach((log) => note(log as unknown as AccessLog));
     }
     return { recentVisitors, lastReminderAt, visitedSince };
+  }
+
+  /** Whether the member checked in after `after` and before `before`, newest check-ins first. */
+  private async visitedBetween(userId: string, after: string, before: string): Promise<boolean> {
+    const tenantId = this.store.tenantId();
+    const moved = await this.store.accessLogs.movedAt(tenantId);
+    if (moved) {
+      // D1 first: one indexed query. Firestore only holds events from before the move.
+      const fresh = await this.store.accessLogs.range(tenantId, after > moved ? after : moved, before, userId);
+      if (fresh.some((log) => isVisit(log as unknown as AccessLog) && visitAt(log as unknown as AccessLog) > after)) return true;
+      if (after >= moved) return false;
+    }
+    let query = this.store
+      .collection(TENANT_COLLECTION.gymAccessLogs)
+      .where('userId', '==', userId)
+      .where('createdAt', '>=', after)
+      .where('createdAt', '<', before)
+      .orderBy('createdAt', 'desc')
+      .limit(VISIT_PAGE);
+    for (;;) {
+      const page = await query.get();
+      if (page.docs.some((doc) => {
+        const log = doc.data() as AccessLog;
+        return isVisit(log) && visitAt(log) > after;
+      })) return true;
+      if (page.docs.length < VISIT_PAGE) return false;
+      query = query.startAfter(page.docs[page.docs.length - 1]);
+    }
   }
 }

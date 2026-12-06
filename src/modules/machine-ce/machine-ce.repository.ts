@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AppException } from '../../shared/errors/app.exception';
+import { deleteMedia, getBase64, mediaKey, parseDataUrl, putBase64 } from '../../shared/media/media-store';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
@@ -18,6 +19,7 @@ import {
   UploadMachineCeAttachmentDto,
 } from './machine-ce.dto';
 import { MachineCeAttachment, MachineCeAttachmentMeta, MachineCeRecord } from './machine-ce.types';
+import { auditForEntity, latestAuditLogs, writeAuditLog } from '../../shared/audit/audit-log-store';
 
 @Injectable()
 export class MachineCeRepository {
@@ -151,7 +153,12 @@ export class MachineCeRepository {
       tenantId: this.tenant.getTenantId(),
       dataUrl: dto.dataUrl,
     };
-    await attachRef.set(attachmentDoc);
+    // R2 when configured: the Firestore document keeps only the metadata and the object key.
+    const parsed = parseDataUrl(dto.dataUrl);
+    const stored = parsed
+      ? await putBase64(mediaKey(attachmentDoc.tenantId, 'machine-ce', attachRef.id), parsed.base64, dto.mimeType.trim() || parsed.contentType)
+      : null;
+    await attachRef.set(stored ? { ...attachmentDoc, dataUrl: '', mediaKey: stored } : attachmentDoc);
 
     const existingRefs = current.documentRefs ?? [];
     const nextRefs = existingRefs.includes(refCode) ? existingRefs : [...existingRefs, refCode];
@@ -184,6 +191,11 @@ export class MachineCeRepository {
         ErrorCode.COMPLIANCE_RECORD_NOT_FOUND,
         'Teknik dosya eki bu kayda ait değil.',
       );
+    if (data.mediaKey && !data.dataUrl) {
+      const bytes = await getBase64(data.mediaKey);
+      if (bytes === null) throw new AppException(ErrorCode.COMPLIANCE_RECORD_NOT_FOUND, 'Teknik dosya eki bulunamadı.');
+      return { ...data, dataUrl: `data:${data.mimeType || 'application/octet-stream'};base64,${bytes}`, id: snapshot.id };
+    }
     return { ...data, id: snapshot.id };
   }
 
@@ -195,7 +207,10 @@ export class MachineCeRepository {
         'Arşivlenmiş Makine CE kaydından belge silinemez.',
       );
     const removed = (current.attachments ?? []).find((item) => item.id === attachmentId);
-    await this.collection(MACHINE_CE_COLLECTIONS.attachments).doc(attachmentId).delete();
+    const attachmentRef = this.collection(MACHINE_CE_COLLECTIONS.attachments).doc(attachmentId);
+    const storedKey = (await attachmentRef.get()).data()?.['mediaKey'] as string | undefined;
+    await attachmentRef.delete();
+    await deleteMedia(storedKey);
     const now = new Date().toISOString();
     const nextAttachments = (current.attachments ?? []).filter((item) => item.id !== attachmentId);
     const nextRefs = removed
@@ -303,17 +318,11 @@ export class MachineCeRepository {
 
   async audit(recordId: string) {
     await this.get(recordId);
-    return (await this.collection(MACHINE_CE_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .filter((entry) => entry['entityId'] === recordId)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])));
+    return auditForEntity(this.collection(MACHINE_CE_COLLECTIONS.audit), MACHINE_CE_COLLECTIONS.audit, this.tenant.getTenantId(), recordId);
   }
 
   async allAudit(limit = 100) {
-    return (await this.collection(MACHINE_CE_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])))
-      .slice(0, Math.min(Math.max(limit, 1), 200));
+    return latestAuditLogs(this.collection(MACHINE_CE_COLLECTIONS.audit), MACHINE_CE_COLLECTIONS.audit, this.tenant.getTenantId(), Math.min(Math.max(limit, 1), 200));
   }
 
   async entitlements() {
@@ -408,7 +417,6 @@ export class MachineCeRepository {
   private async writeEvidence(record: MachineCeRecord, event: string): Promise<void> {
     const now = new Date().toISOString();
     const snapshotRef = this.collection(MACHINE_CE_COLLECTIONS.snapshots).doc();
-    const auditRef = this.collection(MACHINE_CE_COLLECTIONS.audit).doc();
     await snapshotRef.set({
       id: snapshotRef.id,
       recordId: record.id,
@@ -418,8 +426,7 @@ export class MachineCeRepository {
       createdBy: this.tenant.getUserId(),
       immutable: true,
     });
-    await auditRef.set({
-      id: auditRef.id,
+    await writeAuditLog(this.collection(MACHINE_CE_COLLECTIONS.audit), MACHINE_CE_COLLECTIONS.audit, this.tenant.getTenantId(), {
       event,
       entity: 'machineCeRecord',
       entityId: record.id,

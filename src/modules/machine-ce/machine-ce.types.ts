@@ -22,7 +22,9 @@ export interface MachineCeAttachmentMeta {
 export interface MachineCeAttachment extends MachineCeAttachmentMeta {
   recordId: string;
   tenantId: string;
+  /** The file as a data: URL, unless it is in R2 (`mediaKey`); responses always carry it. */
   dataUrl: string;
+  mediaKey?: string | null;
 }
 
 export interface MachineCeRecord {

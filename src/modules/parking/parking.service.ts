@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { publishLive, readPresence, withPresence } from '../../shared/live/live-hub';
 import { Injectable } from '@nestjs/common';
 import { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { AppException } from '../../shared/errors/app.exception';
@@ -19,6 +20,9 @@ import {
   ParkingTariff, ParkingZone,
 } from './parking.types';
 import { liveSnapshot } from '../../shared/firestore/live-docs';
+import { writeAuditLog } from '../../shared/audit/audit-log-store';
+import { opsDatabase } from '../../shared/ops-db/ops-db';
+import { ParkingDeviceStore } from './access/parking-device.store';
 
 type ParkingDoc = { id: string; createdAt: string; updatedAt: string; deletedAt?: string | null };
 
@@ -34,12 +38,17 @@ export class ParkingService {
   private actor(): string { return this.tenant.getUserId(); }
 
   async dashboard(facilityId?: string) {
-    const [facilities, sessions, payments, agents] = await Promise.all([
+    const [facilities, sessions, payments, storedAgents, presence] = await Promise.all([
       this.rows<ParkingFacility>(TENANT_COLLECTION.parkingFacilities),
       this.rows<ParkingSession>(TENANT_COLLECTION.parkingSessions),
       this.rows<ParkingPayment>(TENANT_COLLECTION.parkingPayments),
       this.rows<ParkingDoc>(TENANT_COLLECTION.parkingDeviceAgents),
+      readPresence(this.tenant.getTenantId()),
     ]);
+    // Heartbeats live in the tenant's live hub when it is configured (Faz 3.1).
+    const agents = storedAgents.map((agent) =>
+      withPresence(agent as unknown as Record<string, unknown>, presence?.[`parking-agent:${agent.id}`], ['lastSeenAt']),
+    );
     const allowed = facilities.filter((item) => this.canAccessFacility(item.id));
     const ids = new Set(allowed.map((item) => item.id));
     if (facilityId) this.assertFacilityAccess(facilityId);
@@ -53,7 +62,7 @@ export class ParkingService {
       todayEntries: scopedSessions.filter((item) => item.enteredAt.startsWith(today)).length,
       todayExits: scopedSessions.filter((item) => item.exitedAt?.startsWith(today)).length,
       todayRevenueKurus: payments.filter((item) => wanted.has(item.facilityId) && item.createdAt.startsWith(today) && item.status === 'completed').reduce((sum, item) => sum + item.amountKurus, 0),
-      offlineAgents: agents.filter((item) => Date.now() - Date.parse(String((item as unknown as Record<string, unknown>)['lastSeenAt'] ?? 0)) > 30_000).length,
+      offlineAgents: agents.filter((item) => Date.now() - Date.parse(String(item['lastSeenAt'] ?? 0)) > 30_000).length,
       facilities: allowed.filter((item) => wanted.has(item.id)),
     };
   }
@@ -146,7 +155,7 @@ export class ParkingService {
     const zoneRef = this.ref(TENANT_COLLECTION.parkingZones, dto.zoneId);
     const slotRef = dto.slotId ? this.ref(TENANT_COLLECTION.parkingSlots, dto.slotId) : null;
     const sessionRef = this.collection(TENANT_COLLECTION.parkingSessions).doc();
-    const result = await this.firebase.db.runTransaction(async (tx) => {
+    const result = await this.inTx(async (tx) => {
       const [idemSnap, facilitySnap, zoneSnap, slotSnap, activeSnap] = await Promise.all([
         tx.get(idempotencyRef), tx.get(facilityRef), tx.get(zoneRef), slotRef ? tx.get(slotRef) : Promise.resolve(null),
         normalizedPlate ? tx.get(this.collection(TENANT_COLLECTION.parkingSessions).where('facilityId', '==', dto.facilityId).where('plate', '==', normalizedPlate)) : Promise.resolve(null),
@@ -212,7 +221,7 @@ export class ParkingService {
     if (existing.exists) return existing.data()?.['result'];
     const ref = this.collection(TENANT_COLLECTION.parkingPayments).doc(); const now = this.now();
     const payment: ParkingPayment = { ...createBaseFields(ref.id, this.actor(), now), id: ref.id, tenantId: this.tenant.getTenantId(), facilityId: session.facilityId, sessionId: session.id, cashShiftId: dto.cashShiftId, method: dto.method, amountKurus: dto.amountKurus, currency: 'TRY', status: 'completed', refundedAt: null, refundReason: null };
-    await this.firebase.db.runTransaction(async (tx) => {
+    await this.inTx(async (tx) => {
       const latest = await tx.get(this.ref(TENANT_COLLECTION.parkingSessions, session.id)); const data = latest.data() as ParkingSession | undefined;
       if (!data || data.version !== dto.version) this.conflict('Oturum sürümü güncel değil.');
       tx.create(ref, payment); tx.update(latest.ref, { status: 'paid', paidKurus: dto.amountKurus, paidAt: now, version: data.version + 1, ...touchBaseFields(this.actor(), now) });
@@ -227,7 +236,7 @@ export class ParkingService {
     if (session.version !== dto.version) this.conflict('Oturum sürümü güncel değil.');
     if (session.status !== 'paid') this.conflict('Ödeme tamamlanmadan çıkış yapılamaz.');
     const idem = this.idempotencyRef(key); const facilityRef = this.ref(TENANT_COLLECTION.parkingFacilities, session.facilityId); const zoneRef = this.ref(TENANT_COLLECTION.parkingZones, session.zoneId); const slotRef = session.slotId ? this.ref(TENANT_COLLECTION.parkingSlots, session.slotId) : null;
-    return this.firebase.db.runTransaction(async (tx) => {
+    return this.inTx(async (tx) => {
       const [idemSnap, sessionSnap, facilitySnap, zoneSnap] = await Promise.all([tx.get(idem), tx.get(this.ref(TENANT_COLLECTION.parkingSessions, id)), tx.get(facilityRef), tx.get(zoneRef)]);
       if (idemSnap.exists) return idemSnap.data()?.['result'];
       const latest = sessionSnap.data() as ParkingSession | undefined; const facility = facilitySnap.data() as ParkingFacility | undefined; const zone = zoneSnap.data() as ParkingZone | undefined;
@@ -256,7 +265,7 @@ export class ParkingService {
     }
     if (session.status === 'paid') return this.exitSession(session.id, { version: session.version, laneId: lane.id }, idempotencyKey);
     const idem = this.idempotencyRef(idempotencyKey); const sessionRef = this.ref(TENANT_COLLECTION.parkingSessions, session.id); const facilityRef = this.ref(TENANT_COLLECTION.parkingFacilities, session.facilityId); const zoneRef = this.ref(TENANT_COLLECTION.parkingZones, session.zoneId); const slotRef = session.slotId ? this.ref(TENANT_COLLECTION.parkingSlots, session.slotId) : null;
-    return this.firebase.db.runTransaction(async (tx) => {
+    return this.inTx(async (tx) => {
       const [idemSnap, sessionSnap, facilitySnap, zoneSnap] = await Promise.all([tx.get(idem), tx.get(sessionRef), tx.get(facilityRef), tx.get(zoneRef)]);
       if (idemSnap.exists) return idemSnap.data()?.['result'];
       const latest = sessionSnap.data() as ParkingSession | undefined; const facility = facilitySnap.data() as ParkingFacility | undefined; const zone = zoneSnap.data() as ParkingZone | undefined;
@@ -283,7 +292,7 @@ export class ParkingService {
     this.requireKey(key); const payment = await this.get<ParkingPayment>(TENANT_COLLECTION.parkingPayments, id); this.assertFacilityAccess(payment.facilityId); if (payment.status === 'refunded') this.conflict('Ödeme zaten iade edilmiş.');
     const idem = this.idempotencyRef(key); const existing = await idem.get(); if (existing.exists) return existing.data()?.['result'];
     const now = this.now(); const result = { ...payment, status: 'refunded' as const, refundedAt: now, refundReason: dto.reason, ...touchBaseFields(this.actor(), now) };
-    await this.firebase.db.runTransaction(async (tx) => { tx.set(this.ref(TENANT_COLLECTION.parkingPayments, id), result); tx.create(idem, { keyHash: idem.id, operation: 'refund', result, createdAt: now }); this.auditTx(tx, 'payment.refunded', id, { reason: dto.reason, amountKurus: payment.amountKurus }, now); }); return result;
+    await this.inTx(async (tx) => { tx.set(this.ref(TENANT_COLLECTION.parkingPayments, id), result); tx.create(idem, { keyHash: idem.id, operation: 'refund', result, createdAt: now }); this.auditTx(tx, 'payment.refunded', id, { reason: dto.reason, amountKurus: payment.amountKurus }, now); }); return result;
   }
 
   async manualOverride(dto: ManualOverrideDto) {
@@ -292,14 +301,49 @@ export class ParkingService {
       const session = await this.get<ParkingSession>(TENANT_COLLECTION.parkingSessions, dto.sessionId!); if (session.facilityId !== dto.facilityId || !session.quote) this.invalid('Oturum veya fiyat teklifi geçersiz.');
       const totalKurus = Math.max(0, session.quote.totalKurus + (dto.adjustmentKurus ?? 0)); await this.ref(TENANT_COLLECTION.parkingSessions, session.id).update({ quote: { ...session.quote, totalKurus, lines: [...session.quote.lines, { label: `Manuel düzeltme: ${dto.reason}`, amountKurus: dto.adjustmentKurus ?? 0 }] }, version: session.version + 1, ...touchBaseFields(this.actor()) });
     }
-    const command = await this.create<ParkingDoc>(TENANT_COLLECTION.parkingDeviceCommands, 'manualOverride', { tenantId: this.tenant.getTenantId(), facilityId: dto.facilityId, laneId: dto.laneId ?? null, sessionId: dto.sessionId ?? null, action: dto.action, reason: dto.reason, adjustmentKurus: dto.adjustmentKurus ?? null, status: 'pending', version: 1 }); return command;
+    const fields = { tenantId: this.tenant.getTenantId(), facilityId: dto.facilityId, laneId: dto.laneId ?? null, sessionId: dto.sessionId ?? null, action: dto.action, reason: dto.reason, adjustmentKurus: dto.adjustmentKurus ?? null, status: 'pending', version: 1 };
+    // The agent's queue lives in D1 (polled every 2 s); Firestore only without D1.
+    const id = this.collection(TENANT_COLLECTION.parkingDeviceCommands).doc().id;
+    const queued = { ...createBaseFields(id, this.actor()), ...omitUndefined(fields), id, tenantId: this.tenant.getTenantId() } as unknown as ParkingDoc;
+    if (await new ParkingDeviceStore(this.firebase).createCommand(this.tenant.getTenantId(), queued as unknown as ParkingDoc & { id: string })) { await this.audit('manualOverride.created', id, {}); publishLive(this.tenant.getTenantId(), ['parking.ops'], { commandId: id }); return queued; }
+    const command = await this.create<ParkingDoc>(TENANT_COLLECTION.parkingDeviceCommands, 'manualOverride', fields); return command;
   }
 
   async live(query: LiveQueryDto) {
-    this.assertFacilityAccess(query.facilityId); const since = query.cursor ? new Date(Buffer.from(query.cursor, 'base64url').toString('utf8')).toISOString() : new Date(Date.now() - 60_000).toISOString(); const cursorAt = this.now();
-    const [sessions, agents, payments, lanes, facility] = await Promise.all([this.rows<ParkingSession>(TENANT_COLLECTION.parkingSessions), this.rows<ParkingDoc>(TENANT_COLLECTION.parkingDeviceAgents), this.rows<ParkingPayment>(TENANT_COLLECTION.parkingPayments), this.rows<ParkingLane>(TENANT_COLLECTION.parkingLanes), this.get<ParkingFacility>(TENANT_COLLECTION.parkingFacilities, query.facilityId)]);
+    this.assertFacilityAccess(query.facilityId);
+    const since = query.cursor ? new Date(Buffer.from(query.cursor, 'base64url').toString('utf8')).toISOString() : new Date(Date.now() - 60_000).toISOString();
+    const cursorAt = this.now();
+    const tenantId = this.tenant.getTenantId();
+    const [sessions, agents, payments, lanes, facility, presence] = await Promise.all([
+      this.rows<ParkingSession>(TENANT_COLLECTION.parkingSessions),
+      this.rows<ParkingDoc>(TENANT_COLLECTION.parkingDeviceAgents),
+      this.rows<ParkingPayment>(TENANT_COLLECTION.parkingPayments),
+      this.rows<ParkingLane>(TENANT_COLLECTION.parkingLanes),
+      this.get<ParkingFacility>(TENANT_COLLECTION.parkingFacilities, query.facilityId),
+      readPresence(tenantId),
+    ]);
     const facilityLaneIds = new Set(lanes.filter((lane) => lane.facilityId === query.facilityId).map((lane) => lane.id));
-    return { cursor: Buffer.from(cursorAt).toString('base64url'), facility, sessions: sessions.filter((item) => item.facilityId === query.facilityId && item.updatedAt >= since), payments: payments.filter((item) => item.facilityId === query.facilityId && item.updatedAt >= since), agents: agents.filter((item) => { const record = item as unknown as Record<string, unknown>; return (record['laneIds'] as string[] | undefined)?.some((laneId) => facilityLaneIds.has(laneId)) && String(record['updatedAt'] ?? '') >= since; }) };
+    const mergedAgents = agents
+      .map(
+        (item): Record<string, unknown> => ({
+          ...withPresence(item as unknown as Record<string, unknown>, presence?.[`parking-agent:${item.id}`], ['lastSeenAt']),
+          tokenHash: undefined,
+        }),
+      )
+      .filter((record) => {
+        const assigned = (record['laneIds'] as string[] | undefined)?.some((laneId) => facilityLaneIds.has(laneId));
+        const lastSeenAt = String(record['lastSeenAt'] ?? '');
+        const updatedAt = String(record['updatedAt'] ?? '');
+        const touchedAt = lastSeenAt > updatedAt ? lastSeenAt : updatedAt;
+        return Boolean(assigned) && touchedAt >= since;
+      });
+    return {
+      cursor: Buffer.from(cursorAt).toString('base64url'),
+      facility,
+      sessions: sessions.filter((item) => item.facilityId === query.facilityId && item.updatedAt >= since),
+      payments: payments.filter((item) => item.facilityId === query.facilityId && item.updatedAt >= since),
+      agents: mergedAgents,
+    };
   }
 
   async softDelete(name: string, id: string) {
@@ -328,8 +372,43 @@ export class ParkingService {
   private canAccessFacility(id: string): boolean { const user = this.tenant.getStore(); return user.role === 'owner' || user.allBranches === true || (user.branchIds ?? []).includes(id); }
   private assertFacilityAccess(id: string) { if (!this.canAccessFacility(id)) throw new AppException(ErrorCode.PARKING_FORBIDDEN, 'Bu otoparka erişim yetkiniz yok.'); }
   private validateBands(bands: Array<{ fromMinute: number; toMinute?: number | null; priceKurus: number }>) { const sorted = [...bands].sort((a, b) => a.fromMinute - b.fromMinute); if (sorted[0].fromMinute !== 1 || sorted.some((band, index) => band.toMinute !== null && band.toMinute !== undefined && band.toMinute < band.fromMinute || index > 0 && sorted[index - 1].toMinute !== null && sorted[index - 1].toMinute !== band.fromMinute - 1) || sorted.at(-1)?.toMinute !== null) this.invalid('Tarife bantları 1. dakikadan başlamalı, kesintisiz olmalı ve son bant açık uçlu olmalıdır.'); }
-  private async audit(action: string, entityId: string, details: Record<string, unknown>) { const ref = this.collection(TENANT_COLLECTION.parkingAuditLogs).doc(); await ref.set({ id: ref.id, tenantId: this.tenant.getTenantId(), action, entityId, details, actorId: this.actor(), createdAt: this.now() }); }
-  private auditTx(tx: Transaction, action: string, entityId: string, details: Record<string, unknown>, now: string) { const ref = this.collection(TENANT_COLLECTION.parkingAuditLogs).doc(); tx.create(ref, { id: ref.id, tenantId: this.tenant.getTenantId(), action, entityId, details, actorId: this.actor(), createdAt: now }); }
+  private async audit(action: string, entityId: string, details: Record<string, unknown>) {
+    await this.storeAudit({ tenantId: this.tenant.getTenantId(), action, entityId, details, actorId: this.actor(), createdAt: this.now() });
+  }
+
+  private storeAudit(entry: Record<string, unknown>) {
+    return writeAuditLog(this.collection(TENANT_COLLECTION.parkingAuditLogs), TENANT_COLLECTION.parkingAuditLogs, this.tenant.getTenantId(), entry);
+  }
+
+  /**
+   * Audit entries made inside a transaction. With D1 they cannot be part of it: they are collected
+   * per attempt (a retried attempt starts over) and stored once the transaction committed.
+   */
+  private readonly txAudits = new WeakMap<Transaction, Record<string, unknown>[]>();
+
+  private async inTx<T>(run: (tx: Transaction) => Promise<T>): Promise<T> {
+    let audits: Record<string, unknown>[] = [];
+    const result = await this.firebase.db.runTransaction(async (tx) => {
+      audits = [];
+      if (opsDatabase()) this.txAudits.set(tx, audits);
+      return run(tx);
+    });
+    for (const entry of audits) {
+      await this.storeAudit(entry).catch((error: unknown) => console.error('Parking audit entry not stored', error));
+    }
+    return result;
+  }
+
+  private auditTx(tx: Transaction, action: string, entityId: string, details: Record<string, unknown>, now: string) {
+    const entry = { tenantId: this.tenant.getTenantId(), action, entityId, details, actorId: this.actor(), createdAt: now };
+    const pending = this.txAudits.get(tx);
+    if (pending) {
+      pending.push(entry);
+      return;
+    }
+    const ref = this.collection(TENANT_COLLECTION.parkingAuditLogs).doc();
+    tx.create(ref, { id: ref.id, ...entry });
+  }
   private invalid(message: string): never { throw new AppException(ErrorCode.PARKING_INVALID, message); }
   private conflict(message: string): never { throw new AppException(ErrorCode.PARKING_CONFLICT, message); }
   private notFound(message: string): never { throw new AppException(ErrorCode.PARKING_NOT_FOUND, message); }

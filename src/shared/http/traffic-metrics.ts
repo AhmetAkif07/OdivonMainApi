@@ -8,7 +8,10 @@
  *
  * Nest knows the tenant only after the auth guard ran, so TrafficTagInterceptor puts it in the
  * internal TRAFFIC_TAG_HEADER response header; this function reads it and strips it again.
+ * The Worker also counts the request's Firestore reads/writes (shared/firestore/firestore-usage).
  */
+
+import { FirestoreUsage, formatFirestoreUsage } from '../firestore/firestore-usage';
 
 /** Cloudflare Workers Analytics Engine dataset binding. */
 export interface AnalyticsEngineDataset {
@@ -18,12 +21,17 @@ export interface AnalyticsEngineDataset {
 /** Internal response header: `<tenantId>|<module>`. Never leaves the Worker. */
 export const TRAFFIC_TAG_HEADER = 'x-odv-traffic';
 
+/** Debug response header with the request's Firestore usage, only when FIRESTORE_USAGE_HEADER=true. */
+export const FIRESTORE_USAGE_HEADER = 'x-odv-firestore';
+
 /**
  * Data point layout (keep in sync with platform/traffic/traffic.service.ts queries):
  * index1 tenantId (or module, or "-")
  * blob1 method, blob2 route pattern, blob3 module/route segment, blob4 tenantId, blob5 country,
  * blob6 Cloudflare colo, blob7 status class (2xx…), blob8 calling app host (Origin)
- * double1 status, double2 duration ms, double3 response bytes (Content-Length, 0 if unknown)
+ * double1 status, double2 duration ms, double3 response bytes (Content-Length, 0 if unknown),
+ * double4 Firestore reads, double5 Firestore writes, double6 Firestore deletes (0 before 2026-12-03)
+ * Cron runs are points too: method "CRON", route "/cron/<job>", module "cron".
  */
 export interface TrafficPoint {
   method: string;
@@ -36,6 +44,9 @@ export interface TrafficPoint {
   durationMs: number;
   bytes: number;
   origin: string;
+  reads: number;
+  writes: number;
+  deletes: number;
 }
 
 const API_PREFIX = /^\/api\/v\d+(?=\/|$)/;
@@ -62,6 +73,14 @@ export function routeSegment(pathname: string): string {
   return isIdSegment(segment) ? '' : segment.toLowerCase();
 }
 
+function count(value: number | undefined): number {
+  return Number.isFinite(value) && (value as number) > 0 ? Math.round(value as number) : 0;
+}
+
+function usageFields(usage: FirestoreUsage | undefined): Pick<TrafficPoint, 'reads' | 'writes' | 'deletes'> {
+  return { reads: count(usage?.reads), writes: count(usage?.writes), deletes: count(usage?.deletes) };
+}
+
 function originHost(value: string | null): string {
   if (!value) return '';
   try {
@@ -81,6 +100,7 @@ export function buildTrafficPoint(
   durationMs: number,
   bytes: number,
   tag: string | null,
+  usage?: FirestoreUsage,
 ): TrafficPoint {
   const url = new URL(request.url);
   const [tenantId = '', taggedModule = ''] = (tag ?? '').split('|');
@@ -96,6 +116,7 @@ export function buildTrafficPoint(
     durationMs: Math.max(0, Math.round(durationMs)),
     bytes: Number.isFinite(bytes) && bytes > 0 ? bytes : 0,
     origin: originHost(request.headers.get('origin')),
+    ...usageFields(usage),
   };
 }
 
@@ -112,8 +133,16 @@ export function writeTrafficPoint(dataset: AnalyticsEngineDataset, point: Traffi
       statusClass(point.status),
       point.origin,
     ],
-    doubles: [point.status, point.durationMs, point.bytes],
+    doubles: [point.status, point.durationMs, point.bytes, point.reads, point.writes, point.deletes],
   });
+}
+
+export interface RecordOptions {
+  now?: number;
+  /** The request's Firestore counter (withFirestoreUsage in worker/index.mjs). */
+  usage?: FirestoreUsage;
+  /** Adds FIRESTORE_USAGE_HEADER to the response (local and smoke runs). */
+  exposeUsage?: boolean;
 }
 
 /**
@@ -125,19 +154,21 @@ export function recordTraffic(
   request: Request,
   response: Response,
   startedAt: number,
-  now: number = Date.now(),
+  options: RecordOptions = {},
 ): Response {
   let outgoing = response;
   try {
+    const { now = Date.now(), usage, exposeUsage = false } = options;
     const tag = response.headers.get(TRAFFIC_TAG_HEADER);
-    if (tag !== null) {
+    if (tag !== null || (exposeUsage && usage)) {
       outgoing = new Response(response.body, response);
       outgoing.headers.delete(TRAFFIC_TAG_HEADER);
+      if (exposeUsage && usage) outgoing.headers.set(FIRESTORE_USAGE_HEADER, formatFirestoreUsage(usage));
     }
     // CORS preflights double every browser call without telling anything about the API.
     if (!dataset || request.method === 'OPTIONS') return outgoing;
     const bytes = Number(response.headers.get('content-length') ?? 0);
-    writeTrafficPoint(dataset, buildTrafficPoint(request, response.status, now - startedAt, bytes, tag));
+    writeTrafficPoint(dataset, buildTrafficPoint(request, response.status, now - startedAt, bytes, tag, usage));
   } catch {
     // Metrics must never affect the request.
   }
@@ -149,10 +180,41 @@ export function recordTrafficFailure(
   dataset: AnalyticsEngineDataset | undefined,
   request: Request,
   startedAt: number,
-  now: number = Date.now(),
+  options: RecordOptions = {},
 ): void {
   try {
-    if (dataset) writeTrafficPoint(dataset, buildTrafficPoint(request, 500, now - startedAt, 0, null));
+    const { now = Date.now(), usage } = options;
+    if (dataset) writeTrafficPoint(dataset, buildTrafficPoint(request, 500, now - startedAt, 0, null, usage));
+  } catch {
+    // ignore
+  }
+}
+
+/** One point per cron run, so scheduled jobs show up next to the routes with their Firestore cost. */
+export function recordCronRun(
+  dataset: AnalyticsEngineDataset | undefined,
+  job: string,
+  ok: boolean,
+  startedAt: number,
+  options: RecordOptions = {},
+): void {
+  try {
+    if (!dataset) return;
+    const { now = Date.now(), usage } = options;
+    const status = ok ? 200 : 500;
+    writeTrafficPoint(dataset, {
+      method: 'CRON',
+      route: `/cron/${job}`.slice(0, 200),
+      module: 'cron',
+      tenantId: '',
+      country: '',
+      colo: '',
+      status,
+      durationMs: Math.max(0, Math.round(now - startedAt)),
+      bytes: 0,
+      origin: '',
+      ...usageFields(usage),
+    });
   } catch {
     // ignore
   }

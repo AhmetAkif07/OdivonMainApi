@@ -11,6 +11,8 @@ import { PlatformAdminUser } from '../platform-admin.guard';
 import { CreateReleaseDto, ListReleasesQueryDto, UpdateReleaseDto } from './dto';
 import { PlatformRelease, TenantVersionEvent } from './release.types';
 import { liveSnapshot } from '../../../shared/firestore/live-docs';
+import { opsDatabase } from '../../../shared/ops-db/ops-db';
+import { readClientVersionEvents, readClientVersions, ReportedVersions } from './client-version-store';
 
 export type TenantVersionStatus = 'up_to_date' | 'outdated' | 'ahead' | 'unknown';
 
@@ -144,12 +146,20 @@ export class PlatformReleasesService {
 
   /** Per module: latest release and how many tenants run which version. */
   async overview() {
-    const [releases, tenantsSnap] = await Promise.all([
+    const ops = opsDatabase();
+    const [releases, tenantsSnap, reported] = await Promise.all([
       this.loadAll(),
       liveSnapshot(this.firebase.db.collection(ROOT_COLLECTION.tenants)),
+      ops ? readClientVersions(ops) : new Map<string, ReportedVersions>(),
     ]);
     const latest = this.latestByModule(releases);
-    const tenants = tenantsSnap.docs.map((d) => d.data() as TenantDocument).filter((t) => !t.deletedAt);
+    // D1 rows (versions reported since the move) over the tenant document's older clientVersions.
+    const tenants = tenantsSnap.docs
+      .map((d) => {
+        const tenant = d.data() as TenantDocument;
+        return { ...tenant, clientVersions: { ...(tenant.clientVersions ?? {}), ...(reported.get(d.id) ?? {}) } };
+      })
+      .filter((t) => !t.deletedAt);
 
     const modules = PRODUCT_MODULES.filter(
       (m) => latest[m] || tenants.some((t) => t.modules?.includes(m)),
@@ -195,14 +205,18 @@ export class PlatformReleasesService {
       if (!snap.exists) throw new AppException(ErrorCode.TENANT_NOT_FOUND, 'Tenant not found');
       doc = snap.data() as TenantDocument;
     }
-    const [releases, historySnap] = await Promise.all([
+    const ops = opsDatabase();
+    const [releases, historySnap, reportedRows, events] = await Promise.all([
       this.loadAll(),
       this.firebase.db
         .collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.versionHistory))
         .orderBy('at', 'desc')
         .limit(50)
         .get(),
+      ops ? readClientVersions(ops, tenantId) : new Map<string, ReportedVersions>(),
+      ops ? readClientVersionEvents(ops, tenantId, 50) : [],
     ]);
+    doc = { ...doc, clientVersions: { ...(doc.clientVersions ?? {}), ...(reportedRows.get(tenantId) ?? {}) } };
     const latest = this.latestByModule(releases);
     const reported = Object.keys(doc.clientVersions ?? {}) as ProductModule[];
     const modules = [...new Set([...(doc.modules ?? []), ...reported])];
@@ -218,9 +232,9 @@ export class PlatformReleasesService {
           status: versionStatus(current?.version, latestRelease?.version),
         };
       }),
-      history: historySnap.docs
-        .map((d) => d.data() as TenantVersionEvent)
-        .sort((a, b) => b.at.localeCompare(a.at)),
+      history: [...events, ...historySnap.docs.map((d) => d.data() as TenantVersionEvent)]
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, 50),
     };
   }
 }

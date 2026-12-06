@@ -305,7 +305,7 @@ export class DietPortalService {
   async messages(query: ListDietMessagesQueryDto) {
     const client = await this.memberClient();
     const limit = query.limit ?? 50;
-    const items = (await this.repo.where<DietMessage>(C.messages, 'clientId', client.id))
+    const items = (await this.repo.clientMessages<DietMessage>(client.id))
       .filter((m) => !query.before || m.at < query.before)
       .sort((a, b) => a.at.localeCompare(b.at));
     return items.slice(Math.max(0, items.length - limit));

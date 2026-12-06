@@ -5,6 +5,7 @@ import { AppException } from '../errors/app.exception';
 import { ErrorCode } from '../errors/error-codes';
 import { loadConfiguration } from '../../config/configuration';
 import { FirebaseService } from '../firebase/firebase.service';
+import { tokenCache } from './auth-cache';
 
 export const AUTHENTICATED_USER_KEY = 'firebaseUser';
 
@@ -24,11 +25,15 @@ export class FirebaseAuthGuard implements CanActivate {
       throw new AppException(ErrorCode.AUTH_REQUIRED, 'Authorization bearer token is required');
     }
 
-    let decoded: DecodedIdToken;
-    try {
-      decoded = await this.firebase.auth.verifyIdToken(token);
-    } catch {
-      throw new AppException(ErrorCode.INVALID_TOKEN, 'Invalid or expired Firebase ID token');
+    // A verified token is reused until its exp (at most TOKEN_CACHE_MS): no RSA check per request.
+    let decoded = tokenCache.get(token) as DecodedIdToken | null;
+    if (!decoded) {
+      try {
+        decoded = await this.firebase.auth.verifyIdToken(token);
+      } catch {
+        throw new AppException(ErrorCode.INVALID_TOKEN, 'Invalid or expired Firebase ID token');
+      }
+      tokenCache.set(token, decoded as unknown as { exp?: number } & Record<string, unknown>);
     }
     // Firebase refreshes ID tokens forever while "remember me" is on; cap the sign-in itself.
     if (isSessionExpired(decoded.auth_time, sessionMaxAgeMs())) {

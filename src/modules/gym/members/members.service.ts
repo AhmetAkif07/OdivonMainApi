@@ -1,3 +1,4 @@
+import { CHANGES_OVERLAP_MS, MAX_CHANGES } from '../shared/changes';
 import { Logger } from '@nestjs/common';
 import { runInBackground } from '../../../shared/http/background';
 import { MemberCrmService } from './member-crm.service';
@@ -70,6 +71,18 @@ export class MembersService {
     }
     const items = await this.members.list(query);
     return paginateInMemory(items, query.limit ?? 100, query.cursor);
+  }
+
+  /**
+   * What changed since the panel's last look (`since` is the cursor it got from the previous answer).
+   * A write is stamped with `updatedAt` before it commits, so a slow write can land with a time just
+   * before the cursor; the window below reads those again (the panel merges by id).
+   */
+  async changes(since: string) {
+    const from = new Date(Date.parse(since) - CHANGES_OVERLAP_MS).toISOString();
+    const { items, complete } = await this.members.changedSince(from, MAX_CHANGES);
+    const cursor = items.reduce((latest, item) => (String(item.updatedAt ?? '') > latest ? String(item.updatedAt) : latest), since);
+    return { items, complete, cursor };
   }
 
   async update(id: string, dto: UpdateMemberDto) {
@@ -178,6 +191,8 @@ function openingSaleOf(dto: CreateMemberDto): OpeningSaleInput | null {
     firstDueDate: dto.debtDueDate,
   };
 }
+
+export { CHANGES_OVERLAP_MS, MAX_CHANGES } from '../shared/changes';
 
 /** Cursor of the id-ordered member list (`{ after: <document id> }`); null for any other cursor. */
 export function decodeMemberCursor(cursor?: string): string | null {

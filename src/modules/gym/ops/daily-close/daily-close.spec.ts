@@ -1,3 +1,4 @@
+import { queriesFromList } from '../../../../shared/testing/store-mock-queries';
 import { Test, TestingModule } from '@nestjs/testing';
 import { GymDailyCloseService } from './daily-close.service';
 import { GymStore } from '../../shared/gym-store';
@@ -78,6 +79,8 @@ describe('GymDailyCloseService', () => {
         return Promise.resolve(item);
       }),
     };
+
+    Object.assign(mockStore, queriesFromList((name) => mockStore.list!(name)));
 
     // Owner lookup returns no users; notification write succeeds.
     const query = { where: jest.fn(), get: jest.fn().mockResolvedValue({ docs: [] }) };

@@ -16,9 +16,11 @@ export class ClientVersionGuard implements CanActivate {
   private productMinimums: Record<string, string> | undefined;
 
   canActivate(context: ExecutionContext): boolean {
-    const config = loadConfiguration();
-    this.minVersion ??= config.minClientVersion ?? null;
-    this.productMinimums ??= config.minClientVersions;
+    if (this.minVersion === undefined || this.productMinimums === undefined) {
+      const config = loadConfiguration();
+      this.minVersion = config.minClientVersion ?? null;
+      this.productMinimums = config.minClientVersions;
+    }
     if (context.getType() !== 'http') return true;
     const request = context.switchToHttp().getRequest<{ headers?: Record<string, string | string[] | undefined>; originalUrl?: string; url?: string }>();
     const product = productFromUrl(request.originalUrl ?? request.url ?? '');

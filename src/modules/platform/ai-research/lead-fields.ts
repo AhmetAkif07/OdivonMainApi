@@ -26,6 +26,7 @@ export function leadEmail(d: Doc): string | null {
   const candidates = [
     d.pipeline?.contact?.email,
     d.email,
+    ...(Array.isArray(d.emails) ? d.emails : []),
     d.enrichment?.email,
     ...(Array.isArray(d.enrichment?.emails) ? d.enrichment.emails : []),
   ];

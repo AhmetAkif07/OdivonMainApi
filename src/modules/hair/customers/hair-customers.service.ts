@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DocumentReference, Transaction } from 'firebase-admin/firestore';
+import { RecordStore } from '../../../shared/ops-db/record-store';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
@@ -18,6 +19,7 @@ import {
   MergeHairCustomerDto,
   UpdateHairCustomerDto,
 } from './customer.dto';
+import { patchAuditLogs } from '../../../shared/audit/audit-log-store';
 
 const NOT_FOUND = 'Müşteri bulunamadı.';
 const PHONE_TAKEN = 'Bu telefon numarasıyla kayıtlı bir müşteri zaten var.';
@@ -228,13 +230,25 @@ export class HairCustomersService {
         });
       });
     }
+    const scrub = { to: '', toMasked: '', body: '[anonimleştirildi]' };
+    const notificationRows = await this.store.notificationRows();
+    if (notificationRows) {
+      // D1 holds the tenant's SMS log (copied from Firestore on first use) …
+      const own = notificationRows.filter((row) => row['customerId'] === id).map((row) => ({ ...row, ...scrub }));
+      await this.store.notifications.putMany(this.store.tenantId(), own);
+    }
+    // … and the Firestore originals of that copy stay: scrub them as well.
     const smsLog = await byCustomer(TENANT_COLLECTION.hairNotifications);
-    await this.inBatches(smsLog.docs, (batch, doc) => batch.update(doc.ref, { to: '', toMasked: '', body: '[anonimleştirildi]' }));
+    await this.inBatches(smsLog.docs, (batch, doc) => batch.update(doc.ref, scrub));
 
     const [formulas, media] = await Promise.all([byCustomer(TENANT_COLLECTION.hairFormulas), byCustomer(TENANT_COLLECTION.hairMedia)]);
     const storagePaths = media.docs.map((doc) => str(doc.data()['storagePath'])).filter(Boolean);
     await this.inBatches([...formulas.docs, ...media.docs], (batch, doc) => batch.delete(doc.ref));
 
+    await patchAuditLogs(TENANT_COLLECTION.hairAuditLogs, this.store.tenantId(), { entity: 'hairCustomers', entityId: id }, {
+      before: null,
+      after: { redacted: true },
+    });
     const audits = await this.store
       .collection(TENANT_COLLECTION.hairAuditLogs)
       .where('entityId', '==', id)
@@ -270,7 +284,10 @@ export class HairCustomersService {
     };
     await this.store.doc(TENANT_COLLECTION.hairCustomers, id).update(anonymized);
     await this.releasePhone(phone, id);
-    if (phone) await this.store.doc(TENANT_COLLECTION.hairBookingOtps, phone).delete();
+    if (phone) {
+      await this.store.doc(TENANT_COLLECTION.hairBookingOtps, phone).delete();
+      await new RecordStore(this.store, { collection: TENANT_COLLECTION.hairBookingOtps }).remove(this.store.tenantId(), phone, false);
+    }
     await this.logConsents(id, current, { ...current, ...anonymized }, 'anonymization');
     const result = { formulasDeleted: formulas.size, mediaDeleted: media.size, storagePaths };
     await this.store.audit('hairCustomers', 'callable', id, null, { anonymized: true, ...result, storagePaths: storagePaths.length });

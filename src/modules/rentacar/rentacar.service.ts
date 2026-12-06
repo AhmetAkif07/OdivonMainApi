@@ -20,6 +20,7 @@ import {
   RentBranch, RentCustomer, RentRatePlan, RentRental, RentReservation,
   RentTransaction, RentVehicle, SlotEntry,
 } from './rentacar.types';
+import { writeAuditLog } from '../../shared/audit/audit-log-store';
 
 type RentCollection =
   | typeof TENANT_COLLECTION.rentBranches
@@ -491,8 +492,14 @@ export class RentacarService {
   }
 
   private async audit(action: string, entity: string, entityId: string, changes: Record<string, unknown>) {
-    const ref = this.collection(TENANT_COLLECTION.rentAuditLogs).doc();
-    await ref.set({ id: ref.id, action, entity, entityId, changes, userId: this.tenant.getUserId(), timestamp: new Date().toISOString() });
+    await writeAuditLog(this.collection(TENANT_COLLECTION.rentAuditLogs), TENANT_COLLECTION.rentAuditLogs, this.tenant.getTenantId(), {
+      action,
+      entity,
+      entityId,
+      changes,
+      userId: this.tenant.getUserId(),
+      timestamp: new Date().toISOString(),
+    });
   }
 
   invoices(query: ListRentQueryDto) {

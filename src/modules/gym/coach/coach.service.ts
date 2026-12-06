@@ -163,7 +163,7 @@ export class GymCoachService {
     const [identity, storedPresence, logs, plans, sessions, measurements, requests] = await Promise.all([
       trainerIdentity(this.store, this.tenant.getStore()),
       this.presence.get(tenantId, id),
-      this.store.listRecentBy<Doc>(TENANT_COLLECTION.gymAccessLogs, 'userId', id, 200),
+      this.store.memberAccessLogs<Doc>(id, 200),
       this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutPlans, 'userId', id),
       this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', id),
       this.store.listBy<Doc>(TENANT_COLLECTION.gymMeasurements, 'userId', id),

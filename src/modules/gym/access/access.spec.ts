@@ -1,6 +1,8 @@
 import { ErrorCode } from '../../../shared/errors/error-codes';
+import { setLiveHub } from '../../../shared/live/live-hub';
+import { FakeLiveHubNamespace } from '../../../shared/testing/fake-live-hub';
 import { TenantContext, TenantStore } from '../../../shared/tenancy/tenant.context';
-import { AccessAgentsService } from './access-agents.service';
+import { AccessAgentsService, gatePatch } from './access-agents.service';
 import {
   computeDesiredState,
   istanbulYmd,
@@ -13,14 +15,24 @@ import { AccessRepository } from './access.repository';
 import { AgentAuthGuard, clearAgentAuthCache } from './agent-auth.guard';
 import { AgentPrincipal } from './agent-principal';
 import { Data, FakeFirestore } from '../../../shared/testing/fake-firestore';
+import { setOpsDatabase } from '../../../shared/ops-db/ops-db';
+import { SqliteOpsDatabase } from '../../../shared/ops-db/sqlite-ops-db';
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
 const NOW = new Date('2026-09-28T12:00:00.000Z');
 
+/** The queue and event suites run twice: Firestore only, and with D1 (SQLite stand-in). */
+let useD1 = false;
+const openDatabases: SqliteOpsDatabase[] = [];
+afterEach(() => openDatabases.splice(0).forEach((ops) => ops.close()));
+
 function setup() {
   clearAgentAuthCache();
   const db = new FakeFirestore();
+  const ops = useD1 ? new SqliteOpsDatabase() : null;
+  if (ops) openDatabases.push(ops);
+  setOpsDatabase(ops);
   const firebase = { db } as never;
   const context = new TenantContext();
   const repo = new AccessRepository(firebase);
@@ -28,7 +40,37 @@ function setup() {
   const agents = new AccessAgentsService(repo, context, presence as never);
   const sync = new AccessSyncService(repo, context);
   const guard = new AgentAuthGuard(repo, context);
-  return { db, context, repo, agents, sync, guard };
+  return { db, ops, context, repo, agents, sync, guard };
+}
+
+type Env = ReturnType<typeof setup>;
+
+async function syncDoc(env: Env, tenantId: string, id: string): Promise<Data | undefined> {
+  if (!env.ops) return env.db.docs.get(`tenants/${tenantId}/gymDeviceCommands/${id}`);
+  const row = await env.ops.prepare('SELECT doc_json FROM gym_device_sync WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first<{ doc_json: string }>();
+  return row ? (JSON.parse(row.doc_json) as Data) : undefined;
+}
+
+async function setSyncStatus(env: Env, tenantId: string, id: string, status: string) {
+  if (!env.ops) {
+    env.db.docs.set(`tenants/${tenantId}/gymDeviceCommands/${id}`, { ...env.db.docs.get(`tenants/${tenantId}/gymDeviceCommands/${id}`)!, status });
+    return;
+  }
+  await env.ops
+    .prepare("UPDATE gym_device_sync SET status = ?, doc_json = json_set(doc_json, '$.status', ?) WHERE tenant_id = ? AND id = ?")
+    .bind(status, status, tenantId, id)
+    .run();
+}
+
+async function logDoc(env: Env, tenantId: string, id: string): Promise<Data | undefined> {
+  if (!env.ops) return env.db.docs.get(`tenants/${tenantId}/gymAccessLogs/${id}`);
+  const row = await env.ops.prepare('SELECT doc_json FROM access_logs WHERE tenant_id = ? AND id = ?').bind(tenantId, id).first<{ doc_json: string }>();
+  return row ? (JSON.parse(row.doc_json) as Data) : undefined;
+}
+
+async function hasLogs(env: Env, tenantId: string): Promise<boolean> {
+  if (!env.ops) return [...env.db.docs.keys()].some((key) => key.startsWith(`tenants/${tenantId}/gymAccessLogs`));
+  return (await env.ops.prepare('SELECT id FROM access_logs WHERE tenant_id = ?').bind(tenantId).first()) !== null;
 }
 
 function admin(tenantId: string): TenantStore {
@@ -236,7 +278,7 @@ describe('AgentAuthGuard', () => {
   });
 });
 
-describe('work delivery and acknowledgement', () => {
+const workDeliverySuite = () => {
   async function scenario() {
     const env = setup();
     seedGate(env.db, 't1', 'g1');
@@ -261,13 +303,13 @@ describe('work delivery and acknowledgement', () => {
       expect.objectContaining({ gateId: 'g1', protocol: 'yt-http-digest', port: 80, capabilities: { events: true, userSync: true, doorOpen: false } }),
     ]);
     expect(first.items[0] ?? second.items[0]).toMatchObject({ userId: expect.stringMatching(/^N-m/), validEnd: '20261031', enabled: true, version: 1 });
-    const doc = env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1');
+    const doc = (await syncDoc(env, 't1', 'g1_m1'));
     expect(doc).toMatchObject({ status: 'delivered', deliveredVersion: 1, attempts: 1, leaseUntil: '2026-09-28T12:01:00.000Z' });
 
     expect((await env.agents.work(a, 50, new Date(NOW.getTime() + 30_000))).items).toEqual([]);
     const redelivered = await env.agents.work(a, 50, new Date(NOW.getTime() + 61_000));
     expect(redelivered.items.map((item) => item.id).sort()).toEqual(['g1_m1', 'g1_m2', 'g1_m3']);
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')?.['attempts']).toBe(2);
+    expect((await syncDoc(env, 't1', 'g1_m1'))?.['attempts']).toBe(2);
   });
 
   it('never hands out another tenant or another agent gate', async () => {
@@ -291,7 +333,7 @@ describe('work delivery and acknowledgement', () => {
     await expect(env.agents.ack(c, 'g1_m1', { version: 1, result: 'applied', verified: true }, NOW)).rejects.toMatchObject({
       code: ErrorCode.GYM_AGENT_FORBIDDEN,
     });
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')?.['status']).toBe('delivered');
+    expect((await syncDoc(env, 't1', 'g1_m1'))?.['status']).toBe('delivered');
   });
 
   it('applies only verified results and reports superseded versions', async () => {
@@ -304,28 +346,28 @@ describe('work delivery and acknowledgement', () => {
     // The member's card changes while version 1 is on its way to the device.
     const changed = seedMember(env.db, 't1', 'm1', { rfidCardNumber: 'NEW-CARD' });
     await env.sync.syncMember('t1', changed, NOW);
-    const before = env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1');
+    const before = (await syncDoc(env, 't1', 'g1_m1'));
     expect(before).toMatchObject({ version: 2, status: 'pending', card: 'NEW-CARD', leaseUntil: null });
     await expect(env.agents.ack(a, 'g1_m1', { version: 1, result: 'applied', verified: true }, NOW)).resolves.toEqual({
       status: 'superseded',
       version: 2,
     });
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')).toEqual(before);
+    expect((await syncDoc(env, 't1', 'g1_m1'))).toEqual(before);
 
     await env.agents.work(a, 50, NOW);
     await expect(env.agents.ack(a, 'g1_m1', { version: 2, result: 'applied', verified: true }, NOW)).resolves.toMatchObject({
       status: 'applied',
     });
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')).toMatchObject({ status: 'applied', appliedVersion: 2, leaseUntil: null });
+    expect((await syncDoc(env, 't1', 'g1_m1'))).toMatchObject({ status: 'applied', appliedVersion: 2, leaseUntil: null });
 
     await expect(
       env.agents.ack(a, 'g1_m2', { version: 1, result: 'error', verified: false, error: 'timeout' }, NOW),
     ).resolves.toMatchObject({ status: 'error' });
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m2')).toMatchObject({ status: 'error', lastError: 'timeout' });
+    expect((await syncDoc(env, 't1', 'g1_m2'))).toMatchObject({ status: 'error', lastError: 'timeout' });
   });
-});
+};
 
-describe('desired-state recomputation', () => {
+const desiredStateSuite = () => {
   it('writes only when the computed fields change and revokes cancelled members', async () => {
     const env = setup();
     seedGate(env.db, 't1', 'g1');
@@ -333,7 +375,7 @@ describe('desired-state recomputation', () => {
     const member = seedMember(env.db, 't1', 'm1');
     expect(await env.sync.syncMember('t1', member, NOW)).toBe(1);
     expect(await env.sync.syncMember('t1', { ...(member as object), notes: 'x' } as never, NOW)).toBe(0);
-    expect(env.db.docs.has('tenants/t1/gymDeviceCommands/zk_m1')).toBe(false);
+    expect(await syncDoc(env, 't1', 'zk_m1')).toBeUndefined();
     const gates = await env.repo.listGates('t1');
     const decorated = await env.context.run(admin('t1'), () => env.agents.decorateGates(gates, NOW.getTime()));
     const zk = decorated.find((gate) => gate.id === 'zk');
@@ -345,7 +387,7 @@ describe('desired-state recomputation', () => {
     });
 
     await env.sync.syncMember('t1', { ...(member as object), membershipStatus: 'cancelled' } as never, NOW);
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')).toMatchObject({ enabled: false, version: 2, status: 'pending' });
+    expect((await syncDoc(env, 't1', 'g1_m1'))).toMatchObject({ enabled: false, version: 2, status: 'pending' });
 
     const stranger = seedMember(env.db, 't1', 'm2', { membershipStatus: 'expired' });
     expect(await env.sync.syncMember('t1', stranger, NOW)).toBe(0);
@@ -358,10 +400,7 @@ describe('desired-state recomputation', () => {
     const second = seedMember(env.db, 't1', 'm2');
     await env.sync.syncMember('t1', first, NOW);
     await env.sync.syncMember('t1', second, new Date(NOW.getTime() + 1000));
-    env.db.docs.set('tenants/t1/gymDeviceCommands/g1_m2', {
-      ...env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m2')!,
-      status: 'delivered',
-    });
+    await setSyncStatus(env, 't1', 'g1_m2', 'delivered');
     // m1's end date is edited later: it moves to the top although it was created first.
     await env.sync.syncMember('t1', { ...(first as object), membershipEndsAt: '2026-12-31T09:00:00.000Z' } as never, new Date(NOW.getTime() + 2000));
     const page = await env.context.run(admin('t1'), () => env.sync.list({ gateId: 'g1', status: 'pending' } as never));
@@ -374,7 +413,7 @@ describe('desired-state recomputation', () => {
     const member = seedMember(env.db, 't1', 'm1');
     await env.sync.syncMember('t1', member, NOW);
     await env.sync.syncMember('t1', { ...(member as object), memberNumber: '2000' } as never, NOW);
-    expect(env.db.docs.get('tenants/t1/gymDeviceCommands/g1_m1')).toMatchObject({ userId: '2000', replacesUserId: 'N-m1' });
+    expect((await syncDoc(env, 't1', 'g1_m1'))).toMatchObject({ userId: '2000', replacesUserId: 'N-m1' });
   });
 
   it('sends members to a ZK gate only after the gym turns member sync on for that gate', async () => {
@@ -416,9 +455,9 @@ describe('desired-state recomputation', () => {
     const summary = await env.context.run(admin('t1'), () => env.sync.summary());
     expect(summary).toEqual({ g1: { pending: 2, delivered: 0, applied: 0, error: 0 } });
   });
-});
+};
 
-describe('events and heartbeat', () => {
+const eventsSuite = () => {
   it('stores each device event once, with unknown status when the device gave no result', async () => {
     const env = setup();
     seedGate(env.db, 't1', 'g1');
@@ -449,7 +488,7 @@ describe('events and heartbeat', () => {
       ],
     });
     expect(await env.agents.events(a, { events: [event] }, NOW)).toEqual({ accepted: 0, duplicates: 1, rejected: [] });
-    expect(env.db.docs.get('tenants/t1/gymAccessLogs/g1_yt-000123')).toMatchObject({
+    expect(await logDoc(env, 't1', 'g1_yt-000123')).toMatchObject({
       status: 'unknown',
       source: 'agent',
       userId: 'm1',
@@ -458,7 +497,7 @@ describe('events and heartbeat', () => {
       rawVerifyMode: 'face',
       timestamp: '2026-09-28T18:14:05.000Z',
     });
-    expect([...env.db.docs.keys()].some((key) => key.startsWith('tenants/t2/gymAccessLogs'))).toBe(false);
+    expect(await hasLogs(env, 't2')).toBe(false);
   });
 
   it('looks up only the members named in the batch, by number (string or numeric) or card', async () => {
@@ -484,12 +523,12 @@ describe('events and heartbeat', () => {
       NOW,
     );
     expect(listAll).not.toHaveBeenCalled();
-    const log = (id: string) => env.db.docs.get(`tenants/t1/gymAccessLogs/g1_${id}`);
-    expect(log('e1')).toMatchObject({ userId: 'm1' });
-    expect(log('e2')).toMatchObject({ userId: 'm2', card: '0012345678' });
-    expect(log('e3')).toMatchObject({ userId: null, userName: '#77' });
-    expect(log('e4')).toMatchObject({ userId: null, userName: 'Kart 999' });
-    expect(log('e5')).toMatchObject({ userId: 'm1', method: 'rfid', rawVerifyMode: '2' });
+    const log = (id: string) => logDoc(env, 't1', `g1_${id}`);
+    expect(await log('e1')).toMatchObject({ userId: 'm1' });
+    expect(await log('e2')).toMatchObject({ userId: 'm2', card: '0012345678' });
+    expect(await log('e3')).toMatchObject({ userId: null, userName: '#77' });
+    expect(await log('e4')).toMatchObject({ userId: null, userName: 'Kart 999' });
+    expect(await log('e5')).toMatchObject({ userId: 'm1', method: 'rfid', rawVerifyMode: '2' });
   });
 
   it('marks gates online only while both the device and the agent report', async () => {
@@ -509,7 +548,92 @@ describe('events and heartbeat', () => {
     expect((await at(151_000)).find((gate) => gate.id === 'g1')?.online).toBe(false);
     expect((await at(0)).find((gate) => gate.id === 'g9')?.online).toBe(false);
   });
-});
+
+  it('skips the gate write when an unreachable device reports nothing new', async () => {
+    const env = setup();
+    seedGate(env.db, 't1', 'g1');
+    const a = principal(await pairAndEnroll(env, 't1', ['g1']));
+    const down = { gateId: 'g1', reachable: false, lastError: 'ETIMEDOUT' };
+    await env.agents.heartbeat(a, { devices: [down] }, NOW);
+    const gate = () => env.db.docs.get('tenants/t1/gymTurnstileGates/g1');
+    expect(gate()).toMatchObject({ lastError: 'ETIMEDOUT', lastEventAt: null, deviceTime: null });
+
+    const updated: string[] = [];
+    const batch = env.db.batch.bind(env.db);
+    jest.spyOn(env.db, 'batch').mockImplementation(() => {
+      const b = batch();
+      const update = b.update.bind(b);
+      b.update = ((ref: { path: string }, data: Data) => {
+        updated.push(ref.path);
+        return update(ref as never, data);
+      }) as typeof b.update;
+      return b;
+    });
+    await env.agents.heartbeat(a, { devices: [down] }, new Date(NOW.getTime() + 60_000));
+    // Nothing new a minute later: no write at all; once the heartbeat time is due, only that.
+    expect(updated).toEqual([]);
+    await env.agents.heartbeat(a, { devices: [down] }, new Date(NOW.getTime() + 80_000));
+    expect(updated).toEqual([`tenants/t1/gymAccessAgents/${a.agentId}`]);
+    expect(gatePatch(gate()!, down, NOW.toISOString())).toBeNull();
+    // Recovery and a new error are still written.
+    expect(gatePatch(gate()!, { ...down, lastError: 'ECONNREFUSED' }, NOW.toISOString())).toMatchObject({ lastError: 'ECONNREFUSED' });
+    expect(gatePatch(gate()!, { reachable: true }, 'T')).toMatchObject({ lastSeenAt: 'T', lastError: null });
+  });
+
+  it('keeps heartbeats in the live hub (no Firestore write) and still reports gates online', async () => {
+    const env = setup();
+    seedGate(env.db, 't1', 'g1');
+    const a = principal(await pairAndEnroll(env, 't1', ['g1']));
+    const hub = new FakeLiveHubNamespace();
+    setLiveHub(hub);
+    const panel = hub.follow('t1', ['gym.devices']);
+    const before = { agent: env.db.docs.get(`tenants/t1/gymAccessAgents/${a.agentId}`), gate: env.db.docs.get('tenants/t1/gymTurnstileGates/g1') };
+    const batch = jest.spyOn(env.db, 'batch');
+
+    await env.agents.heartbeat(a, { agentVersion: '2.4.1', queueDepth: 2, devices: [{ gateId: 'g1', reachable: true }] }, NOW);
+    await env.agents.heartbeat(a, { agentVersion: '2.4.1', queueDepth: 0, devices: [{ gateId: 'g1', reachable: true }] }, new Date(NOW.getTime() + 60_000));
+    expect(batch).not.toHaveBeenCalled();
+    expect(env.db.docs.get(`tenants/t1/gymAccessAgents/${a.agentId}`)).toEqual(before.agent);
+    expect(env.db.docs.get('tenants/t1/gymTurnstileGates/g1')).toEqual(before.gate);
+    // The first heartbeat is new (one signal for the agent and the gate); the second changes nothing material.
+    expect(panel.messages()).toEqual([expect.objectContaining({ topic: 'gym.devices', data: { keys: [`gym-agent:${a.agentId}`, 'gym-gate:g1'] } })]);
+
+    const gates = await env.repo.listGates('t1');
+    const decorated = await env.context.run(admin('t1'), () => env.agents.decorateGates(gates, NOW.getTime() + 70_000));
+    expect(decorated.find((gate) => gate.id === 'g1')).toMatchObject({ online: true, lastSeenAt: new Date(NOW.getTime() + 60_000).toISOString() });
+    const agents = await env.context.run(admin('t1'), () => env.agents.listAgents(NOW.getTime() + 70_000));
+    expect(agents.find((item) => item.id === a.agentId)).toMatchObject({ online: true, agentVersion: '2.4.1' });
+
+    // A device error reaches the panel at once.
+    await env.agents.heartbeat(a, { devices: [{ gateId: 'g1', reachable: false, lastError: 'ETIMEDOUT' }] }, new Date(NOW.getTime() + 120_000));
+    expect(panel.sent).toHaveLength(2);
+    const failing = await env.context.run(admin('t1'), () => env.agents.decorateGates(gates, NOW.getTime() + 121_000));
+    expect(failing.find((gate) => gate.id === 'g1')).toMatchObject({ lastError: 'ETIMEDOUT' });
+  });
+
+  it('falls back to Firestore when the live hub cannot be reached', async () => {
+    const env = setup();
+    seedGate(env.db, 't1', 'g1');
+    const a = principal(await pairAndEnroll(env, 't1', ['g1']));
+    setLiveHub({ idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response('down', { status: 500 }) }) });
+    await env.agents.heartbeat(a, { devices: [{ gateId: 'g1', reachable: true }] }, NOW);
+    expect(env.db.docs.get(`tenants/t1/gymAccessAgents/${a.agentId}`)).toMatchObject({ lastHeartbeatAt: NOW.toISOString() });
+  });
+
+  it('signals reception screens when new access events are written', async () => {
+    const env = setup();
+    seedGate(env.db, 't1', 'g1');
+    const a = principal(await pairAndEnroll(env, 't1', ['g1']));
+    const hub = new FakeLiveHubNamespace();
+    setLiveHub(hub);
+    const reception = hub.follow('t1', ['gym.access']);
+    const event = { eventId: 'live-1', gateId: 'g1', time: NOW.toISOString(), direction: 'in', status: 'granted' };
+    await env.agents.events(a, { events: [event] } as never, NOW);
+    await env.agents.events(a, { events: [event] } as never, NOW); // re-sent duplicate: no second signal
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(reception.messages()).toEqual([expect.objectContaining({ topic: 'gym.access', data: { count: 1 } })]);
+  });
+};
 
 describe('member lifecycle hooks', () => {
   it('recomputes device state after create, update, renew, freeze, cancel and delete', async () => {
@@ -535,3 +659,17 @@ describe('member lifecycle hooks', () => {
     expect(accessSync.syncMemberSafely.mock.calls[5][0]).toMatchObject({ deletedAt: expect.any(String) });
   });
 });
+
+for (const mode of ['firestore', 'd1'] as const) {
+  describe(`agent queues (${mode})`, () => {
+    beforeEach(() => {
+      useD1 = mode === 'd1';
+    });
+    afterEach(() => {
+      useD1 = false;
+    });
+    describe('work delivery and acknowledgement', workDeliverySuite);
+    describe('desired-state recomputation', desiredStateSuite);
+    describe('events and heartbeat', eventsSuite);
+  });
+}

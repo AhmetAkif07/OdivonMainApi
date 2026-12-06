@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { FieldValue } from 'firebase-admin/firestore';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { createBaseFields } from '../../../shared/firestore/base-document';
@@ -148,8 +148,13 @@ export class PlatformSalesService {
     return this.firebase.db.collection(ROOT_COLLECTION.salesActivities);
   }
 
+  /** Faz 3.2: aiLeads in MongoDB Atlas when configured, otherwise Firestore (see shared/ai-data). */
+  private get aiData() {
+    return aiStore(this.firebase.db);
+  }
+
   private leads() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiLeads);
+    return this.aiData.collection('aiLeads');
   }
 
   // ---------------------------------------------------------------- config / overview
@@ -356,7 +361,7 @@ export class PlatformSalesService {
       : SALES_TEMPLATE_LIBRARY.filter((t) => t.product === input.product);
     if (!picked.length) throw new AppException(ErrorCode.VALIDATION_ERROR, 'Kopyalanacak hazır şablon seçilmedi');
     const now = new Date().toISOString();
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     const created: Doc[] = [];
     for (const t of picked) {
       const ref = this.templates().doc();
@@ -472,7 +477,7 @@ export class PlatformSalesService {
     const channel = dto.channel;
     const content = await this.resolveContent(dto, channel);
     const ids = [...new Set(dto.leadIds)].slice(0, SALES_SEND_STEP_SIZE);
-    const snaps = await this.firebase.db.getAll(...ids.map((id) => this.leads().doc(id)));
+    const snaps = await this.aiData.getAll(...ids.map((id) => this.leads().doc(id)));
 
     const providerReady =
       channel === 'email'
@@ -498,7 +503,7 @@ export class PlatformSalesService {
     const now = new Date();
     const nowIso = now.toISOString();
     const batchId = dto.batchId?.trim() || null;
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     const results: SalesSendResultItem[] = [];
     const suppressed = await this.consent.suppressed(
       snaps.filter((s) => s.exists).map((s) => {
@@ -627,7 +632,7 @@ export class PlatformSalesService {
           'pipeline.lastContactAt': nowIso,
           'pipeline.lastOfferAt': nowIso,
           'pipeline.lastOfferChannel': channel,
-          'pipeline.offerCount': FieldValue.increment(1),
+          'pipeline.offerCount': this.aiData.increment(1),
           'pipeline.updatedAt': nowIso,
           'pipeline.updatedBy': admin.uid,
           'pipeline.updatedByEmail': admin.email,
@@ -801,7 +806,7 @@ export class PlatformSalesService {
       offerId: dto.offerId ?? null,
       createdByEmail: admin.email,
     };
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     batch.set(ref, doc);
     const leadPatch: Doc = { 'pipeline.updatedAt': now, 'pipeline.updatedBy': admin.uid, 'pipeline.updatedByEmail': admin.email };
     if (dto.type === 'call' || dto.type === 'meeting' || dto.type === 'demo') {

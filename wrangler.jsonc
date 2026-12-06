@@ -37,6 +37,50 @@
       "scripts"
     ]
   },
+  // Operational data (logs, events, versions) out of Firestore: see src/shared/ops-db and
+  // migrations/ops (applied by CI with `wrangler d1 migrations apply odivon-ops-db --remote`).
+  "d1_databases": [
+    {
+      "binding": "OPS_DB",
+      "database_name": "odivon-ops-db",
+      "database_id": "c0792f1b-0a9a-4e30-8062-f1a5ee02dcca",
+      "migrations_dir": "migrations/ops"
+    }
+  ],
+  // Uploaded files (Faz 2.6, src/shared/media/media-store.ts). Bucket in EEUR, public access off:
+  // files are served back through the API, never from an R2 URL. Older uploads stay in Firestore
+  // and are still read from there.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "odivon-media" }],
+  // Faz 3.1: one TenantLiveHub per tenant (src/live/tenant-live-hub.ts) for WebSocket signals to the
+  // panels and agent presence (heartbeats no longer write Firestore). SQLite-backed, so it runs on
+  // the Free plan too.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LIVE_HUB",
+        "class_name": "TenantLiveHub"
+      },
+      // Faz 3.2: OdivonAI / sales data in MongoDB Atlas (secret MONGODB_URI; without it Firestore).
+      {
+        "name": "AI_DATA",
+        "class_name": "AiDataGateway"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-live-hub",
+      "new_sqlite_classes": [
+        "TenantLiveHub"
+      ]
+    },
+    {
+      "tag": "v2-ai-data",
+      "new_sqlite_classes": [
+        "AiDataGateway"
+      ]
+    }
+  ],
   "assets": {
     "directory": ".wrangler/assets"
   },
@@ -47,7 +91,7 @@
     }
   ],
   // 05:00 UTC = 08:00 Europe/Istanbul: daily gym reminders (see runScheduledJobs).
-  // Hourly at :15: hair SMS reminders and package expiry (runHairJobs; worker/index.mjs dispatches on it).
+  // Hourly at :15: hair SMS reminders, CRM and sales jobs (runHairJobs; worker/index.mjs dispatches on it).
   "triggers": {
     "crons": [
       "0 5 * * *",

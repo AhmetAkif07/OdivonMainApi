@@ -364,11 +364,7 @@ export class GymReportsService {
   }
 
   private async events(fromIso: string, toIso: string): Promise<AccessEvent[]> {
-    const snapshot = await this.store
-      .collection(TENANT_COLLECTION.gymAccessLogs)
-      .where('createdAt', '>=', fromIso)
-      .where('createdAt', '<', toIso)
-      .get();
-    return snapshot.docs.map((doc) => doc.data() as AccessEvent);
+    const logs = await this.store.accessLogs.range(this.store.tenantId(), fromIso, toIso);
+    return logs as unknown as AccessEvent[];
   }
 }

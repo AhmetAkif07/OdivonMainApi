@@ -4,6 +4,7 @@ import { AppException } from '../errors/app.exception';
 import { ErrorCode } from '../errors/error-codes';
 import { FirebaseService } from '../firebase/firebase.service';
 import { TenantContext } from '../tenancy/tenant.context';
+import { tenantCache } from '../auth/auth-cache';
 
 /** Prevents expired tenants from using paid product data while billing routes remain reachable. */
 @Injectable()
@@ -15,8 +16,12 @@ export class SubscriptionGuard implements CanActivate {
 
   async canActivate(): Promise<boolean> {
     const tenantId = this.tenant.getTenantId();
-    const snapshot = await this.firebase.db.doc(`tenants/${tenantId}`).get();
-    const state = effectiveSubscription((snapshot.data() ?? {}) as TenantBillingState);
+    // Cached per isolate for TENANT_CACHE_MS; a payment written through the API clears it here at once.
+    const data = await tenantCache.get(tenantId, async () => {
+      const snapshot = await this.firebase.db.doc(`tenants/${tenantId}`).get();
+      return snapshot.exists ? (snapshot.data() ?? {}) : null;
+    });
+    const state = effectiveSubscription((data ?? {}) as TenantBillingState);
     if (state.membershipStatus === 'expired') {
       throw new AppException(
         ErrorCode.SUBSCRIPTION_REQUIRED,

@@ -31,7 +31,9 @@ export interface DrivingSchoolStoredDocument extends DrivingSchoolDocFileMeta {
   tenantId: string;
   studentId: string;
   docKey: MebDocKey;
+  /** The file, unless it is in R2 (`mediaKey`); responses always carry it. */
   dataBase64: string;
+  mediaKey?: string | null;
   uploadedBy: string;
 }
 

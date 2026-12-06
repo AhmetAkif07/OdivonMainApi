@@ -16,6 +16,7 @@ import {
 } from './fgas.dto';
 import { FGAS_AUDIT_EVENTS, FGAS_COLLECTIONS } from './fgas.constants';
 import { FgasAuditEntry, FgasOperation, FgasOperationKind, FgasRecord } from './fgas.types';
+import { auditForEntity, latestAuditLogs, writeAuditLog } from '../../shared/audit/audit-log-store';
 
 @Injectable()
 export class FgasRepository {
@@ -180,11 +181,8 @@ export class FgasRepository {
   }
 
   async allAudit(limit = 100) {
-    const snapshot = await this.collection(FGAS_COLLECTIONS.audit).get();
-    return snapshot.docs
-      .map((doc) => ({ ...(doc.data() as FgasAuditEntry), id: doc.id }))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, Math.min(limit, 200));
+    const limited = Math.min(limit, 200);
+    return (await latestAuditLogs(this.collection(FGAS_COLLECTIONS.audit), FGAS_COLLECTIONS.audit, this.tenant.getTenantId(), limited)) as unknown as (FgasAuditEntry & { id: string })[];
   }
 
   async completeOnboarding(dto: CompleteFgasOnboardingDto) {
@@ -267,11 +265,7 @@ export class FgasRepository {
 
   async audit(id: string) {
     await this.get(id);
-    const snapshot = await this.collection(FGAS_COLLECTIONS.audit).get();
-    return snapshot.docs
-      .map((doc) => ({ ...(doc.data() as FgasAuditEntry), id: doc.id }))
-      .filter((entry) => entry.entityId === id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return (await auditForEntity(this.collection(FGAS_COLLECTIONS.audit), FGAS_COLLECTIONS.audit, this.tenant.getTenantId(), id)) as unknown as (FgasAuditEntry & { id: string })[];
   }
 
   async listOperations(kind: FgasOperationKind, query: FgasOperationListQueryDto) {
@@ -418,7 +412,6 @@ export class FgasRepository {
   private async writeOperationEvidence(row: FgasOperation, event: string): Promise<void> {
     const now = new Date().toISOString();
     const snapshotRef = this.collection(FGAS_COLLECTIONS.snapshots).doc();
-    const auditRef = this.collection(FGAS_COLLECTIONS.audit).doc();
     await snapshotRef.set({
       id: snapshotRef.id,
       recordId: row.id,
@@ -428,8 +421,7 @@ export class FgasRepository {
       createdBy: this.tenant.getUserId(),
       immutable: true,
     });
-    await auditRef.set({
-      id: auditRef.id,
+    await writeAuditLog(this.collection(FGAS_COLLECTIONS.audit), FGAS_COLLECTIONS.audit, this.tenant.getTenantId(), {
       event,
       entity: 'fgasOperation',
       entityId: row.id,
@@ -514,7 +506,6 @@ export class FgasRepository {
   private async writeEvidence(record: FgasRecord, event: string): Promise<void> {
     const now = new Date().toISOString();
     const snapshotRef = this.collection(FGAS_COLLECTIONS.snapshots).doc();
-    const auditRef = this.collection(FGAS_COLLECTIONS.audit).doc();
     await snapshotRef.set({
       id: snapshotRef.id,
       recordId: record.id,
@@ -524,8 +515,7 @@ export class FgasRepository {
       createdBy: this.tenant.getUserId(),
       immutable: true,
     });
-    await auditRef.set({
-      id: auditRef.id,
+    await writeAuditLog(this.collection(FGAS_COLLECTIONS.audit), FGAS_COLLECTIONS.audit, this.tenant.getTenantId(), {
       event,
       entity: 'fgasRecord',
       entityId: record.id,

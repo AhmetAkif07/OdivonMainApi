@@ -133,7 +133,13 @@ export class GymReceivablesService {
 
   async list(query: ListReceivablesQueryDto) {
     const today = gymToday();
-    const items = (await this.store.list<GymReceivable>(COLLECTION))
+    // One member's or one status's plans: an equality filter reads only those.
+    const source = query.userId
+      ? this.store.listBy<GymReceivable>(COLLECTION, 'userId', query.userId)
+      : query.status
+        ? this.store.listBy<GymReceivable>(COLLECTION, 'status', query.status)
+        : this.store.list<GymReceivable>(COLLECTION);
+    const items = (await source)
       .filter((item) => !query.userId || item.userId === query.userId)
       .filter((item) => !query.status || item.status === query.status)
       .map((item) => toView(item, today));
@@ -212,7 +218,7 @@ export class GymReceivablesService {
   /** The member's own plans, for the mobile app. */
   async forMember(userId: string): Promise<ReceivableView[]> {
     const today = gymToday();
-    return (await this.store.list<GymReceivable>(COLLECTION))
+    return (await this.store.listBy<GymReceivable>(COLLECTION, 'userId', userId))
       .filter((item) => item.userId === userId && item.status !== 'cancelled')
       .map((item) => toView(item, today));
   }
@@ -544,7 +550,7 @@ export class GymReceivablesService {
   }
 
   private async openPlans(): Promise<GymReceivable[]> {
-    return (await this.store.list<GymReceivable>(COLLECTION)).filter((item) => item.status === 'open');
+    return (await this.store.listBy<GymReceivable>(COLLECTION, 'status', 'open')).filter((item) => item.status === 'open');
   }
 
   private getOrThrow(id: string) {

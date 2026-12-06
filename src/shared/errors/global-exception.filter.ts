@@ -10,6 +10,7 @@ import { Request, Response } from 'express';
 import { AppException } from './app.exception';
 import { ErrorCode } from './error-codes';
 import { ErrorLogService } from './error-log.service';
+import { opsDatabase } from '../ops-db/ops-db';
 import { RequestWithTenant } from '../tenancy/tenant.context';
 
 @Catch()
@@ -70,22 +71,28 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     const stack = exception instanceof Error ? exception.stack : undefined;
     const message = exception instanceof Error ? exception.message : String(exception);
-    this.errorLog?.record({
-      requestId,
-      method: request.method,
-      path: request.originalUrl || request.url,
-      status: isQuotaExceeded(exception) ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.INTERNAL_SERVER_ERROR,
-      code: isQuotaExceeded(exception) ? 'FIRESTORE_QUOTA_EXCEEDED' : 'INTERNAL_ERROR',
-      message,
-      stack,
-      uid: request.currentUser?.userId,
-      tenantId: request.currentUser?.tenantId,
-      module: request.currentUser?.modules?.[0],
-      clientVersion: request.clientVersion ?? request.header('x-client-version'),
-      userAgent: request.header('user-agent'),
-    }).catch(() => undefined);
+    const quotaExceeded = isQuotaExceeded(exception);
+    // An exhausted quota is not logged to Firestore: that write would fail (or spend the write quota
+    // on one entry per failing request) and its retries hold the request open. With the D1 error
+    // log (shared/ops-db) it is recorded there, throttled per path like every other error.
+    if (!quotaExceeded || opsDatabase()) {
+      this.errorLog?.record({
+        requestId,
+        method: request.method,
+        path: request.originalUrl || request.url,
+        status: quotaExceeded ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.INTERNAL_SERVER_ERROR,
+        code: quotaExceeded ? 'FIRESTORE_QUOTA_EXCEEDED' : 'INTERNAL_ERROR',
+        message,
+        stack,
+        uid: request.currentUser?.userId,
+        tenantId: request.currentUser?.tenantId,
+        module: request.currentUser?.modules?.[0],
+        clientVersion: request.clientVersion ?? request.header('x-client-version'),
+        userAgent: request.header('user-agent'),
+      }).catch(() => undefined);
+    }
 
-    if (isQuotaExceeded(exception)) {
+    if (quotaExceeded) {
       response.status(HttpStatus.SERVICE_UNAVAILABLE).json({
         success: false,
         error: {

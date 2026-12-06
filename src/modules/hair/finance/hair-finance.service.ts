@@ -21,6 +21,7 @@ import {
   UpdateHairCommissionRuleDto,
   UpdateHairExpenseDto,
 } from './finance.dto';
+import { queryAuditLogs } from '../../../shared/audit/audit-log-store';
 
 const PAYMENT_NOT_FOUND = 'Ödeme bulunamadı.';
 const EXPENSE_NOT_FOUND = 'Gider kaydı bulunamadı.';
@@ -378,8 +379,16 @@ export class HairFinanceService {
 
   // ── Audit log ──
 
-  listAuditLogs(query: HairListQueryDto) {
+  /** D1 entries (shared/audit) together with the Firestore entries written before the move. */
+  async listAuditLogs(query: HairListQueryDto) {
+    const fresh = await queryAuditLogs(TENANT_COLLECTION.hairAuditLogs, {
+      tenantId: this.store.tenantId(),
+      entity: query.type,
+      from: query.from,
+      before: query.to,
+    });
     return this.store.list(TENANT_COLLECTION.hairAuditLogs, {
+      include: (fresh ?? undefined) as HairDoc[] | undefined,
       dateField: 'createdAt',
       from: query.from,
       to: query.to,

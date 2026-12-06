@@ -3,6 +3,7 @@ import { FirebaseService } from '../firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../firebase/firestore-path';
 import { TenantContext } from '../tenancy/tenant.context';
 import { AuditEntry } from './audit.types';
+import { writeAuditLog } from './audit-log-store';
 
 @Injectable()
 export class AuditService {
@@ -17,11 +18,8 @@ export class AuditService {
     try {
       const tenantId = this.tenantContext.getTenantId();
       const userId = this.tenantContext.getUserId();
-      const ref = this.firebase.db
-        .collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.auditLogs))
-        .doc();
-      await ref.set({
-        id: ref.id,
+      const collection = this.firebase.db.collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.auditLogs));
+      await writeAuditLog(collection, TENANT_COLLECTION.auditLogs, tenantId, {
         userId,
         action: entry.action,
         entity: entry.entity,

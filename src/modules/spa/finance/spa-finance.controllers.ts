@@ -15,7 +15,7 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { SpaGuards } from '../shared/spa-guards';
 import { SpaListQueryDto } from '../shared/spa-list.dto';
-import { SpaStore } from '../shared/spa-store';
+import { SpaDoc, SpaStore } from '../shared/spa-store';
 import {
   CreateSpaCommissionRuleDto,
   CreateSpaExpenseDto,
@@ -27,6 +27,7 @@ import {
   UpdateSpaExpenseDto,
 } from './finance.dto';
 import { SpaFinanceService } from './spa-finance.service';
+import { queryAuditLogs } from '../../../shared/audit/audit-log-store';
 
 const EXPENSE_NOT_FOUND = 'Gider kaydı bulunamadı.';
 
@@ -205,8 +206,16 @@ export class SpaAuditLogsController {
 
   @Get()
   @RequirePermission('spaAudit', 'view')
-  list(@Query() query: SpaListQueryDto) {
+  async list(@Query() query: SpaListQueryDto) {
+    // D1 entries (shared/audit) together with the Firestore entries written before the move.
+    const fresh = await queryAuditLogs(TENANT_COLLECTION.spaAuditLogs, {
+      tenantId: this.store.tenantId(),
+      from: query.from,
+      before: query.to,
+      limit: query.limit ?? 200,
+    });
     return this.store.list(TENANT_COLLECTION.spaAuditLogs, {
+      include: (fresh ?? undefined) as SpaDoc[] | undefined,
       dateField: 'createdAt',
       from: query.from,
       to: query.to,

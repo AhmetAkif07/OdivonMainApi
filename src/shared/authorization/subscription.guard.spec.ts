@@ -1,3 +1,4 @@
+import { invalidateAuthCaches } from '../auth/auth-cache';
 import { FakeFirestore } from '../testing/fake-firestore';
 import { TenantContext } from '../tenancy/tenant.context';
 import { SubscriptionGuard } from './subscription.guard';
@@ -21,6 +22,9 @@ describe('SubscriptionGuard', () => {
     });
     await tenant.run(principal, () => expect(guard.canActivate()).resolves.toBe(true));
     await db.doc('tenants/tenant-a').update({ trialEndsAt: '2020-01-01T00:00:00.000Z' });
+    // The tenant is cached per isolate: until a write through the SDK clears it, the old state holds.
+    await tenant.run(principal, () => expect(guard.canActivate()).resolves.toBe(true));
+    invalidateAuthCaches(['tenants/tenant-a']); // what the SDK commit hook does for a real write
     await tenant.run(principal, () =>
       expect(guard.canActivate()).rejects.toMatchObject({ code: 'SUBSCRIPTION_REQUIRED' }),
     );
@@ -38,6 +42,7 @@ describe('SubscriptionGuard', () => {
     await db.doc('tenants/tenant-a').update({
       subscriptionEndsAt: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
     });
+    invalidateAuthCaches(['tenants/tenant-a']);
     await tenant.run(principal, () =>
       expect(guard.canActivate()).rejects.toMatchObject({ code: 'SUBSCRIPTION_REQUIRED' }),
     );

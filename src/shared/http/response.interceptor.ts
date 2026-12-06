@@ -25,7 +25,7 @@ export class ResponseInterceptor implements NestInterceptor {
     const requestId = resolveRequestId(request);
     response.setHeader('x-request-id', requestId);
 
-    if (request.path === '/health') {
+    if (request.path === '/health' || request.path === '/health/ready') {
       return next.handle();
     }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { RecordStore } from '../../shared/ops-db/record-store';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { AppException } from '../../shared/errors/app.exception';
@@ -83,29 +84,52 @@ export class SaasBillingService {
     };
   }
 
+  /** Subscription notices in D1 (kept 90 days); copied from Firestore once per tenant. */
+  private noticeRecords() {
+    return new RecordStore(this.firebase, { collection: 'saasNotices', keepDays: 90 });
+  }
+
+  /** Every notice of the tenant: D1 when available, else Firestore. */
+  private async allNotices(tenantId = this.tenant.getTenantId()): Promise<SaasNotice[] | null> {
+    const records = this.noticeRecords();
+    if (!(await records.adopt(tenantId))) return null;
+    return records.all<SaasNotice>(tenantId);
+  }
+
   async notices(): Promise<SaasNotice[]> {
-    const snapshot = await this.col('saasNotices').get();
-    return snapshot.docs
-      .map((doc) => doc.data() as SaasNotice)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 20);
+    const fromD1 = await this.allNotices();
+    const items = fromD1 ?? (await this.col('saasNotices').get()).docs.map((doc) => doc.data() as SaasNotice);
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20);
   }
 
   async markNoticesRead(): Promise<{ updated: number }> {
+    const at = new Date().toISOString();
+    const fromD1 = await this.allNotices();
+    if (fromD1) {
+      const unread = fromD1.filter((notice) => !notice.readAt).map((notice) => ({ ...notice, readAt: at }));
+      await this.noticeRecords().putMany(this.tenant.getTenantId(), unread);
+      return { updated: unread.length };
+    }
     const unread = (await this.col('saasNotices').get()).docs.filter(
       (doc) => !doc.data()['readAt'],
     );
-    const at = new Date().toISOString();
     await Promise.all(unread.map((doc) => doc.ref.update({ readAt: at })));
     return { updated: unread.length };
   }
 
   async deleteNotice(id: string): Promise<{ ok: boolean }> {
-    await this.col('saasNotices').doc(id).delete();
+    // D1 row and its Firestore original (if it was copied from there).
+    if (!(await this.noticeRecords().remove(this.tenant.getTenantId(), id))) await this.col('saasNotices').doc(id).delete();
     return { ok: true };
   }
 
   async clearReadNotices(): Promise<{ count: number }> {
+    const fromD1 = await this.allNotices();
+    if (fromD1) {
+      const read = fromD1.filter((notice) => Boolean(notice.readAt));
+      for (const notice of read) await this.noticeRecords().remove(this.tenant.getTenantId(), notice.id);
+      return { count: read.length };
+    }
     const read = (await this.col('saasNotices').get()).docs.filter(
       (doc) => Boolean(doc.data()['readAt']),
     );
@@ -151,6 +175,12 @@ export class SaasBillingService {
     }
     if (!notice) return 0;
     const id = `${notice.type}_${endsAt.slice(0, 10)}_${left}`;
+    const records = this.noticeRecords();
+    if (await records.adopt(tenantId)) {
+      // INSERT OR IGNORE: a repeated run for the same period and milestone adds nothing.
+      const fresh: SaasNotice = { ...notice, id, createdAt: new Date().toISOString(), readAt: null };
+      return (await records.put(tenantId, fresh, true)) ? 1 : 0;
+    }
     try {
       await this.col('saasNotices', tenantId)
         .doc(id)

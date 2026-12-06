@@ -45,6 +45,12 @@ export const PROTOCOL_TABLE: Record<
 
 /** Agents send a heartbeat every 60 s (older agents every 15 s); allow two missed beats. */
 export const ONLINE_WINDOW_MS = 150_000;
+/**
+ * Heartbeats arrive every 60 s, but the stored "last seen" times are only refreshed once they are
+ * this old: every other heartbeat writes, which still keeps them well inside ONLINE_WINDOW_MS
+ * (at most ~120 s old plus jitter) and halves the per-minute Firestore writes of every agent.
+ */
+export const HEARTBEAT_REFRESH_MS = 75_000;
 export const LEASE_MS = 60_000;
 export const PAIRING_CODE_TTL_MS = 10 * 60_000;
 export const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

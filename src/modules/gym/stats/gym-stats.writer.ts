@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { FieldValue, Firestore, Transaction } from 'firebase-admin/firestore';
+import { AccessLogStore } from '../access/access-log.store';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { isDeleted } from '../../../shared/firestore/base-document';
 import { runInBackground } from '../../../shared/http/background';
@@ -142,7 +143,7 @@ export async function rebuildStats(db: Firestore, tenantId: string, now = new Da
     tenant(TENANT_COLLECTION.gymMembers).get(),
     tenant(TENANT_COLLECTION.gymAccountingEntries).get(),
     tenant(TENANT_COLLECTION.gymShopSales).get(),
-    tenant(TENANT_COLLECTION.gymAccessLogs).where('createdAt', '>=', dayStart(coveredFrom)).get(),
+    new AccessLogStore({ db }).range(tenantId, dayStart(coveredFrom)),
     collection.select().get(),
   ]);
 
@@ -153,7 +154,7 @@ export async function rebuildStats(db: Firestore, tenantId: string, now = new Da
   }
   const branchOf = branchResolver(memberBranches);
   const counters = new Map<string, StatsCounters>();
-  for (const doc of logs.docs) addRecord(counters, TENANT_COLLECTION.gymAccessLogs, doc.data(), branchOf);
+  for (const log of logs) addRecord(counters, TENANT_COLLECTION.gymAccessLogs, log, branchOf);
   for (const doc of sales.docs) addRecord(counters, TENANT_COLLECTION.gymShopSales, doc.data(), branchOf);
   for (const doc of entries.docs) addRecord(counters, TENANT_COLLECTION.gymAccountingEntries, doc.data(), branchOf);
 
