@@ -61,7 +61,7 @@ export class MembersService {
   }
 
   async list(query: ListMembersQueryDto) {
-    const unfiltered = !query.q && !query.status && query.archived === undefined;
+    const unfiltered = !query.q && !query.status && query.archived === undefined && !query.endsAfter && !query.endsBefore;
     const afterId = decodeMemberCursor(query.cursor);
     if (unfiltered && (!query.cursor || afterId)) {
       // The panel loads every member page by page: read only one page of documents per request.

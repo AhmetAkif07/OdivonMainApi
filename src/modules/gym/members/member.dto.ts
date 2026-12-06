@@ -300,4 +300,18 @@ export class ListMembersQueryDto extends PagingQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  /**
+   * Only members whose `membershipEndsAt` falls in [endsAfter, endsBefore] (ISO). Read with a
+   * Firestore range query, so the mobile "expiring soon" list no longer reads every member.
+   */
+  @ApiPropertyOptional({ description: 'ISO time: membershipEndsAt >= endsAfter' })
+  @IsOptional()
+  @IsISO8601()
+  endsAfter?: string;
+
+  @ApiPropertyOptional({ description: 'ISO time: membershipEndsAt <= endsBefore' })
+  @IsOptional()
+  @IsISO8601()
+  endsBefore?: string;
 }
