@@ -109,7 +109,9 @@ export class PlatformDashboardService {
     demosNearSuspension.sort((a, b) => a.daysLeftToSuspend - b.daysLeftToSuspend);
 
     // Revenue metrics (current month)
-    const revenueStats = await this.revenueService.getRevenueStats({});
+    // First page of 5 payments: the panel shows these too, so it needs no second revenue call
+    // (each call reads every saasPayments document and the tenants behind them).
+    const revenueStats = await this.revenueService.getRevenueStats({ page: '1', pageSize: '5' });
     const currentMonthKey = now.toISOString().slice(0, 7);
     const thisMonthRevenue = revenueStats.monthlyBreakdown.find((m) => m.month === currentMonthKey) || {
       amountTRY: 0,
@@ -118,6 +120,19 @@ export class PlatformDashboardService {
 
     // Error metrics (last 24 hours)
     const errorSummary = await this.errorLogsService.getSummary(24);
+
+    // Accounts = Firebase Auth users (what the panel shows as "kullanıcı"). Counted through the Auth
+    // Admin API, which costs no Firestore reads, so the panel no longer loads the whole users list.
+    // `profiles` is one count() aggregation (1 read per 1,000 documents).
+    const [authTotal, profilesTotal] = await Promise.all([
+      this.countAuthUsers().catch(() => null),
+      this.firebase.db
+        .collection(ROOT_COLLECTION.users)
+        .count()
+        .get()
+        .then((snap) => snap.data().count)
+        .catch(() => null),
+    ]);
 
     return {
       tenants: {
@@ -135,6 +150,8 @@ export class PlatformDashboardService {
         totalRevenueTRY: revenueStats.summary.totalRevenueTRY,
         monthlyTrend: revenueStats.monthlyBreakdown.slice(-12),
       },
+      users: { total: authTotal, profiles: profilesTotal },
+      revenueStats,
       errors: {
         last24hCount: errorSummary.totalErrors,
         topPaths: errorSummary.topPaths.slice(0, 5),
@@ -142,5 +159,16 @@ export class PlatformDashboardService {
       expiringSoon: expiringSoon.slice(0, 10),
       demosNearSuspension: demosNearSuspension.slice(0, 10),
     };
+  }
+
+  private async countAuthUsers(): Promise<number> {
+    let total = 0;
+    let pageToken: string | undefined;
+    do {
+      const res = await this.firebase.auth.listUsers(1000, pageToken);
+      total += res.users.length;
+      pageToken = res.pageToken;
+    } while (pageToken);
+    return total;
   }
 }

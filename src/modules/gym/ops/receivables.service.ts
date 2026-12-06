@@ -6,6 +6,7 @@ import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { BaseDocument } from '../../../shared/firestore/base-document';
 import { GymMember } from '../members/member.entity';
 import { paginateInMemory } from '../../../shared/http/paginate-memory';
+import { PaginatedResult } from '../../../shared/http/paginated.result';
 import { AccessSyncService } from '../access/access-sync.service';
 import { MembersRepository } from '../members/members.repository';
 import { PackagesRepository } from '../packages/packages.repository';
@@ -133,12 +134,15 @@ export class GymReceivablesService {
 
   async list(query: ListReceivablesQueryDto) {
     const today = gymToday();
+    if (!query.userId && !query.status) {
+      // All plans: read one ordered page of documents per request, not the whole collection.
+      const page = await this.store.page<GymReceivable>(COLLECTION, query);
+      return new PaginatedResult(page.items.map((item) => toView(item, today)), page.limit, page.nextCursor);
+    }
     // One member's or one status's plans: an equality filter reads only those.
     const source = query.userId
       ? this.store.listBy<GymReceivable>(COLLECTION, 'userId', query.userId)
-      : query.status
-        ? this.store.listBy<GymReceivable>(COLLECTION, 'status', query.status)
-        : this.store.list<GymReceivable>(COLLECTION);
+      : this.store.listBy<GymReceivable>(COLLECTION, 'status', query.status!);
     const items = (await source)
       .filter((item) => !query.userId || item.userId === query.userId)
       .filter((item) => !query.status || item.status === query.status)
