@@ -8,6 +8,7 @@ import { RoleGuard } from '../../../shared/authorization/role.guard';
 import { Roles } from '../../../shared/authorization/roles.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
+import { ChangesQueryDto } from '../shared/changes';
 import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 import { GymCommerceService } from './commerce.service';
 
@@ -122,6 +123,13 @@ export class GymShopController {
     return this.commerce.listProducts(query);
   }
 
+  /** The panel's shared product list asks only for what changed (see gym/shared/changes.ts). */
+  @Get('products/changes')
+  @RequirePermission('shop', 'view')
+  productChanges(@Query() query: ChangesQueryDto) {
+    return this.commerce.productChanges(query.since);
+  }
+
   @Post('products')
   @RequirePermission('shop', 'create')
   createProduct(@Body() dto: GymRecordDto) {
@@ -144,6 +152,12 @@ export class GymShopController {
   @RequirePermission('shop', 'view')
   sales(@Query() query: GymListQueryDto) {
     return this.commerce.listSales(query);
+  }
+
+  @Get('sales/changes')
+  @RequirePermission('shop', 'view')
+  saleChanges(@Query() query: ChangesQueryDto) {
+    return this.commerce.saleChanges(query.since);
   }
 
   @Post('checkout')
@@ -270,6 +284,12 @@ export class GymAccountingController {
   @RequirePermission('accounting', 'view')
   list(@Query() query: GymListQueryDto) {
     return this.commerce.listAccounting(query);
+  }
+
+  @Get('changes')
+  @RequirePermission('accounting', 'view')
+  changes(@Query() query: ChangesQueryDto) {
+    return this.commerce.accountingChanges(query.since);
   }
 
   @Post()

@@ -1,3 +1,4 @@
+import { queriesFromList } from '../../../shared/testing/store-mock-queries';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { addMonths, buildSchedule, gymToday } from './receivables.math';
@@ -38,7 +39,7 @@ function plan(overrides: Partial<GymReceivable>): GymReceivable {
 }
 
 describe('GymReceivablesService', () => {
-  const store = { create: jest.fn(), list: jest.fn(), userId: jest.fn(), getOrThrow: jest.fn(), collection: jest.fn(), update: jest.fn() };
+  const store = { create: jest.fn(), list: jest.fn(), listBy: jest.fn(), userId: jest.fn(), getOrThrow: jest.fn(), collection: jest.fn(), update: jest.fn() };
   const members = { getByIdOrThrow: jest.fn(), save: jest.fn() };
   const packages = { getByIdOrThrow: jest.fn() };
   const accessSync = { syncMemberSafely: jest.fn() };
@@ -47,6 +48,7 @@ describe('GymReceivablesService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    store.listBy.mockImplementation(queriesFromList((name) => store.list(name)).listBy);
     store.userId.mockReturnValue('staff-1');
     store.create.mockImplementation(async (_name: string, fields: object) => ({ id: 'new', createdAt: 'c', ...fields }));
     members.getByIdOrThrow.mockResolvedValue({

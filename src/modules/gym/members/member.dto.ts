@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsEmail,
   IsIn,
+  IsISO8601,
   IsInt,
   IsNumber,
   IsOptional,
@@ -273,6 +274,13 @@ export class CancelMemberDto {
   @IsOptional()
   @IsString()
   reason?: string;
+}
+
+/** `GET /gym/members/changes?since=`: the panel's member cache asks only for what changed. */
+export class MemberChangesQueryDto {
+  @ApiProperty({ description: 'The cursor of the previous answer (an ISO time from the server).' })
+  @IsISO8601()
+  since!: string;
 }
 
 export class ListMembersQueryDto extends PagingQueryDto {

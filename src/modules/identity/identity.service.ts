@@ -45,10 +45,12 @@ export class IdentityService {
     let uid: string | undefined;
     let tenantId: string | undefined;
     let profileCreated = false;
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const tenantName = dto.tenantName.trim();
 
     try {
       const userRecord = await this.firebase.auth.createUser({
-        email: dto.email,
+        email: normalizedEmail,
         password: dto.password,
       });
       uid = userRecord.uid;
@@ -70,7 +72,7 @@ export class IdentityService {
           module === 'machine-ce',
       );
       const createdTenant = await this.tenants.create({
-        name: dto.tenantName,
+        name: tenantName,
         ownerUid: uid,
         modules,
         onboardingCompleted: !requiresOnboarding,
@@ -87,7 +89,7 @@ export class IdentityService {
         tenantId: createdTenant.id,
         role: 'owner',
         modules,
-        email: dto.email,
+        email: normalizedEmail,
         emailVerified: false,
         emailVerificationToken: verificationToken,
         emailVerificationExpiresAt: verificationExpiresAt,
@@ -117,19 +119,19 @@ export class IdentityService {
 
       this.mail
         .sendVerificationEmail({
-          to: dto.email,
+          to: normalizedEmail,
           displayName: dto.displayName,
-          tenantName: dto.tenantName,
+          tenantName,
           verificationLink,
           module: productModule,
         })
         ?.catch((err) => {
-          this.logger.error(`Doğrulama maili gönderilemedi (${dto.email}): ${err?.message || err}`);
+          this.logger.error(`Doğrulama maili gönderilemedi (${normalizedEmail}): ${err?.message || err}`);
         });
 
       return {
         uid,
-        email: dto.email,
+        email: normalizedEmail,
         tenantId: createdTenant.id,
         role: 'owner' as const,
         modules,
@@ -337,10 +339,20 @@ export class IdentityService {
     return { ...current, ...patch };
   }
 
-  async changePassword(dto: ChangePasswordDto): Promise<{ success: boolean; message: string }> {
+  async changePassword(
+    dto: ChangePasswordDto,
+    authTime?: number,
+  ): Promise<{ success: boolean; message: string }> {
     const store = this.tenantContext.getStore();
     if (!store.userId) {
       throw new AppException(ErrorCode.AUTH_REQUIRED, 'User is not authenticated');
+    }
+    const recentAuthWindowMs = 10 * 60 * 1000;
+    if (typeof authTime !== 'number' || Date.now() - authTime * 1000 > recentAuthWindowMs) {
+      throw new AppException(
+        ErrorCode.SESSION_EXPIRED,
+        'Şifre değiştirmek için yakın zamanda tekrar giriş yapmalısınız.',
+      );
     }
     const user = await this.users.findByUid(store.userId);
     if (!user) {
@@ -348,6 +360,7 @@ export class IdentityService {
     }
     try {
       await this.firebase.auth.updateUser(store.userId, { password: dto.newPassword });
+      await this.firebase.auth.revokeRefreshTokens(store.userId);
       return { success: true, message: 'Password updated successfully' };
     } catch (error) {
       throw mapFirebaseUserError(error, this.logger);

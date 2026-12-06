@@ -10,6 +10,7 @@ import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { priceDocument } from '../sale.totals';
 import { CreateSaleDto, SaleLineDto, UpdateSaleDto } from './sale.dto';
 import { Sale, SaleLine } from './sale.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class SalesRepository {
@@ -84,7 +85,7 @@ export class SalesRepository {
   }
 
   async collect(): Promise<Sale[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as Sale)
       .filter((item) => !isDeleted(item))

@@ -1,5 +1,10 @@
-import { INestApplication, RequestMethod, ValidationPipe } from '@nestjs/common';
+import { INestApplication, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AiBackend } from './shared/ai-data/ai-backend';
+import { setAiBackend } from './shared/ai-data/ai-store';
+import { LiveHubNamespace, setLiveHub } from './shared/live/live-hub';
+import { MediaBucket, setMediaBucket } from './shared/media/media-store';
+import { runOpsRetention } from './shared/ops-db/retention';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
@@ -16,14 +21,35 @@ import { SalesSequencesService } from './modules/platform/sales/sales-sequences.
 import { ErrorLogService } from './shared/errors/error-log.service';
 import { setBackgroundRunner } from './shared/http/background';
 import { installFastRouteRegistration } from './shared/http/fast-route-registration';
+import { OpsDatabase, setOpsDatabase } from './shared/ops-db/ops-db';
+
+/** Used by worker/index.mjs for the panel's Trafik Analizi (Workers Analytics Engine). */
+export { recordCronRun, recordTraffic, recordTrafficFailure } from './shared/http/traffic-metrics';
+export { newFirestoreUsage, withFirestoreUsage } from './shared/firestore/firestore-usage';
 
 let application: INestApplication | null = null;
 
 
 export async function bootstrap(
-  options: { swaggerUi?: boolean; startupLogs?: boolean; waitUntil?: (promise: Promise<unknown>) => void } = {},
+  options: {
+    swaggerUi?: boolean;
+    startupLogs?: boolean;
+    waitUntil?: (promise: Promise<unknown>) => void;
+    /** D1 binding OPS_DB in the Worker, local SQLite in Node (see shared/ops-db). */
+    opsDb?: OpsDatabase | null;
+    /** R2 bucket for uploaded files (Worker binding MEDIA); without it files stay in Firestore. */
+    media?: MediaBucket | null;
+    /** TenantLiveHub Durable Object namespace (Worker binding LIVE_HUB): live signals and agent presence. */
+    liveHub?: LiveHubNamespace | null;
+    /** OdivonAI / sales data in MongoDB Atlas (Faz 3.2); without it those collections stay in Firestore. */
+    aiData?: AiBackend | null;
+  } = {},
 ): Promise<void> {
   const config = loadConfiguration();
+  setOpsDatabase(options.opsDb);
+  setMediaBucket(options.media);
+  setLiveHub(options.liveHub);
+  setAiBackend(options.aiData);
   setBackgroundRunner(options.waitUntil ?? null);
   installFastRouteRegistration();
   // The Worker boots inside the isolate startup CPU budget: there, Nest's ~1000 "dependencies
@@ -46,17 +72,16 @@ export async function bootstrap(
     maxAge: 7200,
   });
   app.setGlobalPrefix('api/v1', {
-    exclude: [{ path: 'health', method: RequestMethod.GET }],
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'health/ready', method: RequestMethod.GET },
+    ],
   });
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-    }),
-  );
+  // ValidationPipe is registered once as APP_PIPE in AppModule; adding useGlobalPipes here ran
+  // class-transformer + class-validator twice on every HTTP request.
 
-  if (options.swaggerUi !== false) {
+  const enableSwagger = options.swaggerUi ?? process.env.NODE_ENV !== 'production';
+  if (enableSwagger) {
     const { DocumentBuilder, SwaggerModule } = await import('@nestjs/swagger');
     const swagger = new DocumentBuilder()
       .setTitle('Odivon Main API')
@@ -96,17 +121,33 @@ export async function runScheduledJobs(): Promise<void> {
   // Platform: Purge error logs older than 30 days
   const errorLogs = application.get(ErrorLogService);
   await errorLogs.purgeOlderThan(30);
+
+  // D1 retention: expired notifications / pager calls / booking codes, year-old turnstile events.
+  try {
+    const removed = await runOpsRetention();
+    if (removed) console.log('D1 retention', JSON.stringify(removed));
+  } catch (error) {
+    console.error('D1 retention job failed', error);
+  }
+
+  // Hair: packages past their end date become expired. Daily is enough: package lists and checkout
+  // already treat a past endDate as expired, this only brings the stored status in line.
+  try {
+    await application.get(HairJobsService).runPackageExpiry();
+  } catch (error) {
+    console.error('Hair package expiry job failed', error);
+  }
 }
 
 /**
- * Hourly hair jobs (wrangler.jsonc hourly cron): SMS reminders `reminderHoursBefore` ahead and
- * expiry of customer packages. Idempotent; also reachable as POST /api/v1/hair/jobs/run.
+ * Hourly jobs (wrangler.jsonc hourly cron): hair SMS reminders `reminderHoursBefore` ahead (package
+ * expiry runs in the daily jobs). Idempotent; also reachable as POST /api/v1/hair/jobs/reminders.
  */
 export async function runHairJobs(): Promise<void> {
   if (!application) {
     throw new Error('Application is not bootstrapped');
   }
-  await application.get(HairJobsService).runAll();
+  await application.get(HairJobsService).runReminders();
   // CRM: start due scheduled campaigns and continue ones the panel left unfinished.
   try {
     await application.get(CrmCampaignsService).runJobs();

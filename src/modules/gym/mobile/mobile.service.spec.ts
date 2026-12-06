@@ -1,3 +1,4 @@
+import { queriesFromList } from '../../../shared/testing/store-mock-queries';
 import { GymMobileService, daysRemaining } from './mobile.service';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { computeBmi, computeStreak } from './mobile.stats';
@@ -8,7 +9,11 @@ describe('GymMobileService', () => {
     tenantId: jest.fn().mockReturnValue('t1'),
     list: jest.fn(),
     listBy: jest.fn(),
+    listFrom: jest.fn(),
     listRecentBy: jest.fn(),
+    memberAccessLogs: jest.fn(),
+    memberNotifications: jest.fn(),
+    createNotification: jest.fn(),
     create: jest.fn(),
     getOrThrow: jest.fn(),
     update: jest.fn(),
@@ -68,8 +73,12 @@ describe('GymMobileService', () => {
       },
     ]);
     store.list.mockResolvedValue([]);
-    store.listBy.mockResolvedValue([]);
+    const queries = queriesFromList((name) => store.list(name));
+    store.listBy.mockImplementation(queriesFromList((name) => store.list(name)).listBy);
+    store.listFrom.mockImplementation(queries.listFrom);
     store.listRecentBy.mockResolvedValue([]);
+    store.memberAccessLogs.mockResolvedValue([]);
+    store.memberNotifications.mockResolvedValue([]);
     presence.get.mockResolvedValue(null);
     presence.save.mockResolvedValue(undefined);
     store.create.mockImplementation(async (_name: string, fields: object) => ({

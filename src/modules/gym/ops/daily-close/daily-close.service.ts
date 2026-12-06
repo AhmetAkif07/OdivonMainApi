@@ -40,6 +40,15 @@ function toDateKey(val: unknown): string {
   return '';
 }
 
+/** Earlier closings read for the opening cash (enough to find one per branch). */
+const PRIOR_CLOSINGS = 30;
+/** Headroom for deleted closings in the newest-first list. */
+const CLOSING_SLACK = 20;
+
+function nextDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
 function normalizePaymentMethod(method?: string): 'cash' | 'posCard' | 'bankTransfer' | 'wallet' | 'other' {
   if (!method) return 'cash';
   const m = String(method).toLowerCase().trim();
@@ -65,8 +74,12 @@ export class GymDailyCloseService {
       ? dateStr
       : new Date().toISOString().slice(0, 10);
 
-    // 1. Check existing closing for this date
-    const allClosings = await this.store.list<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION);
+    // 1. Check existing closing for this date (only that day's closings and the latest earlier ones are read)
+    const [sameDay, earlier] = await Promise.all([
+      this.store.listBy<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION, 'date', targetDate),
+      this.closingsBefore(targetDate),
+    ]);
+    const allClosings = [...sameDay, ...earlier];
     const existingClosing = allClosings.find((c) => {
       const matchDate = c.date === targetDate;
       const matchBranch = branchId ? c.branchId === branchId : true;
@@ -84,8 +97,13 @@ export class GymDailyCloseService {
       openingCash = Number(last.retainedCashForNextDay ?? last.actualCashCounted ?? 0);
     }
 
-    // 3. Query all accounting entries for targetDate
-    const entries = await this.store.list<Doc>(TENANT_COLLECTION.gymAccountingEntries);
+    // 3. Accounting entries for targetDate: only that day's are read (by entryDate, or createdAt)
+    const entries = await this.store.listBetweenAny<Doc>(
+      TENANT_COLLECTION.gymAccountingEntries,
+      ['entryDate', 'createdAt'],
+      targetDate,
+      nextDay(targetDate),
+    );
 
     const dayEntries = entries.filter((e) => {
       const eDate = toDateKey(e['entryDate'] || e['createdAt']);
@@ -240,8 +258,7 @@ export class GymDailyCloseService {
       : Math.max(0, Math.round((actualCash - retained) * 100) / 100);
 
     // Generate Z sequence number
-    const allClosings = await this.store.list<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION);
-    const closingsOnDate = allClosings.filter((c) => c.date === preview.date);
+    const closingsOnDate = await this.store.listBy<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION, 'date', preview.date);
     const seq = (closingsOnDate.length + 1).toString().padStart(3, '0');
     const cleanDate = preview.date.replace(/-/g, '');
     const closingNumber = `Z-${cleanDate}-${seq}`;
@@ -300,11 +317,23 @@ export class GymDailyCloseService {
   }
 
   async listClosings(branchId?: string, limit = 50): Promise<GymDailyClosing[]> {
-    const list = await this.store.list<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION);
+    // One branch: that branch's closings only; all branches: the newest `limit` by date.
+    const list = branchId
+      ? await this.store.listBy<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION, 'branchId', branchId)
+      : await this.newestClosings(limit + CLOSING_SLACK);
     return list
       .filter((c) => (branchId ? c.branchId === branchId : true))
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .slice(0, limit);
+  }
+
+  /** The newest closings dated before `date` (the opening cash comes from the latest one). */
+  private closingsBefore(date: string): Promise<GymDailyClosing[]> {
+    return this.store.listNewest<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION, 'date', PRIOR_CLOSINGS, date);
+  }
+
+  private newestClosings(limit: number): Promise<GymDailyClosing[]> {
+    return this.store.listNewest<GymDailyClosing>(DAILY_CLOSINGS_COLLECTION, 'date', limit);
   }
 
   async getClosingById(id: string): Promise<GymDailyClosing> {

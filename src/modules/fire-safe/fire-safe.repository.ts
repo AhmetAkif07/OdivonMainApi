@@ -16,6 +16,7 @@ import {
   FIRE_SAFE_PLAN_LIMITS,
 } from './fire-safe.constants';
 import { FireSafeRecord } from './fire-safe.types';
+import { auditForEntity, latestAuditLogs, writeAuditLog } from '../../shared/audit/audit-log-store';
 
 @Injectable()
 export class FireSafeRepository {
@@ -173,17 +174,11 @@ export class FireSafeRepository {
 
   async audit(recordId: string) {
     await this.get(recordId);
-    return (await this.collection(FIRE_SAFE_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .filter((entry) => entry['entityId'] === recordId)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])));
+    return auditForEntity(this.collection(FIRE_SAFE_COLLECTIONS.audit), FIRE_SAFE_COLLECTIONS.audit, this.tenant.getTenantId(), recordId);
   }
 
   async allAudit(limit = 100) {
-    return (await this.collection(FIRE_SAFE_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])))
-      .slice(0, Math.min(Math.max(limit, 1), 200));
+    return latestAuditLogs(this.collection(FIRE_SAFE_COLLECTIONS.audit), FIRE_SAFE_COLLECTIONS.audit, this.tenant.getTenantId(), Math.min(Math.max(limit, 1), 200));
   }
 
   async entitlements() {
@@ -279,7 +274,6 @@ export class FireSafeRepository {
   private async writeEvidence(record: FireSafeRecord, event: string): Promise<void> {
     const now = new Date().toISOString();
     const snapshotRef = this.collection(FIRE_SAFE_COLLECTIONS.snapshots).doc();
-    const auditRef = this.collection(FIRE_SAFE_COLLECTIONS.audit).doc();
     await snapshotRef.set({
       id: snapshotRef.id,
       recordId: record.id,
@@ -289,8 +283,7 @@ export class FireSafeRepository {
       createdBy: this.tenant.getUserId(),
       immutable: true,
     });
-    await auditRef.set({
-      id: auditRef.id,
+    await writeAuditLog(this.collection(FIRE_SAFE_COLLECTIONS.audit), FIRE_SAFE_COLLECTIONS.audit, this.tenant.getTenantId(), {
       event,
       entity: 'fireSafeRecord',
       entityId: record.id,

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DocumentReference, Query, Transaction } from 'firebase-admin/firestore';
+import { RecordStore } from '../../../shared/ops-db/record-store';
 import { PermissionResource } from '../../../shared/authorization/permissions';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
@@ -18,6 +19,8 @@ import { hairForbidden, hairNotFound } from './hair-errors';
 import { HAIR_DEFAULT_LIST_LIMIT, HairPage } from './hair-list.dto';
 import { HairScope, HairStaffRole, isHairStaffRole, scopeFor } from './hair-roles';
 import { DEFAULT_TIMEZONE, TenantSchedule } from './hair-time';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
+import { writeAuditLog } from '../../../shared/audit/audit-log-store';
 
 export type HairDoc = BaseDocument & Record<string, unknown>;
 
@@ -36,6 +39,10 @@ export interface HairListOptions {
   orderBy: { field: string; dir: 'asc' | 'desc' };
   limit?: number;
   cursor?: string;
+  /** Rows from elsewhere (D1 audit entries) listed together with the collection's. */
+  include?: HairDoc[];
+  /** Rows to list instead of reading the collection (a D1 copy of it); filters apply in memory. */
+  source?: HairDoc[];
 }
 
 /** Branch filter for a list: one branch (after an access check) or every branch the caller works in. */
@@ -146,6 +153,38 @@ export class HairStore {
     return this.doc(name, id);
   }
 
+  /**
+   * Notification centre and SMS log (hairNotifications) in D1: in-app rows kept 90 days, SMS log
+   * rows a year. Copied from Firestore once per tenant (RecordStore.adopt), then read from D1 only.
+   */
+  readonly notifications = new RecordStore(this, {
+    collection: TENANT_COLLECTION.hairNotifications,
+    keepDays: (doc) => (doc['kind'] === 'smsLog' ? 365 : 90),
+  });
+
+  /** Every notification row from D1, or undefined without D1 (read Firestore). */
+  async notificationRows(): Promise<HairDoc[] | undefined> {
+    if (!(await this.notifications.adopt(this.tenantId()))) return undefined;
+    return (await this.notifications.all<HairDoc>(this.tenantId())).filter((item) => !isDeleted(item));
+  }
+
+  /** Writes a notification row (D1, else Firestore) with the same stamps and audit as `create`. */
+  async createNotification<T extends HairDoc>(entity: string | null, fields: object): Promise<T> {
+    if (!(await this.notifications.adopt(this.tenantId()))) {
+      if (entity) return this.create<T>(TENANT_COLLECTION.hairNotifications, entity, fields);
+      const ref = this.newRef(TENANT_COLLECTION.hairNotifications);
+      const item = this.stamp(ref, stripUndefinedDeep(omitUndefined(fields as Record<string, unknown>))) as T;
+      await ref.set(item);
+      return item;
+    }
+    const ref = this.newRef(TENANT_COLLECTION.hairNotifications);
+    const cleanFields = stripUndefinedDeep(omitUndefined(fields as Record<string, unknown>));
+    const item = { ...createBaseFields(ref.id, this.userId()), ...cleanFields } as unknown as T;
+    await this.notifications.put(this.tenantId(), item);
+    if (entity) await this.audit(entity, 'create', ref.id, null, cleanFields);
+    return item;
+  }
+
   newRef(name: string): DocumentReference {
     return this.collection(name).doc();
   }
@@ -182,12 +221,14 @@ export class HairStore {
       query = query.orderBy(options.orderBy.field, options.orderBy.dir);
     }
 
-    const snapshot = await query.get();
     const { field, dir } = options.orderBy;
     const sign = dir === 'asc' ? 1 : -1;
     const anyOf = options.anyOf;
-    const sorted = snapshot.docs
-      .map((doc) => ({ ...(doc.data() as T), id: doc.id }))
+    const read = options.source
+      ? (options.source as T[]).filter((item) => inRange(item, options))
+      : (await query.get()).docs.map((doc) => ({ ...(doc.data() as T), id: doc.id }));
+    const known = new Set(read.map((item) => item.id));
+    const sorted = [...(options.include ?? []).filter((item) => !known.has(item.id)).map((item) => item as T), ...read]
       .filter((item) => !isDeleted(item))
       .filter((item) => equals.every(([key, value]) => item[key] === value))
       .filter((item) => !anyOf || anyOf.values.includes(String(item[anyOf.field])))
@@ -213,11 +254,16 @@ export class HairStore {
     filter?: { field: string; op: '==' | '>=' | '<' | 'in'; value: unknown },
     range?: { field: string; from?: string; to?: string },
   ): Promise<T[]> {
+    // Equality-only reads filter deleted rows in the query; a range needs a composite index with
+    // deletedAt, so those still drop deleted rows in memory.
+    const equalityOnly = !range?.from && !range?.to && (!filter || filter.op === '==');
     let query: Query = this.collection(name);
     if (filter) query = query.where(filter.field, filter.op, filter.value);
     if (range?.from) query = query.where(range.field, '>=', range.from);
     if (range?.to) query = query.where(range.field, '<', range.to);
-    const snapshot = await query.get();
+    const snapshot = equalityOnly
+      ? await liveSnapshot(this.collection(name), filter ? (q) => q.where(filter.field, '==', filter.value) : undefined)
+      : await query.get();
     return snapshot.docs
       .map((doc) => ({ ...(doc.data() as T), id: doc.id }))
       .filter((item) => !isDeleted(item));
@@ -287,9 +333,7 @@ export class HairStore {
   ): Promise<void> {
     try {
       const store = this.tenantContext.getStore();
-      const ref = this.collection(TENANT_COLLECTION.hairAuditLogs).doc();
-      await ref.set({
-        id: ref.id,
+      await writeAuditLog(this.collection(TENANT_COLLECTION.hairAuditLogs), TENANT_COLLECTION.hairAuditLogs, this.tenantId(), {
         entity,
         action,
         entityId,
@@ -409,6 +453,13 @@ export class HairStore {
     const item = doc ? ({ ...(doc.data() as HairDoc), id: doc.id } as HairDoc) : null;
     return item && !isDeleted(item) ? item : null;
   }
+}
+
+/** The `from`/`to` window of a list, applied in memory (for `source` rows). */
+function inRange(item: HairDoc, options: HairListOptions): boolean {
+  if (!options.dateField) return true;
+  const value = String(item[options.dateField] ?? '');
+  return (!options.from || value >= options.from) && (!options.to || value < options.to);
 }
 
 function encodeCursor(lastId: string): string {

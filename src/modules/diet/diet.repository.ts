@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../../shared/audit/audit.service';
+import { RecordStore } from '../../shared/ops-db/record-store';
 import { AuditAction } from '../../shared/audit/audit.types';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -8,6 +9,7 @@ import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { BaseDocument, createBaseFields, isDeleted, touchBaseFields } from '../../shared/firestore/base-document';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { DietCollection } from './diet.constants';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 const NOT_FOUND: Record<string, string> = {
   dietClients: 'Danışan bulunamadı.',
@@ -34,17 +36,39 @@ export class DietRepository {
     return this.tenant.getUserId();
   }
 
+  /**
+   * Chat messages in D1: both sides poll a conversation every few seconds, and in Firestore each
+   * poll read the client's whole message history. A client's older Firestore messages are copied
+   * to D1 on first read (RecordStore.ownerRows); no retention (the history is the record).
+   */
+  private get messageRecords() {
+    return new RecordStore(this.firebase, { collection: 'dietMessages', ownerField: 'clientId' });
+  }
+
+  async clientMessages<T extends BaseDocument>(clientId: string): Promise<T[]> {
+    const rows = await this.messageRecords.ownerRows<T>(this.tenant.getTenantId(), clientId);
+    if (!rows) return this.where<T>('dietMessages' as DietCollection, 'clientId', clientId);
+    return rows.filter((item) => !isDeleted(item));
+  }
+
+  async createMessage<T extends BaseDocument>(fields: Omit<T, keyof BaseDocument>): Promise<T> {
+    if (!this.messageRecords.ops) return this.create<T>('dietMessages' as DietCollection, fields, { audit: false });
+    const item = { ...createBaseFields(this.collection('dietMessages' as DietCollection).doc().id, this.userId()), ...fields } as T;
+    await this.messageRecords.put(this.tenant.getTenantId(), item);
+    return item;
+  }
+
   collection(name: DietCollection) {
     return this.firebase.db.collection(tenantCollectionPath(this.tenant.getTenantId(), name));
   }
 
   async all<T extends BaseDocument>(name: DietCollection): Promise<T[]> {
-    const snapshot = await this.collection(name).get();
+    const snapshot = await liveSnapshot(this.collection(name));
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 
   async where<T extends BaseDocument>(name: DietCollection, field: string, value: string): Promise<T[]> {
-    const snapshot = await this.collection(name).where(field, '==', value).get();
+    const snapshot = await liveSnapshot(this.collection(name), (q) => q.where(field, '==', value));
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 

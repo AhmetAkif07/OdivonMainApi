@@ -3,6 +3,7 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { VetReportFilterQueryDto } from './reports.dto';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export interface DateRange {
   start: Date;
@@ -180,8 +181,8 @@ export class VetReportsService {
       }),
       this.queryCollectionInRange(TENANT_COLLECTION.examinations, 'date', range, query.branchId),
       this.queryCollectionInRange(TENANT_COLLECTION.collections, 'date', range, query.branchId),
-      this.col(TENANT_COLLECTION.products).get(),
-      this.col(TENANT_COLLECTION.patients).get(),
+      liveSnapshot(this.col(TENANT_COLLECTION.products)),
+      liveSnapshot(this.col(TENANT_COLLECTION.patients)),
     ]);
 
     const totalRevenue = sales.reduce(
@@ -233,7 +234,7 @@ export class VetReportsService {
 
     const range = this.resolveDateRange(query);
     const [branchesSnap, sales, exams] = await Promise.all([
-      this.col(TENANT_COLLECTION.vetBranches).get(),
+      liveSnapshot(this.col(TENANT_COLLECTION.vetBranches)),
       this.queryCollectionInRange(TENANT_COLLECTION.sales, 'date', range, undefined, {
         field: 'type',
         op: '==',
@@ -322,8 +323,8 @@ export class VetReportsService {
     const range = this.resolveDateRange(query);
     const [, patientsSnap, cagesSnap] = await Promise.all([
       this.queryCollectionInRange(TENANT_COLLECTION.examinations, 'date', range, query.branchId),
-      this.col(TENANT_COLLECTION.patients).get(),
-      this.col(TENANT_COLLECTION.cages).get(),
+      liveSnapshot(this.col(TENANT_COLLECTION.patients)),
+      liveSnapshot(this.col(TENANT_COLLECTION.cages)),
     ]);
 
     const patients = (patientsSnap.docs || [])

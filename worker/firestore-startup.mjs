@@ -1,6 +1,18 @@
 import { FirestoreClient } from '@google-cloud/firestore/build/src/v1/firestore_client.js';
+import clientConfig from '@google-cloud/firestore/build/src/v1/firestore_client_config.json';
 import gax from 'google-gax/build/src/fallback.js';
 import statusSchema from 'google-gax/build/protos/status.json';
+
+// Fail fast when the daily Firestore quota is exhausted instead of holding the Worker open for
+// ~10 s of pointless google-gax retries on RESOURCE_EXHAUSTED (code 8).
+const retryCodes = clientConfig?.interfaces?.['google.firestore.v1.Firestore']?.retry_codes;
+if (retryCodes && typeof retryCodes === 'object') {
+  for (const key of Object.keys(retryCodes)) {
+    if (Array.isArray(retryCodes[key])) {
+      retryCodes[key] = retryCodes[key].filter((code) => code !== 'RESOURCE_EXHAUSTED');
+    }
+  }
+}
 
 // Workers permits protobuf code generation only during module initialization.
 // Populate the same REST schema cache used by the lazy Firebase Admin client.

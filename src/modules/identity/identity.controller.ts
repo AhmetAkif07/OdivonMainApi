@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, HttpException, Injectable, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, Delete, Get, HttpException, Injectable, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { FirebaseAuthGuard } from '../../shared/auth/firebase-auth.guard';
+import { EmailVerifiedGuard } from '../../shared/auth/email-verified.guard';
+import { FirebaseAuthGuard, getDecodedToken } from '../../shared/auth/firebase-auth.guard';
 import { PermissionGuard } from '../../shared/authorization/permission.guard';
 import { RequirePermission } from '../../shared/authorization/require-permission.decorator';
 import { Throttle } from '@nestjs/throttler';
@@ -30,6 +31,8 @@ export class IdentityController {
   }
 
   @Post('verify-email')
+  @UseGuards(RegisterThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
   @ApiOperation({ summary: 'Verify email address with token' })
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.identity.verifyEmail(dto.token);
@@ -46,6 +49,8 @@ export class IdentityController {
   }
 
   @Post('verification/confirm')
+  @UseGuards(RegisterThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
   async confirmVerification(@Query('token') token: string | undefined, @Res() response: Response) {
     setVerificationHeaders(response);
     if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) {
@@ -94,11 +99,12 @@ export class IdentityController {
   }
 
   @Post('change-password')
-  @UseGuards(FirebaseAuthGuard, TenantGuard)
+  @UseGuards(RegisterThrottlerGuard, FirebaseAuthGuard, TenantGuard, EmailVerifiedGuard)
+  @Throttle({ default: { limit: 5, ttl: 900_000 } })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Change current user password' })
-  changePassword(@Body() dto: ChangePasswordDto) {
-    return this.identity.changePassword(dto);
+  changePassword(@Body() dto: ChangePasswordDto, @Req() request: Request) {
+    return this.identity.changePassword(dto, getDecodedToken(request).auth_time);
   }
 
 

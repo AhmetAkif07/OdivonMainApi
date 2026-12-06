@@ -48,6 +48,7 @@ describe('GymStockService', () => {
   const collection = (name: string) => ({
     doc: (id?: string) => ({ id: id ?? `${name}-new`, path: `${name}/${id}` }),
     firestore: {
+      getAll: async (...refs: { id: string }[]) => refs.map((ref) => ({ exists: !!docs[ref.id], data: () => docs[ref.id] })),
       runTransaction: async (fn: (tx: unknown) => Promise<void>) =>
         fn({
           getAll: async (...refs: { id: string }[]) =>

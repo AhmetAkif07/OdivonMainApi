@@ -195,14 +195,70 @@ export class PlatformUsersService {
     const current = userDoc.data() as UserProfile;
     const nowIso = new Date().toISOString();
 
+    const displayName = dto.displayName !== undefined ? dto.displayName.trim() || null : undefined;
+    const email = dto.email !== undefined ? dto.email.trim().toLowerCase() : undefined;
+    const emailChanged = email !== undefined && email !== (current.email ?? '').toLowerCase();
+    const phone = dto.phone !== undefined ? dto.phone.trim() || null : undefined;
+    const roleChanged = dto.role !== undefined && dto.role !== current.role;
+
+    if (roleChanged && current.role === 'owner') {
+      throw new AppException(
+        ErrorCode.FORBIDDEN_ROLE,
+        'İşletme sahibinin (owner) rolü buradan değiştirilemez',
+      );
+    }
+
     const patch: Partial<UserProfile> = {
-      ...(dto.displayName !== undefined ? { displayName: dto.displayName.trim() || null } : {}),
+      ...(displayName !== undefined ? { displayName } : {}),
+      ...(emailChanged ? { email } : {}),
+      ...(phone !== undefined ? { phone } : {}),
+      ...(roleChanged ? { role: dto.role } : {}),
       ...(dto.status !== undefined ? { status: dto.status } : {}),
       updatedAt: nowIso,
     };
-
     if (dto.status === 'inactive') {
       patch.suspendedByPlatform = false; // direct user deactivation
+    }
+
+    // Identity fields must land on the Auth account first: a taken e-mail aborts the whole update.
+    if (emailChanged || (displayName !== undefined && displayName)) {
+      try {
+        await this.firebase.auth.updateUser(uid, {
+          ...(emailChanged ? { email } : {}),
+          ...(displayName ? { displayName } : {}),
+        });
+      } catch (err) {
+        const code = firebaseErrorCode(err);
+        if (code === 'auth/email-already-exists') {
+          throw new AppException(ErrorCode.VALIDATION_ERROR, 'Bu e-posta adresi başka bir hesapta kayıtlı');
+        }
+        if (code === 'auth/invalid-email') {
+          throw new AppException(ErrorCode.VALIDATION_ERROR, 'E-posta adresi geçersiz');
+        }
+        if (emailChanged) {
+          throw new AppException(
+            ErrorCode.VALIDATION_ERROR,
+            `E-posta güncellenemedi: ${(err as Error).message}`,
+          );
+        }
+        this.logger.warn(`Could not update Firebase Auth name for user ${uid}: ${(err as Error).message}`);
+      }
+    }
+
+    if (roleChanged) {
+      try {
+        const authUser = await this.firebase.auth.getUser(uid);
+        await this.firebase.auth.setCustomUserClaims(uid, {
+          ...(authUser.customClaims ?? {}),
+          role: dto.role,
+        });
+        await this.firebase.auth.revokeRefreshTokens(uid); // new role applies on next sign-in
+      } catch (err) {
+        this.logger.warn(`Could not update role claim for user ${uid}: ${(err as Error).message}`);
+      }
+    }
+
+    if (dto.status === 'inactive') {
       try {
         await this.firebase.auth.updateUser(uid, { disabled: true });
         await this.firebase.auth.revokeRefreshTokens(uid);
@@ -217,14 +273,6 @@ export class PlatformUsersService {
       }
     }
 
-    if (dto.displayName !== undefined && dto.displayName.trim()) {
-      try {
-        await this.firebase.auth.updateUser(uid, { displayName: dto.displayName.trim() });
-      } catch {
-        // ignore
-      }
-    }
-
     await userDoc.ref.update(patch);
 
     await this.audit.record({
@@ -234,11 +282,17 @@ export class PlatformUsersService {
       targetType: 'user',
       tenantId: current.tenantId,
       targetId: uid,
-      before: { displayName: current.displayName, status: current.status },
+      before: {
+        displayName: current.displayName ?? null,
+        email: current.email,
+        phone: current.phone ?? null,
+        role: current.role,
+        status: current.status,
+      },
       after: patch,
     });
 
-    return { success: true };
+    return { success: true, user: { ...current, ...patch } };
   }
 
   async deleteUser(uid: string, dto: DeletePlatformUserDto, admin: PlatformAdminUser) {
@@ -358,4 +412,12 @@ export class PlatformUsersService {
 
     return { success: true };
   }
+}
+
+function firebaseErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null) {
+    const e = err as { code?: unknown; errorInfo?: { code?: unknown } };
+    return String(e.errorInfo?.code ?? e.code ?? '');
+  }
+  return '';
 }

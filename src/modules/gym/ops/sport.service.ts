@@ -114,7 +114,10 @@ export class GymSportService {
     const start = new Date(dto.appointmentTime || Date.now()).getTime();
     const duration = dto.duration ?? 60;
     const end = start + duration * 60_000;
-    const existing = await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
+    // Only this trainer's appointments can conflict.
+    const existing = dto.trainerId
+      ? await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'trainerId', String(dto.trainerId))
+      : await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
     const conflict = existing.some((item) => {
       if (item['trainerId'] !== dto.trainerId) return false;
       if (item['status'] === 'cancelled') return false;

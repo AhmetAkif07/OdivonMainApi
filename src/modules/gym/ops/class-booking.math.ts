@@ -20,6 +20,11 @@ export function weekdayOf(sessionDate: string): number {
   return new Date(`${sessionDate}T12:00:00${OFFSET}`).getUTCDay();
 }
 
+/** The calendar day (YYYY-MM-DD) in Istanbul, the format of `sessionDate`. */
+export function istanbulDate(instant: Date): string {
+  return localDate(instant);
+}
+
 function localDate(instant: Date): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
 }

@@ -259,7 +259,8 @@ export class GymClassBookingService {
 
   /** Daily: bookings of sessions before today nobody marked become no-shows. */
   async closePastSessions(today = gymToday()): Promise<number> {
-    const stale = (await this.store.list<ClassBooking>(TENANT_COLLECTION.gymClassBookings)).filter(
+    // Only bookings still marked booked (attended / cancelled ones are not read).
+    const stale = (await this.store.listBy<ClassBooking>(TENANT_COLLECTION.gymClassBookings, 'attendanceStatus', 'booked')).filter(
       (b) => b.attendanceStatus === 'booked' && !!b.sessionDate && b.sessionDate < today,
     );
     for (const booking of stale) {

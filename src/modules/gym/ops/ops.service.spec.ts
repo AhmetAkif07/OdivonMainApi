@@ -3,6 +3,7 @@ import { GymOpsService } from './ops.service';
 describe('GymOpsService.scan token', () => {
   const store = {
     create: jest.fn(),
+    createAccessLog: jest.fn(),
     tenantId: jest.fn(),
     collection: jest.fn(),
     page: jest.fn(),
@@ -19,6 +20,7 @@ describe('GymOpsService.scan token', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     store.create.mockImplementation(async (_name: string, fields: object) => ({ id: 'log', ...fields }));
+    store.createAccessLog.mockImplementation(async (fields: object) => ({ id: 'log', ...fields }));
     packages.list.mockResolvedValue([]);
     service = new GymOpsService(store as never, members as never, packages as never, {} as never, { record: jest.fn().mockResolvedValue(undefined) } as never);
   });

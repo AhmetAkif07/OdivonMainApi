@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { TENANT_COLLECTION } from '../../../../shared/firebase/firestore-path';
 import { maskPhone } from '../../shared/hair-phone';
 import { HairStore } from '../../shared/hair-store';
 import { SmsProvider, smsProviderFromEnv } from './sms-provider';
@@ -47,11 +46,11 @@ export class HairSmsService {
   async send(message: SmsMessage): Promise<{ ok: boolean; logId: string; error?: string }> {
     const result = await this.provider.send(message.to, message.text);
     if (!result.ok) this.logger.warn(`SMS ${message.type} failed: ${result.error}`);
-    const ref = this.store.newRef(TENANT_COLLECTION.hairNotifications);
     const now = new Date().toISOString();
+    let logId = '';
     try {
-      await ref.set(
-        this.store.stamp(ref, {
+      logId = (
+        await this.store.createNotification(null, {
           kind: SMS_LOG_KIND,
           recipientId: null,
           channel: 'sms',
@@ -69,11 +68,11 @@ export class HairSmsService {
           error: result.error ?? null,
           sentAt: result.ok ? now : null,
           readAt: null,
-        }),
-      );
+        })
+      ).id;
     } catch (error) {
       this.logger.error(`Failed to log SMS ${message.type}`, error as Error);
     }
-    return { ok: result.ok, logId: ref.id, error: result.error };
+    return { ok: result.ok, logId, error: result.error };
   }
 }

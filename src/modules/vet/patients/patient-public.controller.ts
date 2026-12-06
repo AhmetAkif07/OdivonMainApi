@@ -4,6 +4,7 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { isDeleted } from '../../../shared/firestore/base-document';
 import { Patient } from './entities/patient.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @ApiTags('vet-public-passport')
 @Controller('vet/public')
@@ -31,9 +32,10 @@ export class PatientPublicController {
     }
 
     // Get vaccines / schedules
-    const vaccinesSnap = await this.firebase.db
-      .collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.vaccineSchedules))
-      .get();
+    // Only this patient's live schedules, filtered in the query instead of reading the collection.
+    const vaccinesSnap = await liveSnapshot(this.firebase.db.collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.vaccineSchedules)), (q) =>
+      q.where('patientId', '==', patientId),
+    );
 
     const vaccines = vaccinesSnap.docs
       .map((d) => d.data())

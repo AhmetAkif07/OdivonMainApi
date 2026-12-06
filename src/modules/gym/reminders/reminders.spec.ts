@@ -1,4 +1,6 @@
+import { FakeFirestore } from '../../../shared/testing/fake-firestore';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { AccessLogStore } from '../access/access-log.store';
 import { buildSchedule } from '../ops/receivables.math';
 import {
   DEFAULT_REMINDER_SETTINGS,
@@ -97,19 +99,21 @@ describe('GymRemindersService.runForTenant', () => {
     const store = {
       getSingleton: jest.fn(async () => settings),
       collection: (name: string) => (name === 'gymReminders' ? reminders : accessLogs),
-      list: jest.fn(async () => []),
+      listBy: jest.fn(async (name: string) => (name === 'gymMembers' ? [member()] : [])),
       create: jest.fn(async (name: string, fields: Record<string, unknown>) => created.push({ name, fields })),
+      createNotification: jest.fn(async (fields: Record<string, unknown>) => created.push({ name: 'gymMemberNotifications', fields })),
+      tenantId: () => 't1',
+      accessLogs: { range: async () => [], movedAt: async () => null },
     };
     const firebase = {
       db: {
         getAll: async (...refs: { id: string }[]) => refs.map((r) => ({ id: r.id, exists: docs.has(r.id) })),
       },
     };
-    const members = { list: jest.fn(async () => [member()]) };
     const ops = { sendSms: jest.fn(async () => ({ sentCount: 1, batchId: 'SMS-1' })) };
     const tenant = new TenantContext();
     jest.spyOn(tenant, 'getTenantId').mockReturnValue('t1');
-    const service = new GymRemindersService(firebase as never, tenant, store as never, members as never, ops as never);
+    const service = new GymRemindersService(firebase as never, tenant, store as never, ops as never);
     return { service, docs, created, ops };
   }
 
@@ -149,5 +153,41 @@ describe('GymRemindersService.runForTenant', () => {
     const h = harness({ enabled: false });
     expect(await h.service.runForTenant({ day: '2026-10-01' })).toMatchObject({ enabled: false, created: 0 });
     expect(h.docs.size).toBe(0);
+  });
+
+  it('reads only active members, and for old reminders asks per member whether they came back', async () => {
+    const db = new FakeFirestore();
+    const far = { membershipEndsAt: '2027-06-01T09:00:00.000Z', deletedAt: null };
+    const put = (path: string, data: Record<string, unknown>) => db.docs.set(`tenants/t1/${path}`, data);
+    put('gymMembers/m1', { ...member({ uid: 'm1' }), ...far });
+    put('gymMembers/m2', { ...member({ uid: 'm2' }), ...far });
+    put('gymMembers/m3', { ...member({ uid: 'm3' }), ...far });
+    put('gymMembers/m4', { ...member({ uid: 'm4', isArchived: true }), ...far });
+    put('gymMembers/m5', { ...member({ uid: 'm5', membershipStatus: 'expired' }), ...far });
+    const reminded = (uid: string, at: string) =>
+      put(`gymReminders/inactive_member:${uid}:${at.slice(0, 10)}`, { type: 'inactive_member', userId: uid, createdAt: at });
+    reminded('m1', '2026-08-01T05:00:00.000Z'); // came back on 08-10: reminded again
+    reminded('m2', '2026-08-01T05:00:00.000Z'); // only a denied attempt since: same absence
+    reminded('m3', '2026-09-20T05:00:00.000Z'); // reminded inside the window, not back
+    put('gymAccessLogs/a1', { userId: 'm1', status: 'granted', direction: 'in', createdAt: '2026-08-10T07:00:00.000Z' });
+    put('gymAccessLogs/a2', { userId: 'm2', status: 'denied', direction: 'in', createdAt: '2026-08-15T07:00:00.000Z' });
+
+    const tenant = new TenantContext();
+    jest.spyOn(tenant, 'getTenantId').mockReturnValue('t1');
+    const collection = (name: string) => db.collection(`tenants/t1/${name}`);
+    const store = {
+      getSingleton: async () => null,
+      collection,
+      tenantId: () => 't1',
+      accessLogs: new AccessLogStore({ db: db as never }),
+      listBy: jest.fn(async (name: string, field: string, value: string) =>
+        (await collection(name).where(field, '==', value).get()).docs.map((doc) => doc.data()),
+      ),
+    };
+    const service = new GymRemindersService({ db } as never, tenant, store as never, {} as never);
+    const result = await service.runForTenant({ day: '2026-10-01', dryRun: true });
+
+    expect(store.listBy.mock.calls.map((call) => call.slice(1))).toEqual([['membershipStatus', 'active'], ['status', 'open']]);
+    expect(result.preview?.map((p) => `${p.type}:${p.userId}`)).toEqual(['inactive_member:m1']);
   });
 });

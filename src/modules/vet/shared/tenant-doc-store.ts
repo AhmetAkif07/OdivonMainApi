@@ -7,6 +7,7 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { BaseDocument, createBaseFields, isDeleted, touchBaseFields } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export interface DocStoreConfig {
   collection: string;
@@ -28,7 +29,7 @@ export abstract class TenantDocStore<T extends BaseDocument> {
   constructor(
     protected readonly firebase: FirebaseService,
     protected readonly tenantContext: TenantContext,
-    private readonly audit: AuditService,
+    protected readonly audit: AuditService,
   ) {}
 
   protected collection() {
@@ -66,7 +67,7 @@ export abstract class TenantDocStore<T extends BaseDocument> {
   }
 
   async collect(): Promise<T[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 
@@ -77,7 +78,7 @@ export abstract class TenantDocStore<T extends BaseDocument> {
   }
 
   async whereEquals(field: string, value: string): Promise<T[]> {
-    const snapshot = await this.collection().where(field, '==', value).get();
+    const snapshot = await liveSnapshot(this.collection(), (q) => q.where(field, '==', value));
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 

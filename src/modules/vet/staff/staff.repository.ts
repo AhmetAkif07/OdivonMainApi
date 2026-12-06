@@ -8,6 +8,7 @@ import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebas
 import { BaseDocument, createBaseFields, isDeleted, touchBaseFields } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { StaffLeave, StaffShift } from './staff.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 interface StoreConfig {
   collection: string;
@@ -57,7 +58,7 @@ abstract class StaffStore<T extends BaseDocument> {
   }
 
   async collect(): Promise<T[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs.map((doc) => doc.data() as T).filter((item) => !isDeleted(item));
   }
 

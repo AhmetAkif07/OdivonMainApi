@@ -11,6 +11,7 @@ import {
   CreateMemberDto,
   FreezeMemberDto,
   ListMembersQueryDto,
+  MemberChangesQueryDto,
   RenewMemberDto,
   UpdateMemberDto,
 } from './member.dto';
@@ -29,6 +30,13 @@ export class MembersController {
   @ApiOperation({ summary: 'List gym members' })
   list(@Query() query: ListMembersQueryDto) {
     return this.members.list(query);
+  }
+
+  @Get('changes')
+  @RequirePermission('members', 'view')
+  @ApiOperation({ summary: 'Members changed since a cursor (the panel member cache)' })
+  changes(@Query() query: MemberChangesQueryDto) {
+    return this.members.changes(query.since);
   }
 
   @Post()

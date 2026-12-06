@@ -4,6 +4,17 @@ import { formatPrice, manualLink, renderSalesText } from './sales-templates';
 import { PlatformSalesService } from './sales.service';
 import { SalesConsentService } from './sales-consent.service';
 
+/** A lead field by dot path, stored flat (FakeFirestore keeps update paths as keys) or nested (Mongo). */
+function leadField(doc: unknown, path: string): unknown {
+  const d = doc as Record<string, unknown> | undefined;
+  if (d && path in d) return d[path];
+  return path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), d);
+}
+
+function expectLead(doc: unknown, expected: Record<string, unknown>) {
+  expect(Object.fromEntries(Object.keys(expected).map((path) => [path, leadField(doc, path)]))).toEqual(expected);
+}
+
 const admin = { uid: 'admin1', email: 'admin@odivon.com' } as never;
 
 describe('lead fields', () => {
@@ -103,7 +114,7 @@ describe('PlatformSalesService.send', () => {
     const followUps = [...db.docs.entries()].filter(([k]) => k.startsWith('salesActivities/')).map(([, v]) => v);
     expect(followUps).toHaveLength(1);
     expect(followUps[0]).toMatchObject({ type: 'followup', done: false, leadId: 'l1' });
-    expect(db.docs.get('aiLeads/l1')).toMatchObject({ 'pipeline.status': 'contacted', 'pipeline.products': ['gym'] });
+    expectLead(db.docs.get('aiLeads/l1'), { 'pipeline.status': 'contacted', 'pipeline.products': ['gym'] });
   });
 
   it('sends e-mail through the provider and requires a subject', async () => {

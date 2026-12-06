@@ -9,6 +9,7 @@ import { ROOT_COLLECTION, TENANT_COLLECTION, tenantCollectionPath } from '../../
 import { BaseDocument, createBaseFields, isDeleted, touchBaseFields } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { SurveyInvite, SurveyTemplate, SurveyTokenLookup } from './survey.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -69,7 +70,7 @@ export class SurveysRepository {
   }
 
   async listTemplates(): Promise<SurveyTemplate[]> {
-    const snapshot = await this.col(TENANT_COLLECTION.surveyTemplates).get();
+    const snapshot = await liveSnapshot(this.col(TENANT_COLLECTION.surveyTemplates));
     return snapshot.docs
       .map((doc) => doc.data() as SurveyTemplate)
       .filter((item) => !isDeleted(item))

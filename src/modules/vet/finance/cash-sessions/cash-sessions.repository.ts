@@ -8,6 +8,7 @@ import { TENANT_COLLECTION, tenantCollectionPath } from '../../../../shared/fire
 import { createBaseFields, isDeleted, touchBaseFields } from '../../../../shared/firestore/base-document';
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CashSession, CashSessionSummary } from './cash-session.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class CashSessionsRepository {
@@ -86,7 +87,7 @@ export class CashSessionsRepository {
   }
 
   async collect(): Promise<CashSession[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as CashSession)
       .filter((item) => !isDeleted(item))

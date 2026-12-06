@@ -3,9 +3,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequirePlatformAdmin, CurrentPlatformAdmin } from '../platform-admin.decorator';
 import { PlatformAdminUser } from '../platform-admin.guard';
 import { PlatformTenantsService } from './tenants.service';
+import { PlatformTenantPurgeService } from './tenant-purge.service';
 import {
   ExtendTenantDurationDto,
   ListTenantsQueryDto,
+  PurgeTenantStepDto,
   SetTenantExpiryDto,
   SuspendTenantDto,
   UpdateTenantDto,
@@ -15,7 +17,10 @@ import {
 @RequirePlatformAdmin()
 @Controller('platform/tenants')
 export class PlatformTenantsController {
-  constructor(private readonly tenantsService: PlatformTenantsService) {}
+  constructor(
+    private readonly tenantsService: PlatformTenantsService,
+    private readonly purgeService: PlatformTenantPurgeService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Platform tenant listesi (arama, modül, durum ve üyelik filtreli)' })
@@ -85,6 +90,19 @@ export class PlatformTenantsController {
     @CurrentPlatformAdmin() admin: PlatformAdminUser,
   ) {
     return this.tenantsService.reactivate(id, admin);
+  }
+
+  @Post(':id/purge-step')
+  @ApiOperation({
+    summary:
+      'Pasif tenantı tüm verisi, kullanıcıları ve Auth hesaplarıyla parça parça kalıcı sil; done=true dönene kadar tekrar çağrılır',
+  })
+  purgeStep(
+    @Param('id') id: string,
+    @Body() dto: PurgeTenantStepDto,
+    @CurrentPlatformAdmin() admin: PlatformAdminUser,
+  ) {
+    return this.purgeService.purgeStep(id, dto, admin);
   }
 
   @Get(':id/users')

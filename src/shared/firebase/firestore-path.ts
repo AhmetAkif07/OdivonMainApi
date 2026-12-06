@@ -77,6 +77,8 @@ export const TENANT_COLLECTION = {
   gymAccountingCategories: 'gymAccountingCategories',
   gymTurnstileGates: 'gymTurnstileGates',
   gymAccessLogs: 'gymAccessLogs',
+  /** Daily (`d-YYYY-MM-DD`) and monthly (`m-YYYY-MM`) report counters, kept up to date on writes. */
+  gymStats: 'gymStats',
   gymDeviceCommands: 'gymDeviceCommands',
   gymAccessAgents: 'gymAccessAgents',
   gymCampaigns: 'gymCampaigns',
@@ -110,6 +112,8 @@ export const TENANT_COLLECTION = {
   gymReceivables: 'gymReceivables',
   gymAuditLogs: 'gymAuditLogs',
   gymReminders: 'gymReminders',
+  /** Messages sent to one member (welcome e-mail, WhatsApp/phone contact) for the member CRM tab. */
+  gymMemberMessages: 'gymMemberMessages',
   gymReminderSettings: 'gymReminderSettings',
   gymAccessSettings: 'gymAccessSettings',
   gymReferralSettings: 'gymReferralSettings',
@@ -293,6 +297,7 @@ export const ROOT_COLLECTION = {
   platformAuditLogs: 'platformAuditLogs',
   platformSettings: 'platformSettings',
   platformReleases: 'platformReleases',
+  platformContracts: 'platformContracts',
   platformBackends: 'platformBackends',
   rentPublicTenants: 'rentPublicTenants',
   rentPublicOtps: 'rentPublicOtps',

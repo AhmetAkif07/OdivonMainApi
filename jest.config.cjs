@@ -10,4 +10,5 @@ module.exports = {
   coverageDirectory: '../coverage',
   testEnvironment: 'node',
   setupFiles: ['<rootDir>/../jest.setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/../jest.after-env.ts'],
 };

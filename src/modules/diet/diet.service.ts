@@ -4,6 +4,7 @@ import { hasPermission, PermissionAction, PermissionResource } from '../../share
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { omitUndefined } from '../../shared/firestore/base-document';
+import { publishLive } from '../../shared/live/live-hub';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { IdentityRepository } from '../identity/identity.repository';
 import { DIET_COLLECTIONS as C } from './diet.constants';
@@ -263,7 +264,7 @@ export class DietService {
   }
 
   /** Keeps the client's current weight / body values equal to the latest measurement. */
-  private async syncLatestMeasurement(client: DietClient) {
+  async syncLatestMeasurement(client: DietClient) {
     const items = await this.repo.where<DietMeasurement>(C.measurements, 'clientId', client.id);
     const latest = items.sort((a, b) => b.date.localeCompare(a.date))[0];
     const next: DietClient = latest
@@ -421,7 +422,7 @@ export class DietService {
   async listMessages(clientId: string, query: ListDietMessagesQueryDto) {
     await this.repo.get<DietClient>(C.clients, clientId);
     const limit = query.limit ?? 50;
-    const items = (await this.repo.where<DietMessage>(C.messages, 'clientId', clientId))
+    const items = (await this.repo.clientMessages<DietMessage>(clientId))
       .filter((m) => !query.before || m.at < query.before)
       .sort((a, b) => a.at.localeCompare(b.at));
     return items.slice(Math.max(0, items.length - limit));
@@ -447,7 +448,7 @@ export class DietService {
     return saved;
   }
 
-  private async conversation(clientId: string): Promise<DietConversation> {
+  async conversation(clientId: string): Promise<DietConversation> {
     const existing = await this.repo.find<DietConversation>(C.conversations, clientId);
     if (existing) return existing;
     return this.repo.create<DietConversation>(
@@ -466,7 +467,8 @@ export class DietService {
     );
   }
 
-  private async postMessage(
+  /** Appends a message and updates the conversation summary (also used by the member portal). */
+  async postMessage(
     clientId: string,
     author: DietMessage['author'],
     authorName: string,
@@ -474,8 +476,7 @@ export class DietService {
     extra: { attachments?: DietMessage['attachments']; taskId?: string; requestId?: string } = {},
   ): Promise<DietMessage> {
     const at = new Date().toISOString();
-    const message = await this.repo.create<DietMessage>(
-      C.messages,
+    const message = await this.repo.createMessage<DietMessage>(
       {
         clientId,
         author,
@@ -486,7 +487,6 @@ export class DietService {
         taskId: extra.taskId ?? null,
         requestId: extra.requestId ?? null,
       },
-      { audit: false },
     );
     const conversation = await this.conversation(clientId);
     await this.repo.save(
@@ -496,13 +496,18 @@ export class DietService {
         lastMessageAt: at,
         lastMessagePreview: body ? body.slice(0, 140) : '📎 Ek dosya',
         lastAuthor: author,
-        // Staff (and system notices raised by staff) count as unread for the member only.
-        unreadForMember: conversation.unreadForMember + 1,
+        // Staff (and system notices raised by staff) count as unread for the member; a member's
+        // message counts as unread for staff. The sender has read everything up to now.
+        unreadForMember: author === 'member' ? 0 : conversation.unreadForMember + 1,
+        memberReadAt: author === 'member' ? at : conversation.memberReadAt,
         staffReadAt: author === 'dietitian' ? at : conversation.staffReadAt,
-        unreadForStaff: author === 'dietitian' ? 0 : conversation.unreadForStaff,
+        unreadForStaff:
+          author === 'dietitian' ? 0 : author === 'member' ? conversation.unreadForStaff + 1 : conversation.unreadForStaff,
       },
       { audit: false },
     );
+    // Faz 3.1: the dietitian's inbox and the member's open conversation refetch instead of polling.
+    publishLive(this.tenant.tryGetStore()?.tenantId, ['diet.messages', `diet.messages:${clientId}`], { clientId, author });
     return message;
   }
 

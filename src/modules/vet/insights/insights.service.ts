@@ -19,6 +19,7 @@ import {
   receivableBalances,
   SaleInput,
 } from './day-end.logic';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 type Doc = Record<string, unknown> & { deletedAt?: string | null };
 
@@ -38,7 +39,7 @@ export class InsightsService {
   }
 
   private async all<T>(name: string): Promise<T[]> {
-    const snapshot = await this.col(name).get();
+    const snapshot = await liveSnapshot(this.col(name));
     return snapshot.docs.map((doc) => doc.data() as Doc).filter((item) => !isDeleted(item)) as unknown as T[];
   }
 

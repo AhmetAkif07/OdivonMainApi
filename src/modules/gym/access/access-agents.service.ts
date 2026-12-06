@@ -2,13 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { runInBackground } from '../../../shared/http/background';
+import { PresenceEntry, publishLive, readPresence, reportPresence, withPresence } from '../../../shared/live/live-hub';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AccessSignal } from '../signals/presence.rules';
+import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { trackStats } from '../stats/gym-stats.writer';
 import { GymPresenceService } from '../signals/presence.service';
 import { GymMember } from '../members/member.entity';
 import {
   gateCapabilities,
   generateAgentToken,
+  HEARTBEAT_REFRESH_MS,
   generatePairingCode,
   isGateOnline,
   isRecent,
@@ -29,6 +33,8 @@ import {
   EnrollAgentDto,
 } from './access.dto';
 import { AccessDoc, AccessRepository, withId } from './access.repository';
+import { AccessLog, AccessLogStore } from './access-log.store';
+import { SyncQueueStore } from './sync-queue.store';
 import { forgetAgent } from './agent-auth.guard';
 import { AgentPrincipal } from './agent-principal';
 
@@ -42,11 +48,17 @@ type Rejection = { eventId: string; reason: string };
 
 @Injectable()
 export class AccessAgentsService {
+  private readonly logStore: AccessLogStore;
+  private readonly queue: SyncQueueStore;
+
   constructor(
     private readonly repo: AccessRepository,
     private readonly tenantContext: TenantContext,
     private readonly presence: GymPresenceService,
-  ) {}
+  ) {
+    this.logStore = new AccessLogStore(repo);
+    this.queue = new SyncQueueStore(repo);
+  }
 
   // ─── Admin (Firebase user, tenant from TenantGuard) ─────────────────────────
 
@@ -79,8 +91,10 @@ export class AccessAgentsService {
   }
 
   async listAgents(now = Date.now()) {
-    const agents = await this.repo.listAgents(this.tenantContext.getTenantId());
-    return agents
+    const tenantId = this.tenantContext.getTenantId();
+    const [stored, presence] = await Promise.all([this.repo.listAgents(tenantId), readPresence(tenantId)]);
+    return stored
+      .map((agent) => withPresence(agent, presence?.[`gym-agent:${agent.id}`], AGENT_TIME_FIELDS))
       .map((agent) => ({
         id: agent.id,
         name: agent['name'] ?? '',
@@ -119,10 +133,18 @@ export class AccessAgentsService {
 
   /** Gate list with server-derived protocol fields and the read-time `online` flag. */
   async decorateGates<T extends AccessDoc>(gates: T[], now = Date.now()) {
+    const tenantId = this.tenantContext.getTenantId();
+    const [stored, presence] = await Promise.all([this.repo.listAgents(tenantId), readPresence(tenantId)]);
     const agents = new Map(
-      (await this.repo.listAgents(this.tenantContext.getTenantId())).map((agent) => [agent.id, agent]),
+      stored.map((agent) => [agent.id, withPresence(agent, presence?.[`gym-agent:${agent.id}`], AGENT_TIME_FIELDS)]),
     );
-    return gates.map((gate) => decorateGate(gate, agents.get(String(gate['agentId'] ?? '')), now));
+    return gates.map((gate) =>
+      decorateGate(
+        withPresence(gate, presence?.[`gym-gate:${gate.id}`], GATE_TIME_FIELDS),
+        agents.get(String(gate['agentId'] ?? '')),
+        now,
+      ),
+    );
   }
 
   // ─── Enrollment (no identity; the pairing code decides the tenant) ──────────
@@ -215,7 +237,9 @@ export class AccessAgentsService {
    * then lease them for 60 s. Firestore serialises conflicting transactions, so the same
    * document is never handed out twice at once.
    */
-  private leaseWork(tenantId: string, gateIds: string[], limit: number, now: Date) {
+  private async leaseWork(tenantId: string, gateIds: string[], limit: number, now: Date) {
+    const ops = await this.queue.ready(tenantId);
+    if (ops) return (await this.queue.lease(ops, tenantId, gateIds, limit, now)).map(workItem);
     const nowIso = now.toISOString();
     const leaseUntil = new Date(now.getTime() + LEASE_MS).toISOString();
     const docs = this.repo.syncDocs(tenantId);
@@ -246,18 +270,7 @@ export class AccessAgentsService {
           attempts: (Number(data['attempts']) || 0) + 1,
           updatedAt: nowIso,
         });
-        return {
-          id: snapshot.id,
-          gateId: data['gateId'],
-          memberId: data['memberId'],
-          userId: data['userId'],
-          name: data['name'],
-          card: data['card'] ?? null,
-          validEnd: data['validEnd'] ?? null,
-          enabled: data['enabled'] === true,
-          version: data['version'],
-          replacesUserId: data['replacesUserId'] ?? null,
-        };
+        return workItem({ ...data, id: snapshot.id });
       });
     });
   }
@@ -266,42 +279,24 @@ export class AccessAgentsService {
     if (dto.result === 'applied' && dto.verified !== true) {
       throw new AppException(ErrorCode.GYM_SYNC_ACK_INVALID, 'Applied results must be verified on the device');
     }
-    const ref = this.repo.syncDocs(agent.tenantId).doc(id);
     const nowIso = now.toISOString();
+    const ops = await this.queue.ready(agent.tenantId);
+    if (ops) {
+      const doc = await this.queue.get(ops, agent.tenantId, id);
+      const decision = ackDecision(doc, agent, dto, nowIso);
+      if (decision.patch && !(await this.queue.patch(ops, agent.tenantId, doc!, decision.patch))) {
+        // Changed between read and write: the member was edited again, so this version is old.
+        return { status: 'superseded' as const, version: decision.result.version };
+      }
+      return decision.result;
+    }
+    const ref = this.repo.syncDocs(agent.tenantId).doc(id);
     return this.repo.runTransaction(async (tx) => {
       const snapshot = await tx.get(ref);
       const doc = snapshot.exists ? (snapshot.data() as Record<string, unknown>) : null;
-      if (!doc || doc['kind'] !== SYNC_KIND) {
-        throw new AppException(ErrorCode.GYM_SYNC_ITEM_NOT_FOUND, 'Sync item not found');
-      }
-      if (!agent.gateIds.includes(String(doc['gateId']))) {
-        throw new AppException(ErrorCode.GYM_AGENT_FORBIDDEN, 'Gate is not assigned to this agent');
-      }
-      const version = Number(doc['version']) || 0;
-      if (dto.version < version) {
-        return { status: 'superseded' as const, version };
-      }
-      if (dto.version > version) {
-        throw new AppException(ErrorCode.GYM_SYNC_ACK_INVALID, 'Unknown sync item version');
-      }
-      if (dto.result === 'applied') {
-        tx.update(ref, {
-          status: 'applied',
-          appliedVersion: version,
-          leaseUntil: null,
-          lastError: null,
-          replacesUserId: null,
-          updatedAt: nowIso,
-        });
-        return { status: 'applied' as const, version };
-      }
-      tx.update(ref, {
-        status: 'error',
-        lastError: (dto.error ?? 'Unknown device error').slice(0, 500),
-        leaseUntil: null,
-        updatedAt: nowIso,
-      });
-      return { status: 'error' as const, version };
+      const decision = ackDecision(doc, agent, dto, nowIso);
+      if (decision.patch) tx.update(ref, decision.patch);
+      return decision.result;
     });
   }
 
@@ -347,12 +342,13 @@ export class AccessAgentsService {
       const logs = accepted
         .slice(start, start + EVENT_WRITE_CHUNK)
         .map(({ docId, event, timestamp }) => buildAccessLog(agent, docId, event, timestamp, gates.get(event.gateId)!, members, nowIso));
-      const results = await Promise.allSettled(logs.map((log) => this.repo.logs(agent.tenantId).doc(log.id).create(log)));
+      // D1: one INSERT OR IGNORE batch; a re-sent event is a duplicate without a failed Firestore create.
+      const results = await this.logStore.insert(agent.tenantId, logs as unknown as AccessLog[]);
       results.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
+        if (result === 'written') {
           written++;
           signals.push(logs[index]);
-        } else if (isAlreadyExists(result.reason)) {
+        } else if (result === 'duplicate') {
           duplicates++;
         } else {
           rejected.push({ eventId: accepted[start + index].event.eventId, reason: 'write_failed' });
@@ -361,6 +357,15 @@ export class AccessAgentsService {
     }
     // Only newly written events move presence: a re-sent duplicate must not greet the member twice.
     if (signals.length) void runInBackground(this.presence.record(agent.tenantId, signals, now.getTime()));
+    // Reception and access screens refetch their log list (Faz 3.1 live signal; ids only).
+    if (signals.length) publishLive(agent.tenantId, ['gym.access'], { count: signals.length });
+    if (signals.length) {
+      void trackStats(
+        this.repo.db,
+        agent.tenantId,
+        signals.map((log) => ({ collection: TENANT_COLLECTION.gymAccessLogs, after: log as unknown as Record<string, unknown> })),
+      );
+    }
     return { accepted: written, duplicates, rejected };
   }
 
@@ -370,24 +375,41 @@ export class AccessAgentsService {
       throw new AppException(ErrorCode.GYM_AGENT_FORBIDDEN, 'Gate is not assigned to this agent');
     }
     const nowIso = now.toISOString();
+    // With the live hub, presence lives there: no Firestore read or write per heartbeat. If the hub
+    // cannot be reached the heartbeat falls back to the throttled Firestore path below.
+    const live = await reportPresence(agent.tenantId, heartbeatPresence(agent, dto, nowIso)).catch(() => null);
+    if (live) return { serverTime: nowIso };
     const batch = this.repo.db.batch();
-    batch.update(this.repo.agents(agent.tenantId).doc(agent.agentId), {
-      lastHeartbeatAt: nowIso,
-      ...(dto.agentVersion ? { agentVersion: dto.agentVersion } : {}),
-      queueDepth: dto.queueDepth ?? 0,
-      updatedAt: nowIso,
-    });
-    const gates = new Set((await this.agentGates(agent)).map((gate) => gate.id));
-    for (const device of dto.devices) {
-      if (!gates.has(device.gateId)) continue;
-      batch.update(this.repo.gates(agent.tenantId).doc(device.gateId), {
-        ...(device.reachable ? { lastSeenAt: nowIso } : {}),
-        lastError: device.lastError ?? null,
-        lastEventAt: device.lastEventAt ?? null,
-        deviceTime: device.deviceTime ?? null,
+    let writes = 0;
+    const agentRef = this.repo.agents(agent.tenantId).doc(agent.agentId);
+    const [stored, gateList] = await Promise.all([agentRef.get(), this.agentGates(agent)]);
+    const current = stored.data() ?? {};
+    const queueDepth = dto.queueDepth ?? 0;
+    // A heartbeat that changes nothing but the time is written only every HEARTBEAT_REFRESH_MS.
+    if (
+      isStale(current['lastHeartbeatAt'], now) ||
+      (dto.agentVersion && dto.agentVersion !== current['agentVersion']) ||
+      queueDepth !== (current['queueDepth'] ?? 0)
+    ) {
+      batch.update(agentRef, {
+        lastHeartbeatAt: nowIso,
+        ...(dto.agentVersion ? { agentVersion: dto.agentVersion } : {}),
+        queueDepth,
+        updatedAt: nowIso,
       });
+      writes++;
     }
-    await batch.commit();
+    const gates = new Map(gateList.map((gate) => [gate.id, gate]));
+    for (const device of dto.devices) {
+      const gate = gates.get(device.gateId);
+      if (!gate) continue;
+      const patch = gatePatch(gate, device, nowIso);
+      if (patch) {
+        batch.update(this.repo.gates(agent.tenantId).doc(device.gateId), patch);
+        writes++;
+      }
+    }
+    if (writes) await batch.commit();
     return { serverTime: nowIso };
   }
 
@@ -497,6 +519,54 @@ function buildAccessLog(
   };
 }
 
+type AckResult = { status: 'applied' | 'error' | 'superseded'; version: number };
+
+/** What an acknowledgement does to a sync item: the answer, and the change to store (if any). */
+function ackDecision(
+  doc: Record<string, unknown> | null,
+  agent: AgentPrincipal,
+  dto: AgentAckDto,
+  nowIso: string,
+): { result: AckResult; patch: Record<string, unknown> | null } {
+  if (!doc || doc['kind'] !== SYNC_KIND) {
+    throw new AppException(ErrorCode.GYM_SYNC_ITEM_NOT_FOUND, 'Sync item not found');
+  }
+  if (!agent.gateIds.includes(String(doc['gateId']))) {
+    throw new AppException(ErrorCode.GYM_AGENT_FORBIDDEN, 'Gate is not assigned to this agent');
+  }
+  const version = Number(doc['version']) || 0;
+  if (dto.version < version) return { result: { status: 'superseded', version }, patch: null };
+  if (dto.version > version) {
+    throw new AppException(ErrorCode.GYM_SYNC_ACK_INVALID, 'Unknown sync item version');
+  }
+  if (dto.result === 'applied') {
+    return {
+      result: { status: 'applied', version },
+      patch: { status: 'applied', appliedVersion: version, leaseUntil: null, lastError: null, replacesUserId: null, updatedAt: nowIso },
+    };
+  }
+  return {
+    result: { status: 'error', version },
+    patch: { status: 'error', lastError: (dto.error ?? 'Unknown device error').slice(0, 500), leaseUntil: null, updatedAt: nowIso },
+  };
+}
+
+/** The part of a sync item an agent needs. */
+function workItem(data: Record<string, unknown> & { id: string }) {
+  return {
+    id: data.id,
+    gateId: data['gateId'],
+    memberId: data['memberId'],
+    userId: data['userId'],
+    name: data['name'],
+    card: data['card'] ?? null,
+    validEnd: data['validEnd'] ?? null,
+    enabled: data['enabled'] === true,
+    version: data['version'],
+    replacesUserId: data['replacesUserId'] ?? null,
+  };
+}
+
 function verifyMethod(mode: string | null): string {
   const value = (mode ?? '').toLowerCase();
   // ZK Standalone SDK: 0 parola/PIN, 1 parmak izi, 2 RF kart.
@@ -524,4 +594,62 @@ function withNumericVariants(values: string[]): (string | number)[] {
 function isAlreadyExists(error: unknown): boolean {
   const record = error as { code?: unknown; message?: unknown } | null;
   return record?.code === 6 || record?.code === 'already-exists' || /ALREADY_EXISTS/i.test(String(record?.message ?? ''));
+}
+
+const AGENT_TIME_FIELDS = ['lastHeartbeatAt'] as const;
+const GATE_TIME_FIELDS = ['lastSeenAt', 'lastEventAt'] as const;
+
+/**
+ * One heartbeat as live-hub presence. Only the agent version, a gate's reachability and its error
+ * are material (persisted in the hub and signalled to the panel); times and queue depth are not.
+ */
+export function heartbeatPresence(agent: AgentPrincipal, dto: AgentHeartbeatDto, nowIso: string): PresenceEntry[] {
+  return [
+    {
+      key: `gym-agent:${agent.agentId}`,
+      fields: { lastHeartbeatAt: nowIso, queueDepth: dto.queueDepth ?? 0, ...(dto.agentVersion ? { agentVersion: dto.agentVersion } : {}) },
+      material: ['agentVersion'],
+    },
+    ...dto.devices.map((device) => ({
+      key: `gym-gate:${device.gateId}`,
+      fields: {
+        ...(device.reachable ? { lastSeenAt: nowIso } : {}),
+        reachable: device.reachable,
+        lastError: device.lastError ?? null,
+        ...(device.lastEventAt ? { lastEventAt: device.lastEventAt } : {}),
+        deviceTime: device.deviceTime ?? null,
+      },
+      material: ['reachable', 'lastError'],
+    })),
+  ];
+}
+
+/** Whether a stored "last seen" time is due for a refresh (missing, unreadable or old enough). */
+function isStale(value: unknown, now: Date | string): boolean {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isNaN(time) || new Date(now).getTime() - time >= HEARTBEAT_REFRESH_MS;
+}
+
+/**
+ * The heartbeat's changes to one gate, or null when nothing worth a write changed. A reachable
+ * device refreshes lastSeenAt once it is HEARTBEAT_REFRESH_MS old (the panel's online check needs
+ * it within ONLINE_WINDOW_MS); a new or cleared error is written at once. The last event time and
+ * the device clock ride along with those writes but do not cause one on their own.
+ */
+export function gatePatch(
+  gate: Record<string, unknown>,
+  device: { reachable: boolean; lastError?: string | null; lastEventAt?: string | null; deviceTime?: string | null },
+  nowIso: string,
+): Record<string, string | null> | null {
+  const next: Record<string, string | null> = {
+    ...(device.reachable && isStale(gate['lastSeenAt'], nowIso) ? { lastSeenAt: nowIso } : {}),
+    lastError: device.lastError ?? null,
+    lastEventAt: device.lastEventAt ?? null,
+    deviceTime: device.deviceTime ?? null,
+  };
+  const due =
+    (device.reachable && isStale(gate['lastSeenAt'], nowIso)) ||
+    (gate['lastError'] ?? null) !== next['lastError'] ||
+    ((gate['lastEventAt'] ?? null) === null && next['lastEventAt'] !== null);
+  return due ? next : null;
 }

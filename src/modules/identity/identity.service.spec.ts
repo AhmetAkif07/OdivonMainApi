@@ -1,4 +1,4 @@
-﻿import { IdentityService } from './identity.service';
+import { IdentityService } from './identity.service';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { AppException } from '../../shared/errors/app.exception';
 
@@ -149,6 +149,35 @@ describe('IdentityService.register', () => {
     expect(mail.sendVerificationEmail).toHaveBeenCalledWith(expect.objectContaining({
       module: 'farm',
       verificationLink: expect.stringContaining('https://farm.odivon.com/auth/verify-email?token='),
+    }));
+  });
+
+  it('links driving school sign-ups to driving.odivon.com and normalizes email case', async () => {
+    firebase.auth.createUser.mockResolvedValue({ uid: 'uid-ds' });
+    tenants.create.mockResolvedValue({ id: 'tenant-ds' });
+    users.createProfile.mockResolvedValue({});
+    firebase.auth.setCustomUserClaims.mockResolvedValue(undefined);
+
+    const result = await service.register({
+      email: ' InfoDriving@Odivon.com ',
+      password: 'password1',
+      tenantName: 'Odivon Kursu',
+      module: 'drivingschool',
+    });
+
+    expect(result.email).toBe('infodriving@odivon.com');
+    expect(firebase.auth.createUser).toHaveBeenCalledWith({
+      email: 'infodriving@odivon.com',
+      password: 'password1',
+    });
+    expect(users.createProfile).toHaveBeenCalledWith(expect.objectContaining({
+      email: 'infodriving@odivon.com',
+      modules: ['drivingschool'],
+    }));
+    expect(mail.sendVerificationEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: 'infodriving@odivon.com',
+      module: 'drivingschool',
+      verificationLink: expect.stringContaining('https://driving.odivon.com/auth/verify-email?token='),
     }));
   });
 
@@ -620,5 +649,25 @@ describe('IdentityService user management', () => {
     await expect(service.deactivateUser('owner-1')).rejects.toMatchObject({
       code: ErrorCode.VALIDATION_ERROR,
     });
+  });
+
+  it('rejects password change when authentication is stale', async () => {
+    const staleAuthTime = Math.floor((Date.now() - 15 * 60 * 1000) / 1000);
+    await expect(service.changePassword({ newPassword: 'new-password-123' }, staleAuthTime)).rejects.toMatchObject({
+      code: ErrorCode.SESSION_EXPIRED,
+    });
+    expect(firebase.auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('updates password and revokes refresh tokens when authentication is recent', async () => {
+    users.findByUid.mockResolvedValue({ uid: 'owner-1', tenantId: 't1', role: 'owner' });
+    const recentAuthTime = Math.floor(Date.now() / 1000);
+
+    await expect(service.changePassword({ newPassword: 'new-password-123' }, recentAuthTime)).resolves.toEqual({
+      success: true,
+      message: 'Password updated successfully',
+    });
+    expect(firebase.auth.updateUser).toHaveBeenCalledWith('owner-1', { password: 'new-password-123' });
+    expect(firebase.auth.revokeRefreshTokens).toHaveBeenCalledWith('owner-1');
   });
 });

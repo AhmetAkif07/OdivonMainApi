@@ -7,6 +7,17 @@ import { SalesSequencesService } from './sales-sequences.service';
 import { nextBusinessSlot, scoreLead } from './sales-scoring';
 import { PlatformSalesService } from './sales.service';
 
+/** A lead field by dot path, stored flat (FakeFirestore keeps update paths as keys) or nested (Mongo). */
+function leadField(doc: unknown, path: string): unknown {
+  const d = doc as Record<string, unknown> | undefined;
+  if (d && path in d) return d[path];
+  return path.split('.').reduce<unknown>((value, key) => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined), d);
+}
+
+function expectLead(doc: unknown, expected: Record<string, unknown>) {
+  expect(Object.fromEntries(Object.keys(expected).map((path) => [path, leadField(doc, path)]))).toEqual(expected);
+}
+
 const admin = { uid: 'admin1', email: 'admin@odivon.com' } as never;
 const audit = { record: jest.fn(async () => undefined) };
 
@@ -98,16 +109,16 @@ describe('consent and tracking', () => {
     const demoIndex = offer.links.indexOf(`https://mainapi.odivon.com/api/v1/public/sales/o/${offer.publicToken}/demo`);
     await expect(assistant.recordClick(offer.publicToken, demoIndex)).resolves.toContain('/demo');
     await expect(assistant.recordClick(offer.publicToken, 99)).resolves.toBe('https://odivon.com');
-    expect(db.docs.get('aiLeads/a')).toHaveProperty(['pipeline.lastClickAt']);
+    expect(leadField(db.docs.get('aiLeads/a'), 'pipeline.lastClickAt')).toBeDefined();
 
     await assistant.requestDemo(offer.publicToken, { name: 'Ayşe <b>', phone: '0532 111 22 33', when: 'Salı' });
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'demo', 'pipeline.contact.contactName': 'Ayşe b' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'demo', 'pipeline.contact.contactName': 'Ayşe b' });
     expect(activities(db).find((x) => x.type === 'demo')?.text).toContain('Tel: 0532 111 22 33');
 
     await expect(assistant.unsubscribe('bad-token-xxxx')).resolves.toEqual({ ok: false, leadName: null });
     await assistant.unsubscribe(offer.publicToken);
     expect(await consent.suppressed(['a@fit.com'])).toEqual(new Set(['a@fit.com']));
-    expect(db.docs.get('aiLeads/a')).toHaveProperty(['pipeline.optedOut']);
+    expect(leadField(db.docs.get('aiLeads/a'), 'pipeline.optedOut')).toBeDefined();
   });
 });
 
@@ -120,11 +131,11 @@ describe('sales assistant', () => {
     const r = await assistant.logReply({ leadId: 'a', channel: 'whatsapp', text: 'Fiyat nedir?' }, admin);
     expect(r.aiUsed).toBe(false);
     expect(r.analysis.intent).toBe('price_question');
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'replied' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'replied' });
     expect(activities(db).some((x) => x.type === 'followup' && !x.done)).toBe(true);
 
     await assistant.logReply({ leadId: 'a', channel: 'whatsapp', text: 'Mesaj atmayın lütfen' }, admin);
-    expect(db.docs.get('aiLeads/a')).toMatchObject({ 'pipeline.status': 'ignored' });
+    expectLead(db.docs.get('aiLeads/a'), { 'pipeline.status': 'ignored' });
     expect(await consent.suppressed(['+905321112233'])).toEqual(new Set(['+905321112233']));
   });
 
@@ -293,5 +304,55 @@ describe('call prep and weekly report', () => {
       delete process.env.SALES_REPORT_EMAIL;
     }
     expect((await reports.list())[0]).toMatchObject({ id: '2026-11-09', headline: 'İyi hafta' });
+  });
+});
+
+describe('AI provider', () => {
+  const env = { ...process.env };
+  afterEach(() => {
+    process.env = { ...env };
+    jest.restoreAllMocks();
+  });
+
+  it('prefers Gemini when GEMINI_API_KEY is set and parses its JSON answer', async () => {
+    process.env.GEMINI_API_KEY = 'g-key';
+    process.env.ANTHROPIC_API_KEY = 'a-key';
+    delete process.env.SALES_AI_PROVIDER;
+    const ai = new SalesAiService();
+    expect(ai.provider()).toBe('gemini');
+    expect(ai.model()).toBe('gemini-3.8-flash');
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n{"subject":"S","body":"B","notes":"N"}\n```' }] } }] }), { status: 200 }),
+    );
+    const out = await ai.compose({ channel: 'email', kind: 'offer', leadSummary: 'Ad: Fit', productFacts: null, priceText: null, history: null, baseTemplate: null, instructions: null });
+    expect(out).toEqual({ subject: 'S', body: 'B', notes: 'N' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain('/models/gemini-3.8-flash:generateContent');
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('g-key');
+    expect(JSON.parse(init.body as string).generationConfig).toMatchObject({ responseMimeType: 'application/json', responseJsonSchema: { type: 'object' } });
+
+    process.env.SALES_AI_PROVIDER = 'anthropic';
+    expect(ai.provider()).toBe('anthropic');
+  });
+
+  it('retries without the schema on 400 and reports the free-tier limit on 429', async () => {
+    process.env.GEMINI_API_KEY = 'g-key';
+    const ai = new SalesAiService();
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('bad schema', { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response('quota', { status: 429 }));
+    await expect(ai.json('x', { type: 'object' })).resolves.toEqual({ a: 1 });
+    const second = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+    expect(second.generationConfig.responseJsonSchema).toBeUndefined();
+    expect(second.contents[0].parts[0].text).toContain('JSON şemasına');
+    await expect(ai.json('x', { type: 'object' })).rejects.toThrow('ücretsiz kullanım sınırı');
+  });
+
+  it('is not configured without any key', () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    expect(new SalesAiService().configured()).toBe(false);
   });
 });

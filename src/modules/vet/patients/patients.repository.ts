@@ -20,6 +20,7 @@ import { CreatePatientDto } from './dto/create-patient.dto';
 import { ListPatientsQueryDto } from './dto/list-patients.query.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { Patient } from './entities/patient.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class PatientsRepository {
@@ -144,7 +145,7 @@ export class PatientsRepository {
   }
 
   async collect(query: ListPatientsQueryDto): Promise<Patient[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     let items = snapshot.docs
       .map((doc) => doc.data() as Patient)
       .filter((patient) => !isDeleted(patient))

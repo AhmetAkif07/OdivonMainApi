@@ -15,6 +15,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateAgendaDto, UpdateAgendaDto } from './agenda.dto';
 import { AgendaItem } from './agenda.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 /** Firestore allows 500 writes per batch. */
 const BATCH_SIZE = 400;
@@ -119,7 +120,7 @@ export class AgendaRepository {
   }
 
   async collect(): Promise<AgendaItem[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as AgendaItem)
       .filter((item) => !isDeleted(item))
@@ -128,7 +129,7 @@ export class AgendaRepository {
 
   /** Items of a series by occurrence order; deleted ones only when asked (to find the last index). */
   async seriesItems(seriesId: string, includeDeleted = false): Promise<AgendaItem[]> {
-    const snapshot = await this.collection().where('seriesId', '==', seriesId).get();
+    const snapshot = await liveSnapshot(this.collection(), (q) => q.where('seriesId', '==', seriesId));
     return snapshot.docs
       .map((doc) => doc.data() as AgendaItem)
       .filter((item) => includeDeleted || !isDeleted(item))

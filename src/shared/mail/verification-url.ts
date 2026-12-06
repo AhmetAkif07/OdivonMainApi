@@ -7,7 +7,7 @@ export function verificationUrl(module: ProductModule, token: string): string {
       process.env.APP_URL_DRIVINGSCHOOL?.trim() ||
       (process.env.NODE_ENV === 'development'
         ? 'http://localhost:4200'
-        : 'https://drivingschool.odivon.com');
+        : 'https://driving.odivon.com');
     return `${url.replace(/\/+$/, '')}/auth/verify-email?token=${encodeURIComponent(token)}`;
   }
   if (module === 'rentacar') {

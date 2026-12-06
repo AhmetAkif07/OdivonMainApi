@@ -310,9 +310,14 @@ export class GymStockService {
     return (await this.store.list<Doc>(TENANT_COLLECTION.gymShopProducts)) as unknown as StockProduct[];
   }
 
+  /** Only the order's products, read by id (not the whole product list). */
   private async productMap(ids: string[]) {
-    const wanted = new Set(ids);
-    const products = (await this.products()).filter((product) => wanted.has(product.id));
+    const unique = [...new Set(ids)].filter(Boolean);
+    const collection = this.store.collection(TENANT_COLLECTION.gymShopProducts);
+    const snapshots = unique.length ? await collection.firestore.getAll(...unique.map((id) => collection.doc(id))) : [];
+    const products = snapshots
+      .map((snapshot) => (snapshot.exists ? (snapshot.data() as Doc) : null))
+      .filter((product): product is Doc => !!product && !isDeleted(product)) as unknown as StockProduct[];
     const map = new Map(products.map((product) => [product.id, product]));
     const missing = ids.find((id) => !map.has(id));
     if (missing) {

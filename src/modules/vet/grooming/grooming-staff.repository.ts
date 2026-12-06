@@ -10,6 +10,7 @@ import {
 } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { GroomingStaff } from './entities/grooming-appointment.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class GroomingStaffRepository {
@@ -25,7 +26,7 @@ export class GroomingStaffRepository {
   }
 
   async list(): Promise<GroomingStaff[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as GroomingStaff)
       .filter((item) => !isDeleted(item))

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { MailService } from '../../shared/mail/mail.service';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 export interface ApmNotificationAppointment {
   id: string;
@@ -63,10 +64,9 @@ export class ApmNotificationsService {
     message: { title: string; body: string; data: Record<string, string> },
     appointmentId?: string,
   ): Promise<void> {
-    const snapshot = await this.firebase.db
-      .collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.apmDeviceTokens))
-      .where('audience', '==', audience)
-      .get();
+    const snapshot = await liveSnapshot(this.firebase.db.collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.apmDeviceTokens)), (q) =>
+      q.where('audience', '==', audience),
+    );
     const tokens = snapshot.docs
       .map((doc) => doc.data())
       .filter((doc) => !doc['deletedAt'] && (!appointmentId || doc['appointmentId'] === appointmentId))

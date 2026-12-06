@@ -19,6 +19,7 @@ import {
   touchBaseFields,
 } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export type BeautyDoc = Record<string, unknown> & {
   id: string;
@@ -249,13 +250,15 @@ export class BeautyStore {
     query: { branchId?: string; status?: string; search?: string; limit?: number },
   ) {
     const config = this.assertPermission(resource, 'view');
-    let ref: Query = this.collection(config.collection);
     const scope = await this.scopeConstraint(resource);
-    if (scope) ref = ref.where(scope.field, '==', scope.value);
-    if (query.branchId) ref = ref.where('branchId', '==', query.branchId);
-    else if (query.status) ref = ref.where('status', '==', query.status);
-    ref = ref.limit(Math.min(query.limit ?? 50, 200));
-    const snapshot = await ref.get();
+    // Equality filters only, so deleted rows are excluded in the query without a composite index.
+    const snapshot = await liveSnapshot(this.collection(config.collection), (base) => {
+      let ref: Query = base;
+      if (scope) ref = ref.where(scope.field, '==', scope.value);
+      if (query.branchId) ref = ref.where('branchId', '==', query.branchId);
+      else if (query.status) ref = ref.where('status', '==', query.status);
+      return ref.limit(Math.min(query.limit ?? 50, 200));
+    });
     const needle = query.search?.trim().toLocaleLowerCase('tr');
     return snapshot.docs
       .map((item) => ({ id: item.id, ...item.data() }) as BeautyDoc)

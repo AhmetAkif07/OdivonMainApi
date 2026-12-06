@@ -194,6 +194,14 @@ export class GymCommerceService {
     return this.store.page<Doc>(TENANT_COLLECTION.gymShopProducts, query);
   }
 
+  productChanges(since: string) {
+    return this.store.changes<Doc>(TENANT_COLLECTION.gymShopProducts, since);
+  }
+
+  saleChanges(since: string) {
+    return this.store.changes<Doc>(TENANT_COLLECTION.gymShopSales, since);
+  }
+
   createProduct(dto: GymRecordDto) {
     return this.store.create(TENANT_COLLECTION.gymShopProducts, {
       ...dto,
@@ -714,6 +722,10 @@ export class GymCommerceService {
     return this.store.page<Doc>(TENANT_COLLECTION.gymAccountingEntries, query);
   }
 
+  accountingChanges(since: string) {
+    return this.store.changes<Doc>(TENANT_COLLECTION.gymAccountingEntries, since);
+  }
+
   createAccounting(dto: GymRecordDto) {
     return this.store.create(TENANT_COLLECTION.gymAccountingEntries, {
       ...dto,
@@ -759,12 +771,25 @@ export class GymCommerceService {
 
 
   async getExpenseAnalytics(query: { startDate?: string; endDate?: string; branchId?: string }) {
-    const entries = await this.store.list<Doc>(TENANT_COLLECTION.gymAccountingEntries);
-    const categories = await this.store.list<Doc>(TENANT_COLLECTION.gymAccountingCategories);
-
     const now = new Date();
     const startStr = query.startDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
     const endStr = query.endDate || now.toISOString().slice(0, 10);
+
+    // Only the entries the answer uses: the asked range and the 6-month trend (not every entry).
+    const trendStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const trendFrom = `${trendStart.getFullYear()}-${String(trendStart.getMonth() + 1).padStart(2, '0')}-01`;
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const trendTo = `${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}-01`;
+    const afterEnd = new Date(Date.parse(`${endStr}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+    const [entries, categories] = await Promise.all([
+      this.store.listBetweenAny<Doc>(
+        TENANT_COLLECTION.gymAccountingEntries,
+        ['entryDate', 'createdAt'],
+        startStr < trendFrom ? startStr : trendFrom,
+        afterEnd > trendTo ? afterEnd : trendTo,
+      ),
+      this.store.list<Doc>(TENANT_COLLECTION.gymAccountingCategories),
+    ]);
 
     const categoryMap = new Map<string, string>();
     for (const cat of categories) {

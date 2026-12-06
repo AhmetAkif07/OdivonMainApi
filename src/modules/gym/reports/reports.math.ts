@@ -84,14 +84,7 @@ export interface HourlyOccupancy {
 
 /** Entries per weekday × hour between `from` and `to` (gym-local days, inclusive). */
 export function hourlyOccupancy(events: AccessEvent[], from: string, to: string, openHours?: [number, number]): HourlyOccupancy {
-  const counts = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
-  const weekdayDays = new Array<number>(7).fill(0);
-  let days = 0;
-  for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += DAY_MS) {
-    weekdayDays[localParts(new Date(t).toISOString()).weekday] += 1;
-    days += 1;
-  }
-  let totalEntries = 0;
+  const counts = emptyHourCounts();
   for (const e of events) {
     if (!isEntry(e)) continue;
     const at = eventTime(e);
@@ -99,8 +92,25 @@ export function hourlyOccupancy(events: AccessEvent[], from: string, to: string,
     const p = localParts(at);
     if (p.day < from || p.day > to) continue;
     counts[p.weekday][p.hour] += 1;
-    totalEntries += 1;
   }
+  return hourlyFromCounts(counts, from, to, openHours);
+}
+
+/** A 7 (weekday, 0 = Monday) × 24 (hour) grid of zeros. */
+export const emptyHourCounts = () => Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
+
+/** Weekday (0 = Monday) of a calendar day `YYYY-MM-DD`. */
+export const weekdayOf = (day: string) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+
+/** The hourly report from entry counts per weekday × hour that fell inside `from`..`to`. */
+export function hourlyFromCounts(counts: number[][], from: string, to: string, openHours?: [number, number]): HourlyOccupancy {
+  const weekdayDays = new Array<number>(7).fill(0);
+  let days = 0;
+  for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += DAY_MS) {
+    weekdayDays[localParts(new Date(t).toISOString()).weekday] += 1;
+    days += 1;
+  }
+  const totalEntries = counts.reduce((sum, row) => sum + row.reduce((a, b) => a + b, 0), 0);
   const round = (n: number) => Math.round(n * 10) / 10;
   const averages = counts.map((row, wd) => row.map((c) => (weekdayDays[wd] ? round(c / weekdayDays[wd]) : 0)));
   const hourly = Array.from({ length: 24 }, (_, h) => round(days ? counts.reduce((s, row) => s + row[h], 0) / days : 0));

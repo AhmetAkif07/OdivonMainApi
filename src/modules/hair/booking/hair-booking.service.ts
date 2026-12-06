@@ -17,6 +17,7 @@ import { HairDoc, HairSettingsDoc, HairStore } from '../shared/hair-store';
 import { dateIdInTz } from '../shared/hair-time';
 import { live, num, str } from '../shared/hair-tx';
 import { PublicBookAppointmentDto, PublicOtpRequestDto } from './booking.dto';
+import { RecordStore } from '../../../shared/ops-db/record-store';
 
 /** How far ahead customers may book online. */
 const MAX_DAYS_AHEAD = 90;
@@ -26,6 +27,10 @@ const MAX_BOOKINGS_PER_PHONE_PER_DAY = 3;
 const MAX_BOOKINGS_PER_IP_PER_DAY = 10;
 const MAX_OTP_PER_IP_PER_DAY = 10;
 const MAX_OTP_PER_PHONE_PER_DAY = 5;
+/** A booking code row (D1 or Firestore). */
+type OtpDoc = Record<string, unknown> & { id: string };
+const liveRow = (row: OtpDoc | null): OtpDoc | null => (row && !row['deletedAt'] ? row : null);
+
 const OTP_RESEND_SECONDS = 60;
 const OTP_TTL_SECONDS = 300;
 const OTP_MAX_ATTEMPTS = 5;
@@ -186,9 +191,7 @@ export class HairBookingService {
       await this.countClient('otp', clientIp, timeZone, MAX_OTP_PER_IP_PER_DAY);
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       const today = dateIdInTz(timeZone);
-      const ref = this.store.ref(TENANT_COLLECTION.hairBookingOtps, phone);
-      await this.store.runTransaction(async (tx) => {
-        const current = live(await tx.get(ref));
+      const next = (current: OtpDoc | null): OtpDoc => {
         const sentToday = current && current['day'] === today ? num(current['sentToday']) : 0;
         const waited = current ? (Date.now() - Date.parse(str(current['sentAt']))) / 1000 : Infinity;
         if (waited < OTP_RESEND_SECONDS) {
@@ -196,7 +199,7 @@ export class HairBookingService {
         }
         if (sentToday >= MAX_OTP_PER_PHONE_PER_DAY) throw bookingLimit('Bu numaraya bugün çok fazla kod gönderildi.');
         const now = new Date();
-        tx.set(ref, {
+        return {
           id: phone,
           codeHash: hashToken(`${phone}:${code}`),
           attempts: 0,
@@ -205,8 +208,16 @@ export class HairBookingService {
           sentAt: now.toISOString(),
           expiresAt: new Date(now.getTime() + OTP_TTL_SECONDS * 1000).toISOString(),
           deletedAt: null,
+        };
+      };
+      // D1 (kept a day); Firestore only without it.
+      const inD1 = await this.otps().update<OtpDoc, void>(this.store.tenantId(), phone, (current) => ({ next: next(liveRow(current)), result: undefined }));
+      if (!inD1) {
+        const ref = this.store.ref(TENANT_COLLECTION.hairBookingOtps, phone);
+        await this.store.runTransaction(async (tx) => {
+          tx.set(ref, next(live(await tx.get(ref))));
         });
-      });
+      }
       const sent = await this.sms.send({
         to: phone,
         text: `${salon.tenantName} randevu doğrulama kodunuz: ${code}. Kod ${OTP_TTL_SECONDS / 60} dakika geçerlidir.`,
@@ -357,6 +368,11 @@ export class HairBookingService {
     });
   }
 
+  /** Booking codes in D1, deleted by the retention job a day after they were sent. */
+  private otps() {
+    return new RecordStore(this.store, { collection: TENANT_COLLECTION.hairBookingOtps, keepDays: 1 });
+  }
+
   private otpRequired(salon: SalonContext): boolean {
     return salon.settings.requireBookingOtp === true && this.sms.isConfigured();
   }
@@ -364,18 +380,26 @@ export class HairBookingService {
   /** Checks and consumes the booking code; wrong codes count towards OTP_MAX_ATTEMPTS. */
   private async consumeOtp(phone: string, code: string | undefined) {
     if (!code) throw new AppException(ErrorCode.OTP_REQUIRED, 'Telefonunuza gönderilen doğrulama kodunu girin.');
-    const ref = this.store.ref(TENANT_COLLECTION.hairBookingOtps, phone);
-    const outcome = await this.store.runTransaction(async (tx) => {
-      const current = live(await tx.get(ref));
-      if (!current || str(current['expiresAt']) < new Date().toISOString()) return 'expired' as const;
-      if (num(current['attempts']) >= OTP_MAX_ATTEMPTS) return 'locked' as const;
+    const decide = (current: OtpDoc | null) => {
+      if (!current || str(current['expiresAt']) < new Date().toISOString()) return { result: 'expired' as const };
+      if (num(current['attempts']) >= OTP_MAX_ATTEMPTS) return { result: 'locked' as const };
       if (!sameHash(str(current['codeHash']), hashToken(`${phone}:${code}`))) {
-        tx.update(ref, { attempts: num(current['attempts']) + 1 });
-        return 'wrong' as const;
+        return { next: { ...current, attempts: num(current['attempts']) + 1 }, result: 'wrong' as const };
       }
-      tx.delete(ref);
-      return 'ok' as const;
-    });
+      return { next: null, result: 'ok' as const };
+    };
+    const inD1 = await this.otps().update<OtpDoc, 'expired' | 'locked' | 'wrong' | 'ok'>(this.store.tenantId(), phone, (current) =>
+      decide(liveRow(current)),
+    );
+    const ref = this.store.ref(TENANT_COLLECTION.hairBookingOtps, phone);
+    const outcome =
+      inD1?.result ??
+      (await this.store.runTransaction(async (tx) => {
+        const { next, result } = decide(live(await tx.get(ref)));
+        if (next === null) tx.delete(ref);
+        else if (next) tx.set(ref, next);
+        return result;
+      }));
     const messages = {
       expired: 'Doğrulama kodunun süresi doldu, yeni kod isteyin.',
       locked: 'Çok fazla hatalı deneme yapıldı, yeni kod isteyin.',

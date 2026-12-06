@@ -23,6 +23,7 @@ export class HairNotificationsService {
   async list(query: HairListQueryDto) {
     const actor = await this.store.actorOrThrow();
     return this.store.list(TENANT_COLLECTION.hairNotifications, {
+      source: await this.store.notificationRows(),
       equals: { type: query.type },
       match: (item) =>
         item['kind'] !== SMS_LOG_KIND &&
@@ -36,8 +37,9 @@ export class HairNotificationsService {
   }
 
   /** SMS attempts recorded by HairSmsService (`kind: smsLog`). */
-  smsLog(query: HairListQueryDto) {
+  async smsLog(query: HairListQueryDto) {
     return this.store.list(TENANT_COLLECTION.hairNotifications, {
+      source: await this.store.notificationRows(),
       dateField: 'createdAt',
       from: query.from,
       to: query.to,
@@ -50,12 +52,16 @@ export class HairNotificationsService {
 
   async markRead(id: string) {
     const actor = await this.store.actorOrThrow();
-    const item = await this.store.getOrThrow(TENANT_COLLECTION.hairNotifications, id, NOT_FOUND);
+    const rows = await this.store.notificationRows();
+    const item = rows ? rows.find((row) => row.id === id) : await this.store.find(TENANT_COLLECTION.hairNotifications, id);
+    if (!item) throw hairNotFound(NOT_FOUND);
     if (!this.visibleTo(actor, item)) throw hairNotFound(NOT_FOUND);
     if (item['readAt']) return item;
     const readAt = new Date().toISOString();
-    await this.store.doc(TENANT_COLLECTION.hairNotifications, id).update({ readAt, readBy: actor.userId });
-    return { ...item, readAt, readBy: actor.userId };
+    const updated = { ...item, readAt, readBy: actor.userId };
+    if (rows) await this.store.notifications.put(this.store.tenantId(), updated);
+    else await this.store.doc(TENANT_COLLECTION.hairNotifications, id).update({ readAt, readBy: actor.userId });
+    return updated;
   }
 
   async send(dto: SendHairNotificationDto) {
@@ -64,7 +70,7 @@ export class HairNotificationsService {
     if (dto.customerId) {
       await this.store.getOrThrow(TENANT_COLLECTION.hairCustomers, dto.customerId, 'Müşteri bulunamadı.');
     }
-    return this.store.create(TENANT_COLLECTION.hairNotifications, 'hairNotifications', {
+    return this.store.createNotification('hairNotifications', {
       recipientId: dto.recipientId ?? null,
       customerId: dto.customerId,
       branchId: dto.branchId,
@@ -81,7 +87,7 @@ export class HairNotificationsService {
   /** Best-effort in-app broadcast to a branch's staff (low stock, online booking …); never throws. */
   async notifyStaff(input: { branchId?: string | null; type: string; title: string; body: string; link?: string }) {
     try {
-      await this.store.create(TENANT_COLLECTION.hairNotifications, 'hairNotifications', {
+      await this.store.createNotification('hairNotifications', {
         recipientId: null,
         branchId: input.branchId ?? null,
         type: input.type,

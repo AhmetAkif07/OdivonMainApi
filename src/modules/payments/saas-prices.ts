@@ -23,6 +23,18 @@ export const SAAS_PRODUCT_PRICES: Record<string, Record<string, { monthly: numbe
     pro: { monthly: FARM_PLANS.pro.monthlyPrice, yearly: FARM_PLANS.pro.yearlyPrice },
     enterprise: { monthly: FARM_PLANS.enterprise.monthlyPrice, yearly: FARM_PLANS.enterprise.yearlyPrice },
   },
+  // OdivonDiet packages (Başlangıç / Profesyonel / Klinik = enterprise); yearly = 10 months.
+  diet: {
+    starter: { monthly: 499, yearly: 4992 },
+    pro: { monthly: 999, yearly: 9996 },
+    enterprise: { monthly: 1999, yearly: 19992 },
+  },
+  // Odivon Driving School (MTSK) packages; yearly = ~20% discount (12 * discounted monthly).
+  drivingschool: {
+    starter: { monthly: 1490, yearly: 14280 },
+    pro: { monthly: 2790, yearly: 26280 },
+    enterprise: { monthly: 4990, yearly: 47880 },
+  },
 };
 
 /** Default display names; the platform panel can rename a plan (see modules/saas-pricing). */

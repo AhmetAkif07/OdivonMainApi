@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { createBaseFields } from '../../../shared/firestore/base-document';
@@ -55,8 +56,13 @@ export class SalesSequencesService {
     return this.firebase.db.collection(ROOT_COLLECTION.salesEnrollments);
   }
 
+  /** Faz 3.2: aiLeads in MongoDB Atlas when configured, otherwise Firestore (see shared/ai-data). */
+  private get aiData() {
+    return aiStore(this.firebase.db);
+  }
+
   private leads() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiLeads);
+    return this.aiData.collection('aiLeads');
   }
 
   private activities() {
@@ -133,7 +139,7 @@ export class SalesSequencesService {
     const now = new Date().toISOString();
     await ref.update({ deletedAt: now, active: false, updatedAt: now });
     const active = await this.enrollments().where('sequenceId', '==', id).get();
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     for (const e of active.docs) if (e.data().status === 'active') batch.update(e.ref, { status: 'stopped', stopReason: 'Dizi silindi', nextRunAt: null, updatedAt: now });
     await batch.commit();
     await this.record(admin, 'SALES_SEQUENCE_DELETED', id, {});
@@ -147,12 +153,12 @@ export class SalesSequencesService {
     if (!seqSnap.exists || !seq || seq.deletedAt) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Dizi bulunamadı');
     if (!seq.active) throw new AppException(ErrorCode.CRM_INVALID_STATE, 'Dizi pasif');
     const ids = [...new Set(leadIds)].slice(0, 200);
-    const leadSnaps = await this.firebase.db.getAll(...ids.map((x) => this.leads().doc(x)));
+    const leadSnaps = await this.aiData.getAll(...ids.map((x) => this.leads().doc(x)));
     const existing = await this.enrollments().where('sequenceId', '==', id).get();
     const activeLeads = new Set(existing.docs.filter((e) => e.data().status === 'active').map((e) => e.data().leadId));
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     let enrolled = 0;
     const skipped: { leadId: string; reason: string }[] = [];
     for (const s of leadSnaps) {

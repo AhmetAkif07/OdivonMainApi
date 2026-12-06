@@ -174,7 +174,7 @@ export class GymMemberRecordsService {
     const end = start + duration * 60_000;
     const trainerId = item['trainerId'] ?? null;
     if (trainerId) {
-      const existing = await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
+      const existing = await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'trainerId', String(trainerId));
       const conflict = existing.some((other) => {
         if (other.id === id || other['trainerId'] !== trainerId || other['status'] === 'cancelled') return false;
         const otherStart = new Date(String(other['appointmentTime'])).getTime();
@@ -197,7 +197,8 @@ export class GymMemberRecordsService {
 
   private async mine(collection: string) {
     const userId = this.store.userId();
-    return (await this.store.list<Doc>(collection)).filter((item) => item['userId'] === userId);
+    // Only this member's rows (an equality filter), not the whole collection.
+    return (await this.store.listBy<Doc>(collection, 'userId', userId)).filter((item) => item['userId'] === userId);
   }
 
   private async own(collection: string, id: string, code: ErrorCode, message: string) {

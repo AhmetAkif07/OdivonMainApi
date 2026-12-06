@@ -4,8 +4,11 @@ import type { Transporter } from 'nodemailer';
 import * as tls from 'tls';
 import { runInBackground } from '../http/background';
 import {
+  buildDietPortalInviteEmail,
   buildModuleWelcomeEmail,
   buildStaffInviteEmail,
+  DietPortalInviteInput,
+  escapeHtml,
   ModuleWelcomeInput,
   StaffInviteInput,
   WelcomeModule,
@@ -64,6 +67,7 @@ export interface SendDailyCloseEmailInput {
 
 export type SendModuleWelcomeInput = Omit<ModuleWelcomeInput, 'loginUrl'>;
 export type SendStaffInviteInput = Omit<StaffInviteInput, 'loginUrl'>;
+export type SendDietPortalInviteInput = Omit<DietPortalInviteInput, 'loginUrl'>;
 
 @Injectable()
 export class MailService {
@@ -378,6 +382,29 @@ export class MailService {
     }
   }
 
+  /**
+   * OdivonDiet client portal invitation with a set-password link. Awaited by the caller so the panel
+   * can say whether the mail went out; resolves false (never throws) when sending is not possible.
+   */
+  async sendDietPortalInvite(input: SendDietPortalInviteInput): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Danışan portal daveti gönderilemedi (${input.to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    try {
+      const { brand, subject, html } = buildDietPortalInviteEmail({ ...input, loginUrl: dietPortalLoginUrl() });
+      const info = await this.sendMessage({ from: { name: brand, address: fromAddress() }, to: input.to, subject, html });
+      this.logger.log(`Danışan portal daveti gönderildi: ${input.to} (MessageId: ${info.messageId})`);
+      return true;
+    } catch (error: any) {
+      this.logger.error(`Danışan portal daveti gönderim hatası (${input.to}): ${error?.message || error}`);
+      return false;
+    }
+  }
+
   sendVerificationEmail(input: SendVerificationEmailInput): Promise<boolean> {
     return runInBackground(this.deliverVerificationEmail(input));
   }
@@ -394,12 +421,33 @@ export class MailService {
     }
 
     const brand = input.module === 'gym' ? 'OdivonGYM' : MODULE_VERIFICATION_NAMES[input.module];
-    const tenantLabel = input.module === 'gym' ? 'Salon Adı' : input.module === 'vet' ? 'Klinik Adı' : input.module === 'farm' ? 'Çiftlik Adı' : 'İşletme Adı';
-    const accountDescription = input.module === 'gym' ? 'spor salonunuz' : input.module === 'vet' ? 'kliniğiniz' : input.module === 'farm' ? 'çiftliğiniz' : 'işletmeniz';
+    const tenantLabel =
+      input.module === 'gym'
+        ? 'Salon Adı'
+        : input.module === 'vet'
+          ? 'Klinik Adı'
+          : input.module === 'farm'
+            ? 'Çiftlik Adı'
+            : input.module === 'drivingschool'
+              ? 'Kurs Adı'
+              : 'İşletme Adı';
+    const accountDescription =
+      input.module === 'gym'
+        ? 'spor salonunuz'
+        : input.module === 'vet'
+          ? 'kliniğiniz'
+          : input.module === 'farm'
+            ? 'çiftliğiniz'
+            : input.module === 'drivingschool'
+              ? 'sürücü kursunuz'
+              : 'işletmeniz';
     const from = { name: brand, address: fromAddress() };
-    const recipientName = input.displayName?.trim() || 'İşletme Yöneticisi';
-    const tenantName = input.tenantName.trim();
-    const subject = `${brand} Hesabınızı Doğrulayın ✉️ (${tenantName})`;
+    const rawTenantName = input.tenantName.replace(/[\r\n]+/g, ' ').trim();
+    const recipientName = escapeHtml(input.displayName?.trim() || 'İşletme Yöneticisi');
+    const tenantName = escapeHtml(rawTenantName);
+    const recipientEmail = escapeHtml(input.to);
+    const safeLink = escapeHtml(input.verificationLink);
+    const subject = `${brand} Hesabınızı Doğrulayın ✉️ (${rawTenantName})`;
 
     const html = `
 <!DOCTYPE html>
@@ -458,7 +506,7 @@ export class MailService {
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; color: #94a3b8;">Yönetici E-posta:</td>
-                        <td style="padding: 6px 0; font-weight: 700; color: #ffffff; text-align: right;">${input.to}</td>
+                        <td style="padding: 6px 0; font-weight: 700; color: #ffffff; text-align: right;">${recipientEmail}</td>
                       </tr>
                       <tr>
                         <td style="padding: 6px 0; color: #94a3b8;">Bağlantı Geçerliliği:</td>
@@ -473,7 +521,7 @@ export class MailService {
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom: 28px;">
                 <tr>
                   <td align="center">
-                    <a href="${input.verificationLink}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 16px 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(99,102,241,0.4); text-transform: uppercase; letter-spacing: 0.5px;">
+                    <a href="${safeLink}" target="_blank" style="display: inline-block; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%); color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 16px 40px; border-radius: 12px; box-shadow: 0 10px 25px rgba(99,102,241,0.4); text-transform: uppercase; letter-spacing: 0.5px;">
                       E-Posta Adresimi Doğrula →
                     </a>
                   </td>
@@ -484,7 +532,7 @@ export class MailService {
                 Buton çalışmıyorsa aşağıdaki bağlantıyı kopyalayıp tarayıcınızın adres çubuğuna yapıştırabilirsiniz:
               </p>
               <p style="margin: 0 0 24px; font-size: 11px; word-break: break-all; color: #818cf8; background-color: #0b1120; padding: 10px 14px; border-radius: 8px; border: 1px solid #1e293b;">
-                <a href="${input.verificationLink}" style="color: #818cf8; text-decoration: underline;">${input.verificationLink}</a>
+                <a href="${safeLink}" style="color: #818cf8; text-decoration: underline;">${safeLink}</a>
               </p>
 
               <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 1.5; text-align: center;">
@@ -1149,6 +1197,128 @@ export class MailService {
       return false;
     }
   }
+
+  /**
+   * Notifies the Odivon sales team about a new Driving School demo request and sends
+   * an automatic confirmation email to the requester.
+   */
+  async sendDrivingSchoolDemoNotification(input: {
+    schoolName: string;
+    contactName: string;
+    email: string;
+    phone?: string;
+    note?: string;
+    lang?: string;
+  }): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`DrivingSchool demo bildirimi gönderilemedi (${input.email}): e-posta sağlayıcısı yok.`);
+        return false;
+      }
+    }
+    const salesTo = process.env.SALES_NOTIFICATION_EMAIL?.trim() || fromAddress();
+    const school = escapeHtml(input.schoolName);
+    const contact = escapeHtml(input.contactName);
+    const email = escapeHtml(input.email);
+    const phone = escapeHtml(input.phone || 'Belirtilmedi');
+    const note = escapeHtml(input.note || 'Not bırakılmadı');
+
+    const adminHtml = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;background:#0f172a;color:#e2e8f0;padding:28px;border-radius:16px;">
+        <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:1.4px;color:#818cf8;text-transform:uppercase;">ODIVON DRIVING SCHOOL · YENİ DEMO TALEBİ</p>
+        <h2 style="margin:10px 0 18px;color:#ffffff;font-size:20px;">${school}</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
+          <tr><td style="padding:8px 0;color:#94a3b8;">Yetkili:</td><td style="padding:8px 0;font-weight:700;color:#fff;">${contact}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">E-posta:</td><td style="padding:8px 0;font-weight:700;color:#a5b4fc;">${email}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Telefon:</td><td style="padding:8px 0;font-weight:700;color:#fff;">${phone}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Dil:</td><td style="padding:8px 0;color:#cbd5e1;">${escapeHtml(input.lang || 'tr')}</td></tr>
+        </table>
+        <div style="margin-top:16px;padding:14px;background:#1e293b;border-left:3px solid #6366f1;border-radius:8px;font-size:13px;color:#cbd5e1;">
+          <strong>Not:</strong> ${note}
+        </div>
+      </div>
+    `;
+
+    const confirmHtml = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;color:#0f172a;padding:28px;border:1px solid #e2e8f0;border-radius:16px;">
+        <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:1.4px;color:#4f46e5;text-transform:uppercase;">ODIVON DRIVING SCHOOL</p>
+        <h2 style="margin:10px 0 12px;font-size:20px;">Demo talebinizi aldık, ${contact}!</h2>
+        <p style="font-size:14px;line-height:1.6;color:#475569;">
+          <strong>${school}</strong> için oluşturduğunuz demo ve kurulum talebi ekibimize ulaştı. En geç 1 iş günü içinde sizinle iletişime geçeceğiz.
+        </p>
+        <p style="margin-top:16px;">
+          <a href="https://driving.odivon.com/auth/login?mode=register" style="display:inline-block;background:#4f46e5;color:#ffffff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px;">
+            14 Günlük Ücretsiz Denemeyi Hemen Başlat →
+          </a>
+        </p>
+      </div>
+    `;
+
+    try {
+      await this.sendMessage({
+        from: { name: 'Odivon Driving School', address: fromAddress() },
+        to: salesTo,
+        subject: `[Demo Talebi] ${input.schoolName} — ${input.contactName}`,
+        html: adminHtml,
+      });
+      await this.sendMessage({
+        from: { name: 'Odivon Driving School', address: fromAddress() },
+        to: input.email,
+        subject: 'Odivon Driving School — Demo Talebiniz Alındı',
+        html: confirmHtml,
+      }).catch((err) => this.logger.warn(`Demo onay maili gönderilemedi (${input.email}): ${err}`));
+      return true;
+    } catch (error) {
+      this.logger.error(`DrivingSchool demo bildirimi hatası (${input.email})`, error as Error);
+      return false;
+    }
+  }
+
+  /**
+   * Sends an operational reminder email (lesson, overdue installment, exam, missing MEB document)
+   * on behalf of a driving school tenant.
+   */
+  async sendDrivingSchoolReminderEmail(input: {
+    to: string;
+    recipientName: string;
+    schoolName: string;
+    subject: string;
+    message: string;
+    categoryLabel: string;
+  }): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Hatırlatma maili gönderilemedi (${input.to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    const html = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:580px;margin:0 auto;background:#ffffff;color:#0f172a;padding:28px;border:1px solid #e2e8f0;border-radius:16px;">
+        <p style="margin:0;font-size:11px;font-weight:800;letter-spacing:1.2px;color:#4f46e5;text-transform:uppercase;">${escapeHtml(input.schoolName)} · ${escapeHtml(input.categoryLabel)}</p>
+        <h2 style="margin:10px 0 14px;font-size:19px;">Sayın ${escapeHtml(input.recipientName)},</h2>
+        <div style="padding:16px;background:#f8fafc;border-left:4px solid #4f46e5;border-radius:10px;font-size:14px;line-height:1.65;color:#334155;white-space:pre-line;">
+          ${escapeHtml(input.message)}
+        </div>
+        <p style="margin:18px 0 0;font-size:11px;color:#94a3b8;">
+          Bu bilgilendirme ${escapeHtml(input.schoolName)} adına Odivon Driving School üzerinden gönderilmiştir.
+        </p>
+      </div>
+    `;
+    try {
+      await this.sendMessage({
+        from: { name: input.schoolName || 'Odivon Driving School', address: fromAddress() },
+        to: input.to,
+        subject: input.subject,
+        html,
+      });
+      return true;
+    } catch (error) {
+      this.logger.error(`DrivingSchool hatırlatma maili gönderilemedi (${input.to})`, error as Error);
+      return false;
+    }
+  }
 }
 
 const MODULE_VERIFICATION_NAMES: Record<Exclude<ProductModule, 'gym'>, string> = {
@@ -1176,7 +1346,15 @@ const MODULE_VERIFICATION_NAMES: Record<Exclude<ProductModule, 'gym'>, string> =
 function moduleLoginUrl(module: WelcomeModule): string | null {
   const appUrl = process.env[`APP_URL_${module.toUpperCase()}`]?.trim();
   const path = module === 'vet' ? '/login' : '/auth/login';
-  return appUrl ? `${appUrl.replace(/\/+$/, '')}${path}` : null;
+  if (appUrl) return `${appUrl.replace(/\/+$/, '')}${path}`;
+  if (module === 'drivingschool') return 'https://driving.odivon.com/auth/login';
+  return null;
+}
+
+/** Member portal sign-in page of the OdivonDiet web app (`APP_URL_DIET` overrides the live address). */
+function dietPortalLoginUrl(): string {
+  const appUrl = process.env.APP_URL_DIET?.trim() || 'https://odivon-diet.dogangns-98.workers.dev';
+  return `${appUrl.replace(/\/+$/, '')}/portal/login`;
 }
 
 /** Sender address of `SMTP_FROM` (`"Name" <address>` or a bare address); the display name is per module. */

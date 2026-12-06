@@ -1,3 +1,4 @@
+import { queriesFromList } from '../../../shared/testing/store-mock-queries';
 import { GymSportService } from './sport.service';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 
@@ -23,7 +24,7 @@ describe('GymSportService', () => {
     jest.resetAllMocks();
     store.userId.mockReturnValue('u1');
     store.tenantId.mockReturnValue('t1');
-    store.listBy.mockResolvedValue([]);
+    store.listBy.mockImplementation(queriesFromList((name) => store.list(name)).listBy);
     tenant.getStore.mockReturnValue({
       role: 'owner',
       email: 'owner@gym.test',

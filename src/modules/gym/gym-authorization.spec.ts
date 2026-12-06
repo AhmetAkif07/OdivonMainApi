@@ -47,12 +47,14 @@ import {
 import { GymReceivablesController } from './ops/receivables.controller';
 import { PackagesController } from './packages/packages.controller';
 import { GYM_ROLE_PERMISSIONS } from './shared/gym-roles';
+import { GymRolesController } from './roles/gym-roles.controller';
 import { StaffController } from './staff/staff.controller';
 import { GymCoachController } from './coach/coach.controller';
 
 const STAFF_CONTROLLERS: Type[] = [
   MembersController,
   StaffController,
+  GymRolesController,
   PackagesController,
   BranchesController,
   GymInfoController,
@@ -241,6 +243,8 @@ describe('gym route authorization', () => {
     expect(allowed(find('GET /gym/reports/occupancy/hourly'), reception)).toBe(false);
     expect(allowed(find('GET /gym/reports/churn'), reception)).toBe(false);
     expect(allowed(find('GET /gym/reports/churn'), admin)).toBe(true);
+    expect(allowed(find('POST /gym/reports/stats/rebuild'), reception)).toBe(false);
+    expect(allowed(find('POST /gym/reports/stats/rebuild'), owner)).toBe(true);
   });
 
   it('shows the audit log to owners and manager-role admins only', () => {
@@ -264,5 +268,14 @@ describe('gym route authorization', () => {
     expect(coachRoutes.filter((route) => !allowed(route, trainer)).map((route) => route.label)).toEqual([]);
     expect(allowed(find('GET /gym/coach/floor'), reception)).toBe(true);
     expect(allowed(find('PATCH /gym/coach/requests/:id'), reception)).toBe(false);
+  });
+
+  it('lets managers read the role matrix but only the owner change it', () => {
+    expect(allowed(find('GET /gym/roles'), admin)).toBe(true);
+    expect(allowed(find('GET /gym/roles'), owner)).toBe(true);
+    expect(allowed(find('GET /gym/roles'), reception)).toBe(false);
+    expect(allowed(find('PATCH /gym/roles/:key'), owner)).toBe(true);
+    expect(allowed(find('PATCH /gym/roles/:key'), admin)).toBe(false);
+    expect(allowed(find('PATCH /gym/roles/:key'), user({ role: 'admin', permissions: { roles: ['update'], staff: ['update'] } }))).toBe(false);
   });
 });

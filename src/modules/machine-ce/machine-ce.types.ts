@@ -8,6 +8,25 @@ export type MachineCeRecordStatus =
   | 'approved'
   | 'rejected';
 
+export interface MachineCeAttachmentMeta {
+  id: string;
+  name: string;
+  category: string;
+  mimeType: string;
+  size: number;
+  refCode: string;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
+export interface MachineCeAttachment extends MachineCeAttachmentMeta {
+  recordId: string;
+  tenantId: string;
+  /** The file as a data: URL, unless it is in R2 (`mediaKey`); responses always carry it. */
+  dataUrl: string;
+  mediaKey?: string | null;
+}
+
 export interface MachineCeRecord {
   id: string;
   tenantId: string;
@@ -32,6 +51,7 @@ export interface MachineCeRecord {
   approvedAt: string | null;
   notes: string | null;
   documentRefs: string[];
+  attachments?: MachineCeAttachmentMeta[];
   status: MachineCeRecordStatus;
   version: number;
   createdAt: string;

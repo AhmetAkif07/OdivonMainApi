@@ -12,6 +12,9 @@ Thumbs.db
 *.secret.json
 serviceAccount*.json
 .wrangler/
+# Firestore emulator data: a copy of production records (npm run emu:seed)
+.emulator-data/
+.ops-db/
 .dev.vars
 .dev.vars.*
 .claude/settings.local.json

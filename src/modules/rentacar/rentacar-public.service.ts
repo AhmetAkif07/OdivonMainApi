@@ -10,6 +10,7 @@ import { CreatePublicBookingDto, PublicAvailabilityQueryDto } from './rentacar.d
 import { calculateQuote } from './rentacar-pricing';
 import { assertNoReservationConflict, rangesOverlap, reservationDayKeys } from './reservation-slots';
 import { RentRatePlan, RentReservation, RentVehicle, SlotEntry } from './rentacar.types';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 @Injectable()
 export class RentacarPublicService {
@@ -23,9 +24,9 @@ export class RentacarPublicService {
     const [tenant, settings, branches, vehicles, rates] = await Promise.all([
       this.firebase.db.doc(`tenants/${tenantId}`).get(),
       this.doc(tenantId, TENANT_COLLECTION.rentSettings, 'main').get(),
-      this.col(tenantId, TENANT_COLLECTION.rentBranches).get(),
-      this.col(tenantId, TENANT_COLLECTION.rentVehicles).get(),
-      this.col(tenantId, TENANT_COLLECTION.rentRatePlans).get(),
+      liveSnapshot(this.col(tenantId, TENANT_COLLECTION.rentBranches)),
+      liveSnapshot(this.col(tenantId, TENANT_COLLECTION.rentVehicles)),
+      liveSnapshot(this.col(tenantId, TENANT_COLLECTION.rentRatePlans)),
     ]);
     const settingsData = settings.data();
     if (!settingsData?.publicBookingEnabled) throw new AppException(ErrorCode.RENT_NOT_FOUND, 'Online rezervasyon sayfası aktif değil.');
@@ -44,7 +45,7 @@ export class RentacarPublicService {
 
   async availability(slug: string, query: PublicAvailabilityQueryDto) {
     const tenantId = await this.resolveTenant(slug);
-    const vehicleSnapshot = await this.col(tenantId, TENANT_COLLECTION.rentVehicles).where('branchId', '==', query.branchId).get();
+    const vehicleSnapshot = await liveSnapshot(this.col(tenantId, TENANT_COLLECTION.rentVehicles), (q) => q.where('branchId', '==', query.branchId));
     const vehicles = vehicleSnapshot.docs.map((doc) => doc.data() as RentVehicle)
       .filter((vehicle) => !vehicle.deletedAt && vehicle.status === 'available');
     const available: RentVehicle[] = [];

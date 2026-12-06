@@ -1,5 +1,19 @@
-import { IsArray, IsEnum, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsPositive, IsString, Max } from 'class-validator';
-import { ProductModule } from '../../../shared/authorization/constants';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNotEmpty,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Max,
+} from 'class-validator';
+import { PRODUCT_MODULES, ProductModule } from '../../../shared/authorization/constants';
 
 export class ListTenantsQueryDto {
   @IsOptional()
@@ -34,8 +48,13 @@ export class UpdateTenantDto {
   @IsNotEmpty()
   name?: string;
 
+  /** Business categories (product modules). At least one, no duplicates, only known modules. */
   @IsOptional()
   @IsArray()
+  @ArrayNotEmpty({ message: 'En az bir kategori seçilmeli' })
+  @ArrayMaxSize(PRODUCT_MODULES.length)
+  @ArrayUnique()
+  @IsIn(PRODUCT_MODULES, { each: true, message: 'Geçersiz kategori' })
   modules?: ProductModule[];
 }
 
@@ -66,6 +85,16 @@ export class SetTenantExpiryDto {
 }
 
 export class SuspendTenantDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class PurgeTenantStepDto {
+  /** The tenant's name typed by the admin; must match before anything is deleted. */
+  @IsString()
+  confirmName!: string;
+
   @IsOptional()
   @IsString()
   reason?: string;

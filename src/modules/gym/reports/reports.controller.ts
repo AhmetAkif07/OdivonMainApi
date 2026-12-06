@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FirebaseAuthGuard } from '../../../shared/auth/firebase-auth.guard';
 import { RequireModule } from '../../../shared/authorization/module.decorator';
@@ -46,6 +46,14 @@ export class GymReportsController {
   @ApiOperation({ summary: 'Çok şubeli konsolide rapor: şube başına üye, gelir/gider, giriş ve aylık gelir' })
   branches(@Query() query: BranchReportQueryDto) {
     return this.reports.branchReport(query.from, query.to);
+  }
+
+  /** Recomputes the report counters from the raw records (backfill / repair after drift). */
+  @Post('stats/rebuild')
+  @RequirePermission('reports', 'update')
+  @ApiOperation({ summary: 'Rapor özet sayaçlarını (gymStats) ham kayıtlardan yeniden hesapla' })
+  rebuildStats() {
+    return this.reports.rebuildStats();
   }
 
   @Get('churn')

@@ -13,6 +13,7 @@ import {
   SaveApmTimeOffDto,
   SaveApmWorkingHourDto,
 } from './apm-catalog.dto';
+import { liveSnapshot } from '../../shared/firestore/live-docs';
 
 export interface ApmDoc {
   id: string;
@@ -116,7 +117,7 @@ export class ApmCatalogService {
   }
 
   private async list(collection: string): Promise<ApmDoc[]> {
-    const snapshot = await this.collection(collection).get();
+    const snapshot = await liveSnapshot(this.collection(collection));
     return snapshot.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }) as ApmDoc)
       .filter((doc) => !doc.deletedAt);

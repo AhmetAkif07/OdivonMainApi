@@ -4,15 +4,20 @@ import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
+import { publishLive, readPresence, reportPresence, withPresence } from '../../../shared/live/live-hub';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AgentAckDto, AgentEventsBatchDto, AgentHeartbeatDto, CreatePairingCodeDto, EnrollAgentDto } from '../parking.dto';
 import { ParkingService } from '../parking.service';
 import { ParkingLane } from '../parking.types';
 import { ParkingAgentPrincipal } from './parking-agent-principal';
+import { ParkingDeviceStore, ParkingRecord } from './parking-device.store';
 
 @Injectable()
 export class ParkingAgentService {
-  constructor(private readonly firebase: FirebaseService, private readonly tenant: TenantContext, private readonly parking: ParkingService) {}
+  private readonly devices: ParkingDeviceStore;
+  constructor(private readonly firebase: FirebaseService, private readonly tenant: TenantContext, private readonly parking: ParkingService) {
+    this.devices = new ParkingDeviceStore(firebase);
+  }
   private tenantCollection(tenantId: string, name: string) { return this.firebase.db.collection(tenantCollectionPath(tenantId, name)); }
   async pairingCode(dto: CreatePairingCodeDto) {
     const code = randomBytes(6).toString('base64url').slice(0, 10).toUpperCase(); const hash = createHash('sha256').update(code).digest('hex');
@@ -20,7 +25,9 @@ export class ParkingAgentService {
     return { code, expiresInSeconds: 600 };
   }
   async list() {
-    const snapshot = await this.tenantCollection(this.tenant.getTenantId(), TENANT_COLLECTION.parkingDeviceAgents).get(); return snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data(), tokenHash: undefined }));
+    const tenantId = this.tenant.getTenantId();
+    const [snapshot, presence] = await Promise.all([this.tenantCollection(tenantId, TENANT_COLLECTION.parkingDeviceAgents).get(), readPresence(tenantId)]);
+    return snapshot.docs.map((doc) => ({ ...withPresence({ id: doc.id, ...doc.data() }, presence?.[`parking-agent:${doc.id}`], ['lastSeenAt']), tokenHash: undefined }));
   }
   async revoke(id: string) { const now = new Date().toISOString(); await this.tenantCollection(this.tenant.getTenantId(), TENANT_COLLECTION.parkingDeviceAgents).doc(id).update({ revokedAt: now, updatedAt: now }); await this.firebase.db.collection(ROOT_COLLECTION.parkingAgentIndex).doc(id).delete(); return { id }; }
   async enroll(dto: EnrollAgentDto) {
@@ -31,16 +38,33 @@ export class ParkingAgentService {
     return { agentId, token, tenantId, laneIds: agent.laneIds };
   }
   async work(agent: ParkingAgentPrincipal) {
+    const delivered = await this.devices.deliver(agent.tenantId, agent.agentId, agent.laneIds, new Date().toISOString());
+    if (delivered) return { items: delivered, pollAfterMs: delivered.length ? 0 : 2_000 };
     const snapshot = await this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceCommands).where('status', '==', 'pending').get(); const items = snapshot.docs.map((doc): Record<string, unknown> & { id: string } => ({ id: doc.id, ...doc.data() })).filter((item) => !item['laneId'] || agent.laneIds.includes(String(item['laneId']))).slice(0, 100); const now = new Date().toISOString(); const batch = this.firebase.db.batch(); items.forEach((item) => batch.update(this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceCommands).doc(item.id), { status: 'delivered', deliveredTo: agent.agentId, deliveredAt: now })); await batch.commit(); return { items, pollAfterMs: items.length ? 0 : 2_000 };
   }
   async ack(agent: ParkingAgentPrincipal, id: string, dto: AgentAckDto) {
+    const stored = await this.devices.getCommand(agent.tenantId, id);
+    if (stored !== undefined) {
+      if (!stored || stored['deliveredTo'] !== agent.agentId || stored['version'] !== dto.version) throw new AppException(ErrorCode.PARKING_CONFLICT, 'Command acknowledgement is stale or forbidden');
+      const now = new Date().toISOString();
+      await this.devices.patchCommand(agent.tenantId, stored, { status: dto.result, error: dto.error ?? null, acknowledgedAt: now, updatedAt: now });
+      publishLive(agent.tenantId, ['parking.ops'], { commandId: id, status: dto.result });
+      return { id, status: dto.result };
+    }
     const ref = this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceCommands).doc(id); const snapshot = await ref.get(); const data = snapshot.data(); if (!snapshot.exists || data?.['deliveredTo'] !== agent.agentId || data?.['version'] !== dto.version) throw new AppException(ErrorCode.PARKING_CONFLICT, 'Command acknowledgement is stale or forbidden'); const now = new Date().toISOString(); await ref.update({ status: dto.result, error: dto.error ?? null, acknowledgedAt: now, updatedAt: now }); return { id, status: dto.result };
   }
   async events(agent: ParkingAgentPrincipal, dto: AgentEventsBatchDto) {
     const collection = this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceEvents); const accepted: string[] = []; const duplicates: string[] = []; const rejected: Array<{ eventId: string; reason: string }> = [];
-    for (const event of dto.events) { if (!agent.laneIds.includes(event.laneId)) { rejected.push({ eventId: event.eventId, reason: 'lane_not_assigned' }); continue; } const id = createHash('sha256').update(`${agent.agentId}:${event.eventId}`).digest('hex'); const ref = collection.doc(id); const snapshot = await ref.get(); if (snapshot.exists && snapshot.data()?.['processed']) { duplicates.push(event.eventId); continue; } const now = new Date().toISOString(); if (!snapshot.exists) await ref.create({ id, tenantId: agent.tenantId, agentId: agent.agentId, ...event, receivedAt: now, serverTime: now, processed: false }); try { const laneSnapshot = await this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingLanes).doc(event.laneId).get(); const lane = laneSnapshot.data() as ParkingLane | undefined; if (!laneSnapshot.exists || !lane || !lane.active) throw new Error('lane_not_active'); if ((event.kind === 'entry' && lane.direction === 'exit') || (event.kind === 'exit' && lane.direction === 'entry')) throw new Error('lane_direction_mismatch'); await this.parking.processAgentEvent(event, { ...lane, id: laneSnapshot.id }, `parking-agent:${agent.agentId}:${event.eventId}`); await ref.update({ processed: true, processedAt: new Date().toISOString(), processingError: null }); accepted.push(event.eventId); } catch (error) { const reason = error instanceof Error ? error.message : 'processing_failed'; await ref.update({ processingError: reason, lastProcessingAttemptAt: new Date().toISOString() }); rejected.push({ eventId: event.eventId, reason }); } }
+    for (const event of dto.events) { if (!agent.laneIds.includes(event.laneId)) { rejected.push({ eventId: event.eventId, reason: 'lane_not_assigned' }); continue; } const id = createHash('sha256').update(`${agent.agentId}:${event.eventId}`).digest('hex'); const ref = collection.doc(id); const now = new Date().toISOString(); const record: ParkingRecord = { id, tenantId: agent.tenantId, agentId: agent.agentId, ...event, receivedAt: now, serverTime: now, processed: false }; const inD1 = await this.devices.receiveEvent(agent.tenantId, record, now); if (inD1?.processed) { duplicates.push(event.eventId); continue; } if (!inD1) { const snapshot = await ref.get(); if (snapshot.exists && snapshot.data()?.['processed']) { duplicates.push(event.eventId); continue; } if (!snapshot.exists) await ref.create(record); } const finish = (patch: { processed: boolean } & Record<string, unknown>) => (inD1 ? this.devices.finishEvent(agent.tenantId, id, patch) : ref.update(patch).then(() => undefined)); try { const laneSnapshot = await this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingLanes).doc(event.laneId).get(); const lane = laneSnapshot.data() as ParkingLane | undefined; if (!laneSnapshot.exists || !lane || !lane.active) throw new Error('lane_not_active'); if ((event.kind === 'entry' && lane.direction === 'exit') || (event.kind === 'exit' && lane.direction === 'entry')) throw new Error('lane_direction_mismatch'); await this.parking.processAgentEvent(event, { ...lane, id: laneSnapshot.id }, `parking-agent:${agent.agentId}:${event.eventId}`); await finish({ processed: true, processedAt: new Date().toISOString(), processingError: null }); accepted.push(event.eventId); } catch (error) { const reason = error instanceof Error ? error.message : 'processing_failed'; await finish({ processed: false, processingError: reason, lastProcessingAttemptAt: new Date().toISOString() }); rejected.push({ eventId: event.eventId, reason }); } }
+    if (accepted.length) publishLive(agent.tenantId, ['parking.ops'], { events: accepted.length });
     return { accepted, duplicates, rejected };
   }
-  async heartbeat(agent: ParkingAgentPrincipal, dto: AgentHeartbeatDto) { const now = new Date().toISOString(); const skewMs = dto.deviceTime ? Date.now() - Date.parse(dto.deviceTime) : null; await this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceAgents).doc(agent.agentId).update({ agentVersion: dto.agentVersion ?? null, queueDepth: dto.queueDepth, lastDeviceTime: dto.deviceTime ?? null, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null, lastSeenAt: now, updatedAt: now }); return { serverTime: now, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null };
+  async heartbeat(agent: ParkingAgentPrincipal, dto: AgentHeartbeatDto) {
+    const now = new Date().toISOString(); const skewMs = dto.deviceTime ? Date.now() - Date.parse(dto.deviceTime) : null;
+    // Faz 3.1: presence lives in the tenant's live hub (no Firestore write every ~15 s); without the
+    // hub, or if it cannot be reached, the agent document is updated as before.
+    const live = await reportPresence(agent.tenantId, [{ key: `parking-agent:${agent.agentId}`, fields: { agentVersion: dto.agentVersion ?? null, queueDepth: dto.queueDepth, lastDeviceTime: dto.deviceTime ?? null, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null, lastSeenAt: now }, material: ['agentVersion'] }]).catch(() => null);
+    if (live) return { serverTime: now, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null };
+    await this.tenantCollection(agent.tenantId, TENANT_COLLECTION.parkingDeviceAgents).doc(agent.agentId).update({ agentVersion: dto.agentVersion ?? null, queueDepth: dto.queueDepth, lastDeviceTime: dto.deviceTime ?? null, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null, lastSeenAt: now, updatedAt: now }); return { serverTime: now, clockSkewMs: Number.isFinite(skewMs) ? skewMs : null };
   }
 }

@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { mergeAuditLogs, queryAuditLogs, writeAuditLog } from '../../../shared/audit/audit-log-store';
 
-export type AuditTargetType = 'tenant' | 'user' | 'payment' | 'demo' | 'pricing' | 'crm' | 'release' | 'backend' | 'aiResearchRun' | 'aiLead' | 'sales';
+export type AuditTargetType = 'tenant' | 'user' | 'payment' | 'demo' | 'pricing' | 'crm' | 'release' | 'backend' | 'aiResearchRun' | 'aiLead' | 'sales' | 'contract';
 
 export interface RecordPlatformAuditInput {
   adminUid: string;
@@ -60,11 +61,9 @@ export class PlatformAuditService {
 
   async record(input: RecordPlatformAuditInput): Promise<void> {
     try {
-      const ref = this.collection().doc();
       const createdAt = new Date().toISOString();
 
-      const doc: PlatformAuditLogDoc = {
-        id: ref.id,
+      const doc: Omit<PlatformAuditLogDoc, 'id'> = {
         adminUid: input.adminUid,
         adminEmail: input.adminEmail,
         action: input.action,
@@ -82,7 +81,7 @@ export class PlatformAuditService {
         Object.entries(doc).filter(([, v]) => v !== undefined),
       );
 
-      await ref.set(cleanDoc);
+      await writeAuditLog(this.collection(), ROOT_COLLECTION.platformAuditLogs, input.tenantId ?? null, cleanDoc);
     } catch (err) {
       this.logger.error(`Failed to record platform audit for ${input.action}`, err as Error);
     }
@@ -107,8 +106,19 @@ export class PlatformAuditService {
       q = q.where('action', '==', query.action);
     }
 
-    const snapshot = await q.get();
-    let docs = snapshot.docs.map((d) => d.data() as PlatformAuditLogDoc);
+    // D1 entries (shared/audit) together with the Firestore entries written before the move.
+    const [snapshot, fresh] = await Promise.all([
+      q.get(),
+      queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, {
+        tenantId: query.tenantId,
+        actorId: query.adminUid,
+        entity: query.targetType,
+        action: query.action,
+        from: query.from,
+        to: query.to,
+      }),
+    ]);
+    let docs = mergeAuditLogs((fresh ?? []) as unknown as PlatformAuditLogDoc[], snapshot.docs.map((d) => d.data() as PlatformAuditLogDoc));
 
     // In-memory date filtering & sorting to avoid index blowup
     if (query.from) {
@@ -134,14 +144,13 @@ export class PlatformAuditService {
   }
 
   async listByTenant(tenantId: string, limit = 25): Promise<PlatformAuditLogDoc[]> {
-    const snapshot = await this.collection()
-      .where('tenantId', '==', tenantId)
-      .limit(limit * 2)
-      .get();
-
-    return snapshot.docs
-      .map((d) => d.data() as PlatformAuditLogDoc)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, limit);
+    const [snapshot, fresh] = await Promise.all([
+      this.collection().where('tenantId', '==', tenantId).limit(limit * 2).get(),
+      queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, { tenantId, limit }),
+    ]);
+    return mergeAuditLogs(
+      (fresh ?? []) as unknown as PlatformAuditLogDoc[],
+      snapshot.docs.map((d) => d.data() as PlatformAuditLogDoc),
+    ).slice(0, limit);
   }
 }

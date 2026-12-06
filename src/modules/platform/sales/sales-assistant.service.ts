@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { FieldValue } from 'firebase-admin/firestore';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
@@ -80,8 +81,13 @@ export class SalesAssistantService {
     @Optional() private readonly pricing?: SaasPricingService,
   ) {}
 
+  /** Faz 3.2: aiLeads in MongoDB Atlas when configured, otherwise Firestore (see shared/ai-data). */
+  private get aiData() {
+    return aiStore(this.firebase.db);
+  }
+
   private leads() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiLeads);
+    return this.aiData.collection('aiLeads');
   }
 
   private offers() {
@@ -110,7 +116,7 @@ export class SalesAssistantService {
   }
 
   status() {
-    return { aiConfigured: this.ai.configured(), model: this.ai.configured() ? this.ai.model() : null };
+    return { aiConfigured: this.ai.configured(), provider: this.ai.provider(), model: this.ai.configured() ? this.ai.model() : null };
   }
 
   // ---------------------------------------------------------------- bugün / skor
@@ -300,7 +306,7 @@ export class SalesAssistantService {
     const now = new Date();
     const nowIso = now.toISOString();
     const status = d.pipeline?.status ?? 'new';
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     const actRef = this.activities().doc();
     const product = leadProducts(d).products[0] ?? null;
     const activity = {
@@ -397,7 +403,7 @@ export class SalesAssistantService {
     const snap = await this.enrollments().where('leadId', '==', leadId).get();
     const active = snap.docs.filter((e) => e.data().status === 'active');
     if (!active.length) return 0;
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     const now = new Date().toISOString();
     for (const e of active) batch.update(e.ref, { status: 'stopped', stopReason: reason, nextRunAt: null, updatedAt: now });
     await batch.commit();
@@ -580,7 +586,7 @@ export class SalesAssistantService {
     const when = clean(form.when, 80);
     const note = clean(form.note, 500);
     const due = nextBusinessSlot(now.getTime());
-    const batch = this.firebase.db.batch();
+    const batch = this.aiData.batch();
     const ref = this.activities().doc();
     batch.set(ref, {
       ...createBaseFields(ref.id, 'public', nowIso),

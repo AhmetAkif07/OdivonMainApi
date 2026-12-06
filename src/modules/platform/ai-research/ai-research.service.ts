@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
-import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { createBaseFields } from '../../../shared/firestore/base-document';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
@@ -11,16 +11,12 @@ import {
   AI_LEAD_PRODUCTS,
   AI_RESEARCH_CITIES,
   AI_RESEARCH_DEFAULT_KEYWORDS,
-  AI_RESEARCH_SECTORS,
-  AiResearchSector,
-  AI_RUNNER_CONTROL_DOC,
-  AI_RUNNER_LOG_DOC,
   AI_RUNNER_OFFLINE_AFTER_MS,
   AI_RUNNER_SETTINGS_DOC,
 } from './ai-research.config';
 import { BulkUpdateAiLeadProductsDto, CreateAiResearchRunDto, UpdateAiLeadDto } from './dto';
 import { scoreLead } from '../sales/sales-scoring';
-import { leadContact, leadProducts, leadSector } from './lead-fields';
+import { leadContact, leadProducts } from './lead-fields';
 import { PRODUCT_LABELS } from '../tickets/ticket-grouping';
 
 export interface AiLeadListFilters {
@@ -32,8 +28,6 @@ export interface AiLeadListFilters {
   competitor?: string;
   /** Ürün modülü (ör. gym) ya da `unknown` = ürün atanmamış. */
   product?: string;
-  /** Araştırma sektörü (gym | vet | hair); sektörü olmayan eski kayıtlar salon sayılır. */
-  sector?: string;
   q?: string;
 }
 
@@ -47,7 +41,6 @@ function toListItem(d: Doc) {
   return {
     id: d.id,
     name: d.name,
-    sector: leadSector(d),
     city: d.city ?? null,
     district: d.district ?? null,
     category: d.category ?? null,
@@ -66,7 +59,7 @@ function toListItem(d: Doc) {
           digitalScore: d.insight.digitalScore,
           segment: d.insight.segment,
           size: d.insight.size,
-          isTarget: d.insight.isTarget ?? d.insight.isGym ?? null,
+          isGym: d.insight.isGym,
         }
       : null,
     products: products.products,
@@ -99,19 +92,23 @@ export class PlatformAiResearchService {
     private readonly audit: PlatformAuditService,
   ) {}
 
+  /** Faz 3.2: MongoDB Atlas when configured, otherwise Firestore (see shared/ai-data). */
+  private get ai() {
+    return aiStore(this.firebase.db);
+  }
+
   private runs() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiResearchRuns);
+    return this.ai.collection('aiResearchRuns');
   }
 
   private leads() {
-    return this.firebase.db.collection(ROOT_COLLECTION.aiLeads);
+    return this.ai.collection('aiLeads');
   }
 
   getConfig() {
     return {
       cities: Object.entries(AI_RESEARCH_CITIES).map(([key, c]) => ({ key, ...c })),
       defaultKeywords: AI_RESEARCH_DEFAULT_KEYWORDS,
-      sectors: Object.entries(AI_RESEARCH_SECTORS).map(([key, s]) => ({ key, label: s.label, defaultKeywords: [...s.defaultKeywords] })),
       products: this.getProductCatalog(),
     };
   }
@@ -120,17 +117,9 @@ export class PlatformAiResearchService {
     return AI_LEAD_PRODUCTS.map((key) => ({ key, label: PRODUCT_LABELS[key] ?? key }));
   }
 
-  private settingsDoc(id: string) {
-    return this.firebase.db.collection(ROOT_COLLECTION.platformSettings).doc(id);
-  }
-
   async getRunnerStatus() {
-    const [snap, controlSnap] = await Promise.all([
-      this.settingsDoc(AI_RUNNER_SETTINGS_DOC).get(),
-      this.settingsDoc(AI_RUNNER_CONTROL_DOC).get(),
-    ]);
+    const snap = await this.ai.collection('platformSettings').doc(AI_RUNNER_SETTINGS_DOC).get();
     const d = snap.exists ? (snap.data() as Doc) : null;
-    const control = controlSnap.exists ? (controlSnap.data() as Doc) : null;
     const lastSeenAt: string | null = d?.lastSeenAt ?? null;
     const online = Boolean(lastSeenAt && Date.now() - Date.parse(lastSeenAt) < AI_RUNNER_OFFLINE_AFTER_MS);
     return {
@@ -144,45 +133,6 @@ export class PlatformAiResearchService {
       typesafeConfigured: d?.typesafeConfigured ?? null,
       strategyProvider: d?.strategyProvider ?? null,
       strategyModel: d?.strategyModel ?? null,
-      // Bu alanı yazmayan (eski sürüm) runner sadece salon araştırması yapabilir.
-      sectors: online ? (Array.isArray(d?.sectors) ? d.sectors : ['gym']) : null,
-      // İstenen durum kontrol belgesinden; runner'ın uyguladığı durum (pausedAck) kalp atışından.
-      paused: Boolean(control?.paused),
-      pausedAck: online ? Boolean(d?.paused) : null,
-      pausedAt: control?.paused ? (control.updatedAt ?? null) : null,
-      pausedByEmail: control?.paused ? (control.updatedByEmail ?? null) : null,
-    };
-  }
-
-  /**
-   * Runner yeni araştırma almayı bırakır ya da yeniden başlar. Çalışan araştırma etkilenmez;
-   * runner çevrimdışıyken verilen komut açıldığında uygulanır.
-   */
-  async setRunnerPaused(paused: boolean, admin: PlatformAdminUser) {
-    await this.settingsDoc(AI_RUNNER_CONTROL_DOC).set({
-      paused,
-      updatedAt: new Date().toISOString(),
-      updatedBy: admin.uid,
-      updatedByEmail: admin.email ?? null,
-    });
-    await this.audit.record({
-      adminUid: admin.uid,
-      adminEmail: admin.email,
-      action: paused ? 'AI_RESEARCH_RUNNER_PAUSED' : 'AI_RESEARCH_RUNNER_RESUMED',
-      targetType: 'aiResearchRun',
-      targetId: AI_RUNNER_SETTINGS_DOC,
-      after: { paused },
-    });
-    return this.getRunnerStatus();
-  }
-
-  async getRunnerLog() {
-    const snap = await this.settingsDoc(AI_RUNNER_LOG_DOC).get();
-    const d = snap.exists ? (snap.data() as Doc) : null;
-    return {
-      host: d?.host ?? null,
-      updatedAt: d?.updatedAt ?? null,
-      lines: Array.isArray(d?.lines) ? (d.lines as unknown[]).filter((l): l is string => typeof l === 'string') : [],
     };
   }
 
@@ -206,19 +156,14 @@ export class PlatformAiResearchService {
     if (unknown.length) {
       throw new AppException(ErrorCode.VALIDATION_ERROR, `${city.name} ilçesi değil: ${unknown.join(', ')}`);
     }
-    const sector = (dto.sector ?? 'gym') as AiResearchSector;
-    const sectorConfig = AI_RESEARCH_SECTORS[sector];
-    const keywords = (dto.keywords?.length ? dto.keywords : sectorConfig.defaultKeywords)
+    const keywords = (dto.keywords?.length ? dto.keywords : AI_RESEARCH_DEFAULT_KEYWORDS)
       .map((k) => k.trim())
       .filter(Boolean);
 
     const ref = this.runs().doc();
     const doc = {
       ...createBaseFields(ref.id, admin.uid),
-      label:
-        dto.label?.trim() ||
-        `${sectorConfig.label} · ${city.name} · ${districts.length === city.districts.length ? 'tüm ilçeler' : districts.join(', ')}`,
-      sector,
+      label: dto.label?.trim() || `${city.name} · ${districts.length === city.districts.length ? 'tüm ilçeler' : districts.join(', ')}`,
       city: dto.city,
       cityName: city.name,
       districts,
@@ -244,7 +189,7 @@ export class PlatformAiResearchService {
       action: 'AI_RESEARCH_RUN_CREATED',
       targetType: 'aiResearchRun',
       targetId: ref.id,
-      after: { sector, city: dto.city, districts, keywords },
+      after: { city: dto.city, districts, keywords },
     });
     return doc;
   }
@@ -258,10 +203,9 @@ export class PlatformAiResearchService {
     const ref = this.runs().doc(id);
     const runner = await this.getRunnerStatus();
     const runnerOwnsRun = runner.online && runner.currentRunId === id;
-    return this.firebase.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
-      const run = snap.data() as Doc;
+    return this.ai.transact(ref, (data) => {
+      if (!data) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
+      const run = data;
       if (run.status !== 'queued' && run.status !== 'running') {
         throw new AppException(ErrorCode.CRM_INVALID_STATE, 'Sadece bekleyen veya çalışan araştırma iptal edilebilir');
       }
@@ -270,8 +214,7 @@ export class PlatformAiResearchService {
         run.status === 'queued' || !runnerOwnsRun
           ? { status: 'cancelled', cancelRequested: false, step: null, finishedAt: now, updatedAt: now, updatedBy: admin.uid }
           : { cancelRequested: true, updatedAt: now, updatedBy: admin.uid };
-      tx.update(ref, patch);
-      return { ...run, ...patch };
+      return { patch, result: { ...run, ...patch } };
     });
   }
 
@@ -281,10 +224,9 @@ export class PlatformAiResearchService {
    */
   async retryRun(id: string, admin: PlatformAdminUser) {
     const ref = this.runs().doc(id);
-    return this.firebase.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
-      const run = snap.data() as Doc;
+    return this.ai.transact(ref, (data) => {
+      if (!data) throw new AppException(ErrorCode.CRM_NOT_FOUND, 'Araştırma bulunamadı');
+      const run = data;
       if (run.status !== 'failed' && run.status !== 'cancelled') {
         throw new AppException(ErrorCode.CRM_INVALID_STATE, 'Sadece hatalı veya iptal edilmiş araştırma tekrar denenebilir');
       }
@@ -303,8 +245,7 @@ export class PlatformAiResearchService {
         updatedAt: now,
         updatedBy: admin.uid,
       };
-      tx.update(ref, patch);
-      return { ...run, ...patch };
+      return { patch, result: { ...run, ...patch } };
     });
   }
 
@@ -319,7 +260,6 @@ export class PlatformAiResearchService {
       .filter((d) => !f.priority || d.insight?.priority === f.priority)
       .filter((d) => !f.status || (d.pipeline?.status ?? 'new') === f.status)
       .filter((d) => !f.district || d.district === f.district)
-      .filter((d) => !f.sector || leadSector(d) === f.sector)
       .filter((d) => !f.segment || d.insight?.segment === f.segment)
       .filter((d) =>
         !f.competitor
@@ -411,10 +351,10 @@ export class PlatformAiResearchService {
   async bulkUpdateProducts(dto: BulkUpdateAiLeadProductsDto, admin: PlatformAdminUser) {
     const ids = [...new Set(dto.leadIds)];
     const refs = ids.map((id) => this.leads().doc(id));
-    const snaps = await this.firebase.db.getAll(...refs);
+    const snaps = await this.ai.getAll(...refs);
     const mode = dto.mode ?? 'set';
     const now = new Date().toISOString();
-    const batch = this.firebase.db.batch();
+    const batch = this.ai.batch();
     let updated = 0;
     const missing: string[] = [];
     for (const snap of snaps) {

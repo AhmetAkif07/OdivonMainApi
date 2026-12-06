@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { aiStore } from '../../../shared/ai-data/ai-store';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { AppException } from '../../../shared/errors/app.exception';
@@ -129,7 +130,7 @@ export class SalesReportService {
     const [offerSnap, actSnap, leadSnap] = await Promise.all([
       db.collection(ROOT_COLLECTION.salesOffers).where('createdAt', '>=', offersFrom).get(),
       db.collection(ROOT_COLLECTION.salesActivities).where('createdAt', '>=', prevIso).get(),
-      db.collection(ROOT_COLLECTION.aiLeads).orderBy('lastSeenAt', 'desc').limit(2000).select('name', 'pipeline').get(),
+      aiStore(db).collection('aiLeads').orderBy('lastSeenAt', 'desc').limit(2000).select('name', 'pipeline').get(),
     ]);
     const offers: Doc[] = offerSnap.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
     const acts = actSnap.docs.map((d) => d.data() as Doc);

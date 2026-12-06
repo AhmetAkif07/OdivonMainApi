@@ -70,6 +70,8 @@ const LABELS: Record<string, string> = {
   'POST members/:id/renew': 'Üyelik yenilendi',
   'POST members/:id/freeze': 'Üyelik donduruldu',
   'POST members/:id/cancel': 'Üyelik iptal edildi',
+  'POST members/:id/welcome-email': 'Hoş geldin e-postası tekrar gönderildi',
+  'POST members/:id/contacts': 'Üye ile iletişim kaydedildi',
   'POST wallet': 'Cüzdan hareketi',
   'POST wallet/purchase': 'Paket satışı',
   'POST shop/checkout': 'Mağaza satışı',

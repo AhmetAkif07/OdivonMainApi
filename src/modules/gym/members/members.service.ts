@@ -1,10 +1,12 @@
-import { GymInfoService } from '../info/gym-info.service';
+import { CHANGES_OVERLAP_MS, MAX_CHANGES } from '../shared/changes';
 import { Logger } from '@nestjs/common';
-import { MailService } from '../../../shared/mail/mail.service';
-import { GymMailTemplateService } from '../mail-template/gym-mail-template.service';
+import { runInBackground } from '../../../shared/http/background';
+import { MemberCrmService } from './member-crm.service';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { paginateInMemory } from '../../../shared/http/paginate-memory';
+import { PaginatedResult } from '../../../shared/http/paginated.result';
+import { MAX_PAGE_LIMIT, resolveLimit } from '../../../shared/http/paging.dto';
 import { GymReceivablesService, OpeningSaleInput } from '../ops/receivables.service';
 import {
   CancelMemberDto,
@@ -59,8 +61,28 @@ export class MembersService {
   }
 
   async list(query: ListMembersQueryDto) {
+    const unfiltered = !query.q && !query.status && query.archived === undefined;
+    const afterId = decodeMemberCursor(query.cursor);
+    if (unfiltered && (!query.cursor || afterId)) {
+      // The panel loads every member page by page: read only one page of documents per request.
+      const limit = resolveLimit(query.limit ?? MAX_PAGE_LIMIT);
+      const page = await this.members.pageById(limit, afterId ?? undefined);
+      return new PaginatedResult(page.items, limit, page.hasMore && page.lastId ? encodeMemberCursor(page.lastId) : null);
+    }
     const items = await this.members.list(query);
     return paginateInMemory(items, query.limit ?? 100, query.cursor);
+  }
+
+  /**
+   * What changed since the panel's last look (`since` is the cursor it got from the previous answer).
+   * A write is stamped with `updatedAt` before it commits, so a slow write can land with a time just
+   * before the cursor; the window below reads those again (the panel merges by id).
+   */
+  async changes(since: string) {
+    const from = new Date(Date.parse(since) - CHANGES_OVERLAP_MS).toISOString();
+    const { items, complete } = await this.members.changedSince(from, MAX_CHANGES);
+    const cursor = items.reduce((latest, item) => (String(item.updatedAt ?? '') > latest ? String(item.updatedAt) : latest), since);
+    return { items, complete, cursor };
   }
 
   async update(id: string, dto: UpdateMemberDto) {
@@ -120,35 +142,20 @@ export class MembersService {
     return member;
   }
 
-  private async sendMemberWelcomeSafely(member: GymMember, rawPassword?: string) {
+  /** Fire-and-forget on sign-up; the CRM service sends and records it (also kept alive on Workers). */
+  private sendMemberWelcomeSafely(member: GymMember, rawPassword?: string) {
+    let crm: MemberCrmService | null = null;
     try {
-      if (!member?.email) return;
-
-      const gymInfoService = this.moduleRef.get(GymInfoService, { strict: false });
-      const mailTemplateService = this.moduleRef.get(GymMailTemplateService, { strict: false });
-      const mailService = this.moduleRef.get(MailService, { strict: false });
-
-      const gymInfo = await gymInfoService?.get().catch(() => null);
-      const tenantName = gymInfo?.businessName || 'Spor Salonu';
-      const template = await mailTemplateService?.getTemplate().catch(() => null);
-
-      if (template && !template.enabled) {
-        return;
-      }
-
-      await mailService?.sendMemberWelcomeEmail({
-        to: member.email,
-        displayName: member.displayName || 'Değerli Üyemiz',
-        tenantName,
-        password: rawPassword,
-        memberNumber: member.memberNumber || member.id,
-        template,
-      });
-    } catch (err: any) {
-      this.logger.error(
-        `Yeni üye karşılama e-postası gönderilemedi (${member?.email}): ${err?.message || err}`,
-      );
+      crm = this.moduleRef.get(MemberCrmService, { strict: false });
+    } catch {
+      crm = null;
     }
+    if (!crm) return;
+    void runInBackground(
+      crm.sendWelcome(member, { password: rawPassword, trigger: 'signup' }).catch((err: any) => {
+        this.logger.error(`Yeni üye karşılama e-postası gönderilemedi (${member?.email}): ${err?.message || err}`);
+      }),
+    );
   }
 }
 
@@ -183,4 +190,21 @@ function openingSaleOf(dto: CreateMemberDto): OpeningSaleInput | null {
     installmentCount: dto.debtInstallments,
     firstDueDate: dto.debtDueDate,
   };
+}
+
+export { CHANGES_OVERLAP_MS, MAX_CHANGES } from '../shared/changes';
+
+/** Cursor of the id-ordered member list (`{ after: <document id> }`); null for any other cursor. */
+export function decodeMemberCursor(cursor?: string): string | null {
+  if (!cursor) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as { after?: unknown };
+    return typeof parsed?.after === 'string' && parsed.after ? parsed.after : null;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeMemberCursor(afterId: string): string {
+  return Buffer.from(JSON.stringify({ after: afterId }), 'utf8').toString('base64url');
 }

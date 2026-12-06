@@ -5,6 +5,7 @@ import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../shared/firebase/firestore-path';
 import { getDecodedToken } from '../../shared/auth/firebase-auth.guard';
+import { platformAdminCache } from '../../shared/auth/auth-cache';
 
 export interface PlatformAdminUser {
   uid: string;
@@ -25,13 +26,16 @@ export class PlatformAdminGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const decoded = getDecodedToken(request);
 
-    // Source of truth is Firestore users/platformAdmins/{uid}
-    const doc = await this.firebase.db.collection(ROOT_COLLECTION.platformAdmins).doc(decoded.uid).get();
-    if (!doc.exists) {
+    // Source of truth is Firestore platformAdmins/{uid}, cached per isolate for AUTH_CACHE_MS.
+    const data = await platformAdminCache.get(decoded.uid, async () => {
+      const doc = await this.firebase.db.collection(ROOT_COLLECTION.platformAdmins).doc(decoded.uid).get();
+      return doc.exists ? (doc.data() ?? {}) : null;
+    });
+    if (!data) {
       throw new AppException(ErrorCode.PLATFORM_ADMIN_REQUIRED, 'Platform admin access required');
     }
 
-    const adminData = doc.data() as PlatformAdminUser;
+    const adminData = { ...data } as PlatformAdminUser;
     if (adminData.status !== 'active') {
       throw new AppException(ErrorCode.PLATFORM_FORBIDDEN, 'Platform admin account is inactive');
     }

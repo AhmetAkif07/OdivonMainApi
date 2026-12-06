@@ -1,3 +1,4 @@
+import { queriesFromList } from '../../../shared/testing/store-mock-queries';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { GymMemberRecordsService } from './member-records.service';
 
@@ -5,6 +6,7 @@ describe('GymMemberRecordsService', () => {
   const store = {
     userId: jest.fn(),
     list: jest.fn(),
+    listBy: jest.fn(),
     create: jest.fn(),
     getOrThrow: jest.fn(),
     update: jest.fn(),
@@ -16,6 +18,7 @@ describe('GymMemberRecordsService', () => {
     jest.resetAllMocks();
     store.userId.mockReturnValue('u1');
     store.list.mockResolvedValue([]);
+    store.listBy.mockImplementation(queriesFromList((name) => store.list(name)).listBy);
     store.create.mockImplementation(async (_name: string, fields: object) => ({
       id: 'new',
       createdAt: '2026-10-01T10:00:00.000Z',

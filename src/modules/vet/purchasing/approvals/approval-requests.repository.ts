@@ -12,6 +12,7 @@ import {
 } from '../../../../shared/firestore/base-document';
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { ApprovalRequest, ApprovalTargetType } from './approval-request.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class ApprovalRequestsRepository {
@@ -69,7 +70,7 @@ export class ApprovalRequestsRepository {
   }
 
   async collect(): Promise<ApprovalRequest[]> {
-    const snap = await this.collection().get();
+    const snap = await liveSnapshot(this.collection());
     return snap.docs
       .map((d) => d.data() as ApprovalRequest)
       .filter((r) => !isDeleted(r))

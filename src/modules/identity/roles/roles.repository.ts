@@ -7,6 +7,7 @@ import { createBaseFields, isDeleted, touchBaseFields } from '../../../shared/fi
 import { PermissionMap } from '../../../shared/authorization/permissions';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { Role } from './role.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export interface RoleFields {
   name: string;
@@ -28,7 +29,8 @@ export class RolesRepository {
   }
 
   async list(): Promise<Role[]> {
-    const snapshot = await this.collection().where('deletedAt', '==', null).get();
+    // liveSnapshot also keeps roles saved before deletedAt was always written.
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as Role)
       .sort((left, right) => left.name.localeCompare(right.name, 'tr'));

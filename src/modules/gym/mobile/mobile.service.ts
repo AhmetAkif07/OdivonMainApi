@@ -21,7 +21,7 @@ import { presenceFromLogs, PresenceState, presenceView } from '../signals/presen
 import { GymPresenceService } from '../signals/presence.service';
 import { GymPushService } from '../signals/push.service';
 import { packageCredits } from '../shared/membership';
-import { creditsLeft, nextSessionDate } from '../ops/class-booking.math';
+import { creditsLeft, istanbulDate, nextSessionDate } from '../ops/class-booking.math';
 import {
   CancelMobileAppointmentDto,
   CreateMealLogDto,
@@ -72,12 +72,14 @@ export class GymMobileService {
     const member = await this.currentMember();
     const userId = member.uid;
     const [workouts, appointments, measurements, logs, announcements, sessions] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutPlans),
-      this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments),
-      this.store.list<Doc>(TENANT_COLLECTION.gymMeasurements),
-      this.store.list<Doc>(TENANT_COLLECTION.gymAccessLogs),
+      // Only this member's rows (every member's used to be read for each home screen).
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutPlans, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymMeasurements, 'userId', userId),
+      // Only this member's events (all of them used to be read for every home screen).
+      this.store.memberAccessLogs<Doc>(userId),
       this.listAnnouncements(),
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutSessions),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', userId),
     ]);
     await this.ensureExpiryNotifications(member);
 
@@ -124,7 +126,7 @@ export class GymMobileService {
     const [presence, requests, notifications] = await Promise.all([
       this.presenceState(userId, logs.filter((item) => item['userId'] === userId)),
       this.store.listBy<Doc>(TENANT_COLLECTION.gymProgramRequests, 'userId', userId),
-      this.store.listBy<Doc>(TENANT_COLLECTION.gymMemberNotifications, 'userId', userId),
+      this.store.memberNotifications<Doc>(userId),
     ]);
 
     return {
@@ -201,7 +203,7 @@ export class GymMobileService {
   async membership() {
     const member = await this.currentMember();
     const pkg = await this.findPackage(member);
-    const logs = await this.store.list<Doc>(TENANT_COLLECTION.gymAccessLogs);
+    const logs = await this.store.memberAccessLogs<Doc>(member.uid);
     const visits = countVisitsSince(logs, member.uid, member.membershipStartsAt);
     const freezeUsed = countFreezeNotes(member.notes);
     const sessionCount = pkg?.sessionCount ?? null;
@@ -327,7 +329,7 @@ export class GymMobileService {
 
   async listWorkoutLogs() {
     const userId = this.store.userId();
-    const logs = (await this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutLogs)).filter(
+    const logs = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutLogs, 'userId', userId)).filter(
       (item) => item['userId'] === userId,
     );
     return logs.map((item) => ({
@@ -358,7 +360,7 @@ export class GymMobileService {
         completed: set.completed ?? true,
       })),
     });
-    const logs = (await this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutLogs)).filter(
+    const logs = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutLogs, 'userId', userId)).filter(
       (item) => item['userId'] === userId && item.id !== created.id,
     );
     await this.unlockAchievements();
@@ -412,7 +414,7 @@ export class GymMobileService {
 
   async listWorkoutSessions() {
     const userId = this.store.userId();
-    const items = (await this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutSessions))
+    const items = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', userId))
       .filter((item) => item['userId'] === userId)
       .sort((left, right) =>
         String(right['completedAt'] ?? right['startedAt'] ?? right.createdAt).localeCompare(
@@ -435,9 +437,9 @@ export class GymMobileService {
     }
     const userId = this.store.userId();
     const [logs, measurements, sessions] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutLogs),
-      this.store.list<Doc>(TENANT_COLLECTION.gymMeasurements),
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutSessions),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutLogs, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymMeasurements, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', userId),
     ]);
     const priorBestKg: Record<string, number> = {};
     const history = [
@@ -503,7 +505,7 @@ export class GymMobileService {
 
   async listAppointments() {
     const userId = this.store.userId();
-    const items = await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
+    const items = await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'userId', userId);
     return items
       .filter((item) => item['userId'] === userId)
       .map(toAppointment)
@@ -544,8 +546,10 @@ export class GymMobileService {
     }
     const duration = dto.duration ?? 60;
     const end = start + duration * 60_000;
-    const existing = await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
     const trainerId = member.trainerId;
+    const existing = trainerId
+      ? await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'trainerId', trainerId)
+      : await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
     const conflict = existing.some((item) => {
       if (item['trainerId'] !== trainerId) return false;
       if (item['status'] === 'cancelled') return false;
@@ -572,17 +576,14 @@ export class GymMobileService {
   async listNotifications() {
     const member = await this.currentMember();
     await this.ensureExpiryNotifications(member);
-    const items = await this.store.listBy<Doc>(TENANT_COLLECTION.gymMemberNotifications, 'userId', member.uid);
+    const items = await this.store.memberNotifications<Doc>(member.uid);
     return items.slice(0, 100).map(toNotification);
   }
 
   async markAllNotificationsRead() {
-    const unread = (
-      await this.store.listBy<Doc>(TENANT_COLLECTION.gymMemberNotifications, 'userId', this.store.userId())
-    ).filter((item) => !item['readAt']);
+    const unread = (await this.store.memberNotifications<Doc>(this.store.userId())).filter((item) => !item['readAt']);
     const readAt = new Date().toISOString();
-    const collection = this.store.collection(TENANT_COLLECTION.gymMemberNotifications);
-    await Promise.all(unread.slice(0, 200).map((item) => collection.doc(item.id).update({ readAt, updatedAt: readAt })));
+    await this.store.patchNotifications(unread.slice(0, 200), { readAt, updatedAt: readAt });
     return { read: Math.min(unread.length, 200) };
   }
 
@@ -599,27 +600,17 @@ export class GymMobileService {
   }
 
   async markNotificationRead(id: string) {
-    const item = await this.store.getOrThrow<Doc>(
-      TENANT_COLLECTION.gymMemberNotifications,
-      id,
-      ErrorCode.GYM_NOTIFICATION_NOT_FOUND,
-      'Notification not found',
-    );
-    if (item['userId'] !== this.store.userId()) {
+    const item = await this.store.notification<Doc>(id);
+    if (!item || item['userId'] !== this.store.userId()) {
       throw new AppException(ErrorCode.GYM_NOTIFICATION_NOT_FOUND, 'Notification not found');
     }
-    const updated = await this.store.update<Doc>(
-      TENANT_COLLECTION.gymMemberNotifications,
-      id,
-      ErrorCode.GYM_NOTIFICATION_NOT_FOUND,
-      'Notification not found',
-      { readAt: item['readAt'] || new Date().toISOString() },
-    );
+    const now = new Date().toISOString();
+    const [updated] = await this.store.patchNotifications([item], { readAt: item['readAt'] || now, updatedAt: now, updatedBy: this.store.userId() });
     return toNotification(updated);
   }
 
   async listAnnouncements() {
-    const items = await this.store.list<Doc>(TENANT_COLLECTION.gymCampaigns);
+    const items = await this.store.listBy<Doc>(TENANT_COLLECTION.gymCampaigns, 'status', 'active');
     return items
       .filter((item) => {
         if (item['status'] !== 'active') {
@@ -643,7 +634,7 @@ export class GymMobileService {
 
   async listMeasurements() {
     const userId = this.store.userId();
-    return (await this.store.list<Doc>(TENANT_COLLECTION.gymMeasurements))
+    return (await this.store.listBy<Doc>(TENANT_COLLECTION.gymMeasurements, 'userId', userId))
       .filter((item) => item['userId'] === userId)
       .map(toMeasurement)
       .sort((left, right) => right.date.localeCompare(left.date));
@@ -677,7 +668,7 @@ export class GymMobileService {
 
   async listProgressPhotos() {
     const userId = this.store.userId();
-    return (await this.store.list<Doc>(TENANT_COLLECTION.gymBodyPhotos))
+    return (await this.store.listBy<Doc>(TENANT_COLLECTION.gymBodyPhotos, 'userId', userId))
       .filter((item) => item['userId'] === userId)
       .map(toPhoto)
       .sort((left, right) => right.takenAt.localeCompare(left.takenAt));
@@ -840,8 +831,9 @@ export class GymMobileService {
     const userId = this.store.userId();
     const [schedules, bookings, waitlist] = await Promise.all([
       this.store.list<Doc>(TENANT_COLLECTION.gymClassSchedules),
-      this.store.list<Doc>(TENANT_COLLECTION.gymClassBookings),
-      this.store.list<Doc>(TENANT_COLLECTION.gymClassWaitlist),
+      // Only bookings from today on (the screen shows each class's next session).
+      this.store.listFrom<Doc>(TENANT_COLLECTION.gymClassBookings, 'sessionDate', istanbulDate(new Date())),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymClassWaitlist, 'userId', userId),
     ]);
     const active = (item: Doc) => item['attendanceStatus'] === 'booked' || item['attendanceStatus'] === 'checked-in';
     return schedules
@@ -878,7 +870,7 @@ export class GymMobileService {
 
   async listClassBookings() {
     const userId = this.store.userId();
-    return (await this.store.list<Doc>(TENANT_COLLECTION.gymClassBookings))
+    return (await this.store.listBy<Doc>(TENANT_COLLECTION.gymClassBookings, 'userId', userId))
       .filter((item) => item['userId'] === userId)
       .map((item) => ({
         id: item.id,
@@ -894,9 +886,9 @@ export class GymMobileService {
   async listPayments() {
     const userId = this.store.userId();
     const [wallet, sales, accounting] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymWalletTx),
-      this.store.list<Doc>(TENANT_COLLECTION.gymShopSales),
-      this.store.list<Doc>(TENANT_COLLECTION.gymAccountingEntries),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWalletTx, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymShopSales, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymAccountingEntries, 'userId', userId),
     ]);
     const items = [
       ...wallet
@@ -954,7 +946,7 @@ export class GymMobileService {
 
   async getNutrition() {
     const userId = this.store.userId();
-    const plans = (await this.store.list<Doc>(TENANT_COLLECTION.gymNutritionPlans))
+    const plans = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymNutritionPlans, 'userId', userId))
       .filter((item) => item['userId'] === userId)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     const plan = plans[0] ?? null;
@@ -962,7 +954,7 @@ export class GymMobileService {
       return { plan: null, logs: [] as ReturnType<typeof toMealLog>[], totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } };
     }
     const today = new Date().toISOString().slice(0, 10);
-    const logs = (await this.store.list<Doc>(TENANT_COLLECTION.gymMealLogs)).filter(
+    const logs = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymMealLogs, 'userId', userId)).filter(
       (item) => item['userId'] === userId && String(item['date'] ?? '').startsWith(today),
     );
     const meals = Array.isArray(plan['meals']) ? (plan['meals'] as Record<string, unknown>[]) : [];
@@ -1025,7 +1017,7 @@ export class GymMobileService {
   async listWater(date?: string) {
     const userId = this.store.userId();
     const day = (date || new Date().toISOString()).slice(0, 10);
-    const items = (await this.store.list<Doc>(TENANT_COLLECTION.gymWaterLogs)).filter((item) => {
+    const items = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymWaterLogs, 'userId', userId)).filter((item) => {
       if (item['userId'] !== userId) {
         return false;
       }
@@ -1065,7 +1057,7 @@ export class GymMobileService {
   async listAchievements() {
     await this.unlockAchievements();
     const userId = this.store.userId();
-    const unlocked = (await this.store.list<Doc>(TENANT_COLLECTION.gymMemberAchievements)).filter(
+    const unlocked = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymMemberAchievements, 'userId', userId)).filter(
       (item) => item['userId'] === userId,
     );
     const byId = new Map(unlocked.map((item) => [String(item['achievementId']), item]));
@@ -1080,7 +1072,7 @@ export class GymMobileService {
 
   async getOrCreateThread() {
     const member = await this.currentMember();
-    const threads = await this.store.list<Doc>(TENANT_COLLECTION.gymThreads);
+    const threads = await this.store.listBy<Doc>(TENANT_COLLECTION.gymThreads, 'memberId', member.uid);
     const existing = threads.find(
       (item) => item['memberId'] === member.uid && item['trainerId'] === (member.trainerId ?? ''),
     );
@@ -1098,7 +1090,7 @@ export class GymMobileService {
 
   async listMessages(threadId: string) {
     const thread = await this.ownThread(threadId);
-    return (await this.store.list<Doc>(TENANT_COLLECTION.gymMessages))
+    return (await this.store.listBy<Doc>(TENANT_COLLECTION.gymMessages, 'threadId', thread.id))
       .filter((item) => item['threadId'] === thread.id)
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
       .map(toMessage);
@@ -1122,7 +1114,7 @@ export class GymMobileService {
       'Thread not found',
       { lastMessageAt: created.createdAt },
     );
-    await this.store.create(TENANT_COLLECTION.gymMemberNotifications, {
+    await this.store.createNotification({
       userId: this.store.userId(),
       type: 'new_message',
       title: 'Mesaj gönderildi',
@@ -1216,8 +1208,8 @@ export class GymMobileService {
   private async performanceHistory() {
     const userId = this.store.userId();
     const [logs, sessions] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutLogs),
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutSessions),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutLogs, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', userId),
     ]);
     return {
       history: [...logs.filter((item) => item['userId'] === userId), ...sessionPerformance(sessions, userId)],
@@ -1228,7 +1220,7 @@ export class GymMobileService {
   /** The member's own access log, newest first; reads only their rows, never the whole log. */
   private async memberAccessLogs(userId: string): Promise<Doc[]> {
     const at = (item: Doc) => String(item['timestamp'] ?? item.createdAt);
-    return (await this.store.listRecentBy<Doc>(TENANT_COLLECTION.gymAccessLogs, 'userId', userId, ACCESS_LOG_LIMIT)).sort(
+    return (await this.store.memberAccessLogs<Doc>(userId, ACCESS_LOG_LIMIT)).sort(
       (left, right) => at(right).localeCompare(at(left)),
     );
   }
@@ -1334,11 +1326,12 @@ export class GymMobileService {
       return;
     }
     const type = `membership_expiry_${daysLeft}`;
-    const existing = await this.store.list<Doc>(TENANT_COLLECTION.gymMemberNotifications);
-    if (existing.some((item) => item['userId'] === member.uid && item['type'] === type)) {
+    // Only this member's notifications (this used to read every member's, on every app open).
+    const existing = await this.store.memberNotifications<Doc>(member.uid);
+    if (existing.some((item) => item['type'] === type)) {
       return;
     }
-    await this.store.create(TENANT_COLLECTION.gymMemberNotifications, {
+    await this.store.createNotification({
       userId: member.uid,
       type,
       title: 'Üyeliğin bitiyor',
@@ -1366,9 +1359,9 @@ export class GymMobileService {
 
   private async buildStats(userId = this.store.userId(), visitsThisMonth?: number, measurements?: Doc[]) {
     const [access, measureDocs, sessions] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymAccessLogs),
-      measurements ? Promise.resolve(measurements) : this.store.list<Doc>(TENANT_COLLECTION.gymMeasurements),
-      this.store.list<Doc>(TENANT_COLLECTION.gymWorkoutSessions),
+      this.store.memberAccessLogs<Doc>(userId),
+      measurements ? Promise.resolve(measurements) : this.store.listBy<Doc>(TENANT_COLLECTION.gymMeasurements, 'userId', userId),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymWorkoutSessions, 'userId', userId),
     ]);
     const month = monthPrefix();
     const myWorkouts = sessions.filter(
@@ -1409,7 +1402,7 @@ export class GymMobileService {
   private async unlockAchievements() {
     const stats = await this.buildStats();
     const userId = this.store.userId();
-    const existing = (await this.store.list<Doc>(TENANT_COLLECTION.gymMemberAchievements)).filter(
+    const existing = (await this.store.listBy<Doc>(TENANT_COLLECTION.gymMemberAchievements, 'userId', userId)).filter(
       (item) => item['userId'] === userId,
     );
     const have = new Set(existing.map((item) => String(item['achievementId'])));

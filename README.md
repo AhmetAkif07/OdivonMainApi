@@ -142,6 +142,26 @@ Active Firebase project: `odivon-main-api-a2095`. Firestore `(default)` is in **
 
 ## Local Firebase emulators
 
+Local development should not use production Firestore: the project is on the Spark plan (50K reads
+per day, shared with production). `npm run start:emu` starts the Firestore emulator (Java 21+;
+loads `.emulator-data/` when present) and `nest start --watch` with `FIRESTORE_EMULATOR_HOST`.
+Sign-in keeps using production Firebase Auth, so the local frontends work unchanged; only Firestore
+moves to the emulator. Flows that create Auth users or set claims still write to production Auth.
+
+Put a bounded copy of your own account and tenant into the emulator (reads production once, capped
+by `--max-reads`, default 3000; `--dry-run` shows the cost first with cheap `count()` queries):
+
+```bash
+npm run emu:seed -- --email you@example.com --dry-run
+npm run emu:seed -- --email you@example.com
+```
+
+Log collections (audit, access logs, version history…) are skipped unless `--include` names them.
+The copy is saved in `.emulator-data/` (git-ignored: it holds production records). `npm run
+start:dev` still uses production Firestore and prints a warning at startup.
+
+Fully isolated emulators (Auth too, demo project):
+
 ```bash
 firebase emulators:start
 ```

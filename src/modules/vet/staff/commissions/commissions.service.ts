@@ -10,6 +10,7 @@ import { DocStoreConfig, TenantDocStore } from '../../shared/tenant-doc-store';
 import { CommissionReportQueryDto, CreateCommissionRuleDto, UpdateCommissionRuleDto } from './commission.dto';
 import { CommissionReport, CommissionRule } from './commission.entity';
 import { CommissionProduct, CommissionSale, buildCommissionReport } from './commission.logic';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class CommissionRulesRepository extends TenantDocStore<CommissionRule> {
@@ -27,9 +28,7 @@ export class CommissionRulesRepository extends TenantDocStore<CommissionRule> {
 
   /** Reads any tenant collection (sales, products, appointments) for the report. */
   async readAll<T>(collection: string): Promise<T[]> {
-    const snapshot = await this.firebase.db
-      .collection(tenantCollectionPath(this.tenantContext.getTenantId(), collection))
-      .get();
+    const snapshot = await liveSnapshot(this.firebase.db.collection(tenantCollectionPath(this.tenantContext.getTenantId(), collection)));
     return snapshot.docs.map((doc) => doc.data() as T & { deletedAt?: string | null }).filter((item) => !isDeleted(item));
   }
 

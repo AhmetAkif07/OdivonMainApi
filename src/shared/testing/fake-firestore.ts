@@ -5,7 +5,8 @@
  */
 
 export type Data = Record<string, unknown>;
-type Filter = { field: string; op: '==' | 'in' | '<' | '<=' | '>='; value: unknown };
+type Filter = { field: string; op: '==' | 'in' | '<' | '<=' | '>=' | '>'; value: unknown };
+type Order = { field: string; dir: 'asc' | 'desc' };
 
 function firestoreError(code: number, message: string) {
   return Object.assign(new Error(message), { code });
@@ -19,7 +20,12 @@ export interface FakeSnapshot {
 }
 
 export class FakeFirestore {
+  /** The most recently created instance (lets the fake Mongo backend share a test's documents). */
+  static latest: FakeFirestore | null = null;
   readonly docs = new Map<string, Data>();
+  constructor() {
+    FakeFirestore.latest = this;
+  }
   private lock: Promise<unknown> = Promise.resolve();
   private seq = 0;
 
@@ -127,6 +133,18 @@ export class FakeDocRef {
     this.db.docs.delete(this.path);
   }
 
+  /** Direct sub-collections that hold at least one document, like Firestore's listCollections. */
+  async listCollections() {
+    const prefix = `${this.path}/`;
+    const names = new Set<string>();
+    for (const key of this.db.docs.keys()) {
+      if (!key.startsWith(prefix)) continue;
+      const parts = key.slice(prefix.length).split('/');
+      if (parts.length === 2) names.add(parts[0]);
+    }
+    return [...names].map((name) => this.db.collection(`${this.path}/${name}`));
+  }
+
   applyUpdate(data: Data) {
     const current = this.db.docs.get(this.path);
     if (!current) throw firestoreError(5, '5 NOT_FOUND');
@@ -137,25 +155,32 @@ export class FakeDocRef {
 export class FakeQuery {
   constructor(
     private readonly db: FakeFirestore,
-    private readonly path: string,
+    private readonly collectionPath: string,
     private readonly filters: Filter[],
     private readonly max: number | undefined,
+    private readonly orders: Order[] = [],
+    private readonly after?: unknown[],
   ) {}
 
   get firestore() {
     return this.db;
   }
 
+  /** Collection path (like CollectionReference.path; also set on filtered queries here). */
+  get path() {
+    return this.collectionPath;
+  }
+
   doc(id?: string) {
-    return new FakeDocRef(this.db, `${this.path}/${id ?? this.db.nextId()}`);
+    return new FakeDocRef(this.db, `${this.collectionPath}/${id ?? this.db.nextId()}`);
   }
 
   where(field: string, op: Filter['op'], value: unknown) {
-    return new FakeQuery(this.db, this.path, [...this.filters, { field, op, value }], this.max);
+    return new FakeQuery(this.db, this.collectionPath, [...this.filters, { field, op, value }], this.max, this.orders, this.after);
   }
 
   limit(max: number) {
-    return new FakeQuery(this.db, this.path, this.filters, max);
+    return new FakeQuery(this.db, this.collectionPath, this.filters, max, this.orders, this.after);
   }
 
   /** Field selection is a no-op: tests read whole documents. */
@@ -163,17 +188,40 @@ export class FakeQuery {
     return this;
   }
 
-  /** Ordering is a no-op: services under test sort in memory. */
-  orderBy(_field: string, _dir?: 'asc' | 'desc') {
-    return this;
+  /**
+   * Sorts by the ordered fields in turn (`__name__` is the document id, dotted paths reach into
+   * maps). Unlike Firestore, documents that lack the field stay in (sorted as empty) so that small
+   * test fixtures need not carry every field.
+   */
+  orderBy(field: string | { toString(): string }, dir: 'asc' | 'desc' = 'asc') {
+    const orders = [...this.orders, { field: String(field), dir }];
+    return new FakeQuery(this.db, this.collectionPath, this.filters, this.max, orders, this.after);
+  }
+
+  /** Starts after the given values of the orderBy fields (in the same order). */
+  startAfter(...values: unknown[]) {
+    return new FakeQuery(this.db, this.collectionPath, this.filters, this.max, this.orders, values);
+  }
+
+  private compare(left: FakeSnapshot, right: FakeSnapshot | unknown[]): number {
+    for (let index = 0; index < this.orders.length; index++) {
+      const { field, dir } = this.orders[index];
+      const other = Array.isArray(right) ? right[index] : orderValue(right, field);
+      if (other === undefined) return 0;
+      const diff = compareValues(orderValue(left, field), other);
+      if (diff !== 0) return dir === 'desc' ? -diff : diff;
+    }
+    return 0;
   }
 
   snapshotQuery() {
-    const prefix = `${this.path}/`;
+    const prefix = `${this.collectionPath}/`;
     const docs = [...this.db.docs.keys()]
       .filter((key) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
       .map((key) => new FakeDocRef(this.db, key).snapshot())
       .filter((snapshot) => this.filters.every((filter) => matches(snapshot.data()!, filter)))
+      .sort((left, right) => this.compare(left, right))
+      .filter((snapshot) => !this.after || this.compare(snapshot, this.after) > 0)
       .slice(0, this.max ?? Infinity);
     return { docs, size: docs.length, empty: docs.length === 0 };
   }
@@ -187,11 +235,22 @@ export class FakeQuery {
   }
 }
 
+function orderValue(snapshot: FakeSnapshot, field: string): unknown {
+  if (field === '__name__') return snapshot.id;
+  return field.split('.').reduce<unknown>((value, key) => (value as Data | undefined)?.[key], snapshot.data()) ?? '';
+}
+
+function compareValues(left: unknown, right: unknown): number {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  return String(left) < String(right) ? -1 : String(left) > String(right) ? 1 : 0;
+}
+
 function matches(data: Data, filter: Filter) {
   const value = data[filter.field];
   if (filter.op === '==') return value === filter.value;
   if (filter.op === 'in') return (filter.value as unknown[]).includes(value);
   if (filter.op === '>=') return value !== null && value !== undefined && String(value) >= String(filter.value);
+  if (filter.op === '>') return value !== null && value !== undefined && typeof value === typeof filter.value && String(value) > String(filter.value);
   if (filter.op === '<=') return value !== null && value !== undefined && String(value) <= String(filter.value);
   return value !== null && value !== undefined && String(value) < String(filter.value);
 }

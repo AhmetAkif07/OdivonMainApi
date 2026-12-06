@@ -1,4 +1,6 @@
 import { checkInsByDay, financeByMonth, lastDays, memberStatus, salesByDay } from './dashboard-summary.math';
+import { FakeFirestore } from '../../../shared/testing/fake-firestore';
+import { clearReportCache } from './report-cache';
 import { GymReportsService } from './reports.service';
 
 describe('dashboard summary', () => {
@@ -77,9 +79,12 @@ describe('dashboard summary', () => {
   });
 
   it('only loads the sections the caller may view', async () => {
-    const store = { list: jest.fn().mockResolvedValue([]), collection: jest.fn() };
+    clearReportCache();
+    // No report counters yet: the raw-data path answers (the background build is not awaited).
+    const db = new FakeFirestore();
+    const store = { list: jest.fn().mockResolvedValue([]), collection: jest.fn((name: string) => db.collection(`tenants/t/${name}`)), tenantId: () => 't' };
     const members = { list: jest.fn().mockResolvedValue([]) };
-    const service = new GymReportsService(store as never, members as never, { list: jest.fn() } as never);
+    const service = new GymReportsService(store as never, members as never, { list: jest.fn() } as never, { db } as never);
     const result = await service.dashboard(
       { tenantId: 't', userId: 'u', role: 'user', modules: ['gym'], email: '', permissions: { members: ['view'], shop: ['view'] } },
       new Date('2026-09-20T12:00:00Z'),
@@ -88,7 +93,8 @@ describe('dashboard summary', () => {
     expect(result.sales).not.toBeNull();
     expect(result.checkIns).toBeNull();
     expect(result.finance).toBeNull();
-    expect(store.collection).not.toHaveBeenCalled();
+    expect(store.collection).not.toHaveBeenCalledWith('gymAccessLogs');
+    expect(store.collection).not.toHaveBeenCalledWith('gymAccountingEntries');
     expect(store.list).toHaveBeenCalledTimes(1);
   });
 });

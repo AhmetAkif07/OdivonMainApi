@@ -6,6 +6,8 @@ import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { IdentityRepository } from '../../identity/identity.repository';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
 import { MailService } from '../../../shared/mail/mail.service';
+import { AppException } from '../../../shared/errors/app.exception';
+import { ErrorCode } from '../../../shared/errors/error-codes';
 import { GymInfoService } from '../info/gym-info.service';
 import { ensureGymDefaultRoles, staffAccess } from '../shared/gym-default-roles';
 import { CreateStaffDto, UpdateStaffDto } from './staff.dto';
@@ -36,6 +38,22 @@ export class StaffService {
     }
     if (rawPassword.length < 6) {
       throw new BadRequestException('Sisteme giriş parolası en az 6 karakter olmalıdır.');
+    }
+
+    // Personel yetkisi kendini veya başkasını salon sahibi yapamaz; başka bir hesabın e-postasıyla
+    // personel açılarak o hesabın şifresi değiştirilemez (aşağıda mevcut kullanıcının şifresi yenilenir).
+    if (dto.role === 'owner' && store.role !== 'owner') {
+      throw forbidden('Patron rolünü yalnızca salon sahibi verebilir.');
+    }
+    const existingAuth = await this.firebase.auth.getUserByEmail(email).catch(() => null);
+    if (existingAuth) {
+      const existing = await this.users.findByUid(existingAuth.uid);
+      if (existing && existing.tenantId !== store.tenantId) {
+        throw forbidden('Bu e-posta adresi başka bir hesapta kayıtlı; personel olarak eklenemez.');
+      }
+      if (existing?.role === 'owner' && store.role !== 'owner') {
+        throw forbidden('Salon sahibinin hesabını yalnızca salon sahibi düzenleyebilir.');
+      }
     }
 
     let authUid: string;
@@ -147,27 +165,74 @@ export class StaffService {
 
   async update(id: string, dto: UpdateStaffDto) {
     const current = await this.staff.getByIdOrThrow(id);
+    const linked = await this.linkedProfile(current);
+    this.assertCanChange(current, linked, dto);
 
-    // Eğer şifre güncelleniyorsa Firebase Auth kullanıcısını da güncelle
+    // Şifre yalnızca bu personel kaydına bağlı giriş hesabında değişir. Formdan gelen e-posta ile
+    // hesap aranmaz: aksi halde e-posta alanına başka birinin adresi yazılarak onun şifresi değişirdi.
     if (dto.password?.trim()) {
-      const email = (dto.email || current.email).trim().toLowerCase();
+      if (!linked) {
+        throw new BadRequestException('Bu personelin bağlı bir giriş hesabı bulunamadı; şifre güncellenemedi.');
+      }
       try {
-        const userRecord = await this.firebase.auth.getUserByEmail(email).catch(() => null);
-        if (userRecord) {
-          await this.firebase.auth.updateUser(userRecord.uid, {
-            password: dto.password.trim(),
-          });
-        }
+        await this.firebase.auth.updateUser(linked.uid, { password: dto.password.trim() });
       } catch (err: unknown) {
-        this.logger.error(`Personel şifresi Firebase'de güncellenemedi (${email}): ${(err as any)?.message || err}`);
+        this.logger.error(`Personel şifresi Firebase'de güncellenemedi (${current.email}): ${(err as any)?.message || err}`);
       }
     }
 
     const updated = await this.staff.update(id, dto);
     if (dto.role && dto.role !== current.role) {
-      await this.syncSignInRole(updated.userId ?? current.userId ?? null, dto.role);
+      await this.syncSignInRole(linked?.uid ?? null, dto.role);
     }
     return updated;
+  }
+
+  /** The sign-in profile behind a staff record: its `userId`, or (old records) its e-mail in this tenant. */
+  private async linkedProfile(staff: GymStaff): Promise<UserProfile | null> {
+    const store = this.tenantContext.getStore();
+    let uid = staff.userId ?? null;
+    if (!uid && staff.email) {
+      uid = (await this.firebase.auth.getUserByEmail(staff.email).catch(() => null))?.uid ?? null;
+    }
+    if (!uid) return null;
+    const profile = await this.users.findByUid(uid);
+    return profile && profile.tenantId === store.tenantId ? profile : null;
+  }
+
+  private isSelf(staff: GymStaff, linked: UserProfile | null): boolean {
+    const store = this.tenantContext.getStore();
+    if (linked) return linked.uid === store.userId;
+    return staff.userId === store.userId;
+  }
+
+  /**
+   * Personel yönetiminde rol kuralları (sunucuda; panel sadece aynı kuralı gösterir):
+   * - Kimse kendi rolünü değiştiremez, kendi hesabını pasife alamaz veya silemez.
+   * - Patron rolünü yalnızca salon sahibi verir; salon sahibinin kaydına yalnızca salon sahibi dokunur.
+   */
+  private assertCanChange(staff: GymStaff, linked: UserProfile | null, dto: UpdateStaffDto | 'delete') {
+    const store = this.tenantContext.getStore();
+    const actorIsOwner = store.role === 'owner';
+    const targetIsOwner = staff.role === 'owner' || linked?.role === 'owner';
+
+    if (targetIsOwner && !actorIsOwner) {
+      throw forbidden('Salon sahibinin kaydını yalnızca salon sahibi düzenleyebilir.');
+    }
+    const self = this.isSelf(staff, linked);
+    if (dto === 'delete') {
+      if (self) throw forbidden('Kendi personel kaydınızı silemezsiniz.');
+      return;
+    }
+    if (dto.role === 'owner' && staff.role !== 'owner' && !actorIsOwner) {
+      throw forbidden('Patron rolünü yalnızca salon sahibi verebilir.');
+    }
+    if (self && dto.role && dto.role !== staff.role) {
+      throw forbidden('Kendi rolünüzü değiştiremezsiniz. Bunu başka bir yetkili yapmalı.');
+    }
+    if (self && dto.status && dto.status !== 'active' && dto.status !== staff.status) {
+      throw forbidden('Kendi hesabınızı pasife alamazsınız.');
+    }
   }
 
   /** Keeps the sign-in profile's platform role and default gym role in step with the staff role. */
@@ -195,6 +260,7 @@ export class StaffService {
 
   async remove(id: string) {
     const staff = await this.staff.getByIdOrThrow(id);
+    this.assertCanChange(staff, await this.linkedProfile(staff), 'delete');
     await this.staff.softDelete(id);
     if (staff.userId) {
       await this.firebase.auth.updateUser(staff.userId, { disabled: true }).catch(() => null);
@@ -227,4 +293,8 @@ export class StaffService {
       this.logger.error(`Staff welcome email error (${staff.email}): ${(err as any)?.message || err}`);
     }
   }
+}
+
+function forbidden(message: string): AppException {
+  return new AppException(ErrorCode.FORBIDDEN_ROLE, message);
 }

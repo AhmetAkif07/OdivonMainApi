@@ -1,5 +1,25 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
+import {
+  DrivingSchoolPaymentMethod,
+  DrivingSchoolReminderCategory,
+  DrivingSchoolReminderChannel,
+  DrivingSchoolStaffMember,
+} from './driving-school.types';
 
 export class ListDrivingSchoolQueryDto {
   @IsOptional() @IsString() search?: string;
@@ -7,23 +27,284 @@ export class ListDrivingSchoolQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
   @IsOptional() @IsString() cursor?: string;
 }
-export class ScheduleQueryDto { @IsISO8601() from!: string; @IsISO8601() to!: string; }
+
+export class ScheduleQueryDto {
+  @IsISO8601() from!: string;
+  @IsISO8601() to!: string;
+}
+
 export class CreateStudentDto {
-  @IsString() @MinLength(2) fullName!: string; @IsEmail() email!: string; @IsString() @MinLength(7) phone!: string;
-  @IsString() licenseClass!: string; @IsOptional() @IsIn(['active','graduated','frozen','cancelled']) status?: 'active'|'graduated'|'frozen'|'cancelled';
+  @IsString() @MinLength(2) fullName!: string;
+  @IsEmail() email!: string;
+  @IsString() @MinLength(7) phone!: string;
+  @IsString() licenseClass!: string;
+  @IsOptional() @IsIn(['active', 'graduated', 'frozen', 'cancelled']) status?: 'active' | 'graduated' | 'frozen' | 'cancelled';
   @IsOptional() @IsInt() @Min(0) documentCount?: number;
+  @IsOptional() @IsString() tcNo?: string;
+  @IsOptional() @IsString() termId?: string;
+  @IsOptional() @IsIn(['manual', 'auto']) transmission?: 'manual' | 'auto';
+  @IsOptional() @IsString() bloodGroup?: string;
+  @IsOptional() @IsObject() docs?: Record<string, boolean>;
+  @IsOptional() @IsNumber() @Min(0) theoryCompletedHours?: number;
+  @IsOptional() @IsNumber() @Min(0) practicalCompletedHours?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(4) eExamAttempts?: number;
+  @IsOptional() @IsBoolean() eExamPassed?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(8) drivingExamAttempts?: number;
+  @IsOptional() @IsBoolean() drivingExamPassed?: boolean;
+  @IsOptional() @IsNumber() @Min(0) contractAmount?: number;
+  @IsOptional() @IsString() notes?: string;
 }
-export class UpdateStudentDto { @IsOptional() @IsString() @MinLength(2) fullName?: string; @IsOptional() @IsEmail() email?: string; @IsOptional() @IsString() phone?: string; @IsOptional() @IsString() licenseClass?: string; @IsOptional() @IsIn(['active','graduated','frozen','cancelled']) status?: 'active'|'graduated'|'frozen'|'cancelled'; @IsOptional() @IsInt() @Min(0) documentCount?: number; }
+
+export class UpdateStudentDto {
+  @IsOptional() @IsString() @MinLength(2) fullName?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() licenseClass?: string;
+  @IsOptional() @IsIn(['active', 'graduated', 'frozen', 'cancelled']) status?: 'active' | 'graduated' | 'frozen' | 'cancelled';
+  @IsOptional() @IsInt() @Min(0) documentCount?: number;
+  @IsOptional() @IsString() tcNo?: string;
+  @IsOptional() @IsString() termId?: string;
+  @IsOptional() @IsIn(['manual', 'auto']) transmission?: 'manual' | 'auto';
+  @IsOptional() @IsString() bloodGroup?: string;
+  @IsOptional() @IsObject() docs?: Record<string, boolean>;
+  @IsOptional() @IsNumber() @Min(0) theoryCompletedHours?: number;
+  @IsOptional() @IsNumber() @Min(0) practicalCompletedHours?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(4) eExamAttempts?: number;
+  @IsOptional() @IsBoolean() eExamPassed?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(8) drivingExamAttempts?: number;
+  @IsOptional() @IsBoolean() drivingExamPassed?: boolean;
+  @IsOptional() @IsNumber() @Min(0) contractAmount?: number;
+  @IsOptional() @IsString() notes?: string;
+}
+
 export class CreateInstructorDto {
-  @IsString() @MinLength(2) fullName!: string; @IsOptional() @IsEmail() email?: string; @IsOptional() @IsString() phone?: string; @IsString() @MinLength(2) certificateNumber!: string;
-  @IsArray() @IsString({ each: true }) licenseClasses!: string[]; @IsOptional() @IsIn(['active','leave','inactive']) status?: 'active'|'leave'|'inactive';
+  @IsString() @MinLength(2) fullName!: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsString() @MinLength(2) certificateNumber!: string;
+  @IsArray() @IsString({ each: true }) licenseClasses!: string[];
+  @IsOptional() @IsIn(['active', 'leave', 'inactive']) status?: 'active' | 'leave' | 'inactive';
+  @IsOptional() @IsNumber() @Min(0) hourlyRate?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(60) maxWeeklyHours?: number;
+  @IsOptional() @IsIn(['direksiyon', 'teorik', 'ikisi']) specialization?: 'direksiyon' | 'teorik' | 'ikisi';
 }
-export class UpdateInstructorDto { @IsOptional() @IsString() fullName?: string; @IsOptional() @IsEmail() email?: string; @IsOptional() @IsString() phone?: string; @IsOptional() @IsString() certificateNumber?: string; @IsOptional() @IsArray() @IsString({each:true}) licenseClasses?: string[]; @IsOptional() @IsIn(['active','leave','inactive']) status?: 'active'|'leave'|'inactive'; }
+
+export class UpdateInstructorDto {
+  @IsOptional() @IsString() fullName?: string;
+  @IsOptional() @IsEmail() email?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() certificateNumber?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) licenseClasses?: string[];
+  @IsOptional() @IsIn(['active', 'leave', 'inactive']) status?: 'active' | 'leave' | 'inactive';
+  @IsOptional() @IsNumber() @Min(0) hourlyRate?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(60) maxWeeklyHours?: number;
+  @IsOptional() @IsIn(['direksiyon', 'teorik', 'ikisi']) specialization?: 'direksiyon' | 'teorik' | 'ikisi';
+}
+
 export class CreateVehicleDto {
-  @IsString() @MinLength(5) plate!: string; @IsString() brand!: string; @IsString() model!: string; @IsInt() @Min(1980) @Max(2100) year!: number; @IsString() licenseClass!: string;
-  @IsOptional() @IsIn(['available','lesson','maintenance','inactive']) status?: 'available'|'lesson'|'maintenance'|'inactive'; @IsOptional() @IsISO8601() inspectionDate?: string; @IsOptional() @IsISO8601() insuranceDate?: string;
+  @IsString() @MinLength(5) plate!: string;
+  @IsString() brand!: string;
+  @IsString() model!: string;
+  @IsInt() @Min(1980) @Max(2100) year!: number;
+  @IsString() licenseClass!: string;
+  @IsOptional() @IsIn(['available', 'lesson', 'maintenance', 'inactive']) status?: 'available' | 'lesson' | 'maintenance' | 'inactive';
+  @IsOptional() @IsISO8601() inspectionDate?: string;
+  @IsOptional() @IsISO8601() insuranceDate?: string;
+  @IsOptional() @IsIn(['manual', 'auto']) transmission?: 'manual' | 'auto';
+  @IsOptional() @IsIn(['benzin', 'dizel', 'lpg', 'elektrik', 'hibrit']) fuelType?: 'benzin' | 'dizel' | 'lpg' | 'elektrik' | 'hibrit';
+  @IsOptional() @IsBoolean() dualPedalApproved?: boolean;
+  @IsOptional() @IsString() kaskoDate?: string;
+  @IsOptional() @IsNumber() @Min(0) odometerKm?: number;
+  @IsOptional() @IsString() lastMaintenanceDate?: string;
 }
-export class UpdateVehicleDto { @IsOptional() @IsString() plate?: string; @IsOptional() @IsString() brand?: string; @IsOptional() @IsString() model?: string; @IsOptional() @IsInt() @Min(1980) @Max(2100) year?: number; @IsOptional() @IsString() licenseClass?: string; @IsOptional() @IsIn(['available','lesson','maintenance','inactive']) status?: 'available'|'lesson'|'maintenance'|'inactive'; @IsOptional() @IsISO8601() inspectionDate?: string; @IsOptional() @IsISO8601() insuranceDate?: string; }
-export class CreateLessonDto { @IsString() studentId!: string; @IsString() instructorId!: string; @IsString() vehicleId!: string; @IsISO8601() startsAt!: string; @IsISO8601() endsAt!: string; @IsOptional() @IsString() notes?: string; }
-export class UpdateLessonDto { @IsOptional() @IsString() studentId?: string; @IsOptional() @IsString() instructorId?: string; @IsOptional() @IsString() vehicleId?: string; @IsOptional() @IsISO8601() startsAt?: string; @IsOptional() @IsISO8601() endsAt?: string; @IsOptional() @IsString() notes?: string; }
-export class LessonStatusDto { @IsIn(['scheduled','completed','cancelled','postponed']) status!: 'scheduled'|'completed'|'cancelled'|'postponed'; }
+
+export class UpdateVehicleDto {
+  @IsOptional() @IsString() plate?: string;
+  @IsOptional() @IsString() brand?: string;
+  @IsOptional() @IsString() model?: string;
+  @IsOptional() @IsInt() @Min(1980) @Max(2100) year?: number;
+  @IsOptional() @IsString() licenseClass?: string;
+  @IsOptional() @IsIn(['available', 'lesson', 'maintenance', 'inactive']) status?: 'available' | 'lesson' | 'maintenance' | 'inactive';
+  @IsOptional() @IsISO8601() inspectionDate?: string;
+  @IsOptional() @IsISO8601() insuranceDate?: string;
+  @IsOptional() @IsIn(['manual', 'auto']) transmission?: 'manual' | 'auto';
+  @IsOptional() @IsIn(['benzin', 'dizel', 'lpg', 'elektrik', 'hibrit']) fuelType?: 'benzin' | 'dizel' | 'lpg' | 'elektrik' | 'hibrit';
+  @IsOptional() @IsBoolean() dualPedalApproved?: boolean;
+  @IsOptional() @IsString() kaskoDate?: string;
+  @IsOptional() @IsNumber() @Min(0) odometerKm?: number;
+  @IsOptional() @IsString() lastMaintenanceDate?: string;
+}
+
+export class CreateLessonDto {
+  @IsString() studentId!: string;
+  @IsString() instructorId!: string;
+  @IsString() vehicleId!: string;
+  @IsISO8601() startsAt!: string;
+  @IsISO8601() endsAt!: string;
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateLessonDto {
+  @IsOptional() @IsString() studentId?: string;
+  @IsOptional() @IsString() instructorId?: string;
+  @IsOptional() @IsString() vehicleId?: string;
+  @IsOptional() @IsISO8601() startsAt?: string;
+  @IsOptional() @IsISO8601() endsAt?: string;
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class LessonStatusDto {
+  @IsIn(['scheduled', 'completed', 'cancelled', 'postponed']) status!: 'scheduled' | 'completed' | 'cancelled' | 'postponed';
+}
+
+// --- MEB Terms ---
+export class CreateTermDto {
+  @IsString() @MinLength(2) code!: string;
+  @IsString() @MinLength(2) name!: string;
+  @IsString() startDate!: string;
+  @IsString() endDate!: string;
+  @IsInt() @Min(1) @Max(1000) quota!: number;
+  @IsOptional() @IsInt() @Min(0) enrolledCount?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(34) theoryCompletedHours?: number;
+  @IsOptional() @IsIn(['open', 'active', 'completed']) status?: 'open' | 'active' | 'completed';
+  @IsOptional() @IsBoolean() mebbisSubmitted?: boolean;
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateTermDto {
+  @IsOptional() @IsString() code?: string;
+  @IsOptional() @IsString() name?: string;
+  @IsOptional() @IsString() startDate?: string;
+  @IsOptional() @IsString() endDate?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(1000) quota?: number;
+  @IsOptional() @IsInt() @Min(0) enrolledCount?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(34) theoryCompletedHours?: number;
+  @IsOptional() @IsIn(['open', 'active', 'completed']) status?: 'open' | 'active' | 'completed';
+  @IsOptional() @IsBoolean() mebbisSubmitted?: boolean;
+  @IsOptional() @IsString() notes?: string;
+}
+
+// --- MEB Exams ---
+export class CreateExamDto {
+  @IsIn(['e-exam', 'driving']) type!: 'e-exam' | 'driving';
+  @IsString() @MinLength(2) title!: string;
+  @IsString() examDate!: string;
+  @IsOptional() @IsString() location?: string;
+  @IsNumber() @Min(0) feeAmount!: number;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() vehiclePlate?: string;
+}
+
+export class UpdateExamDto {
+  @IsOptional() @IsIn(['e-exam', 'driving']) type?: 'e-exam' | 'driving';
+  @IsOptional() @IsString() title?: string;
+  @IsOptional() @IsString() examDate?: string;
+  @IsOptional() @IsString() location?: string;
+  @IsOptional() @IsNumber() @Min(0) feeAmount?: number;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() vehiclePlate?: string;
+}
+
+export class AddExamCandidateDto {
+  @IsOptional() @IsString() studentId?: string;
+  @IsString() @MinLength(2) studentName!: string;
+  @IsString() licenseClass!: string;
+  @IsInt() @Min(1) @Max(8) attemptNumber!: number;
+  @IsNumber() @Min(0) feeAmount!: number;
+  @IsOptional() @IsBoolean() feePaid?: boolean;
+  @IsOptional() @IsIn(['pending', 'passed', 'failed', 'absent']) outcome?: 'pending' | 'passed' | 'failed' | 'absent';
+  @IsOptional() @IsNumber() @Min(0) @Max(100) score?: number;
+}
+
+export class UpdateExamCandidateDto {
+  @IsOptional() @IsInt() @Min(1) @Max(8) attemptNumber?: number;
+  @IsOptional() @IsBoolean() feePaid?: boolean;
+  @IsOptional() @IsIn(['pending', 'passed', 'failed', 'absent']) outcome?: 'pending' | 'passed' | 'failed' | 'absent';
+  @IsOptional() @IsNumber() @Min(0) @Max(100) score?: number;
+}
+
+// --- Finance: Student Accounts & Cash Ledger ---
+export class CreateAccountDto {
+  @IsOptional() @IsString() studentId?: string;
+  @IsString() @MinLength(2) studentName!: string;
+  @IsString() licenseClass!: string;
+  @IsNumber() @Min(1) totalAmount!: number;
+  @IsNumber() @Min(0) downPayment!: number;
+  @IsInt() @Min(1) @Max(18) installmentCount!: number;
+  @IsString() firstDueDate!: string;
+  @IsOptional() @IsIn(['cash', 'card', 'transfer', 'paytr']) downPaymentMethod?: DrivingSchoolPaymentMethod;
+}
+
+export class PayInstallmentDto {
+  @IsIn(['cash', 'card', 'transfer', 'paytr']) method!: DrivingSchoolPaymentMethod;
+}
+
+export class CreateTransactionDto {
+  @IsIn(['income', 'expense']) type!: 'income' | 'expense';
+  @IsString() @MinLength(2) category!: string;
+  @IsString() @MinLength(2) description!: string;
+  @IsNumber() @Min(1) amount!: number;
+  @IsIn(['cash', 'card', 'transfer', 'paytr']) method!: DrivingSchoolPaymentMethod;
+  @IsString() date!: string;
+  @IsOptional() @IsString() studentName?: string;
+}
+
+// --- School Settings ---
+export class UpdateSchoolSettingsDto {
+  @IsOptional() @IsString() schoolName?: string;
+  @IsOptional() @IsString() mebInstitutionCode?: string;
+  @IsOptional() @IsString() city?: string;
+  @IsOptional() @IsString() district?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() email?: string;
+  @IsOptional() @IsString() address?: string;
+  @IsOptional() @IsInt() @Min(30) @Max(90) lessonDurationMinutes?: number;
+  @IsOptional() @IsNumber() @Min(0) defaultEExamFee?: number;
+  @IsOptional() @IsNumber() @Min(0) defaultDrivingExamFee?: number;
+  @IsOptional() @IsNumber() @Min(0) defaultRetakeTrainingFee?: number;
+  @IsOptional() @IsNumber() @Min(0) defaultCourseFeeB?: number;
+  @IsOptional() @IsArray() staff?: DrivingSchoolStaffMember[];
+}
+
+// --- Public Demo / Contact Request ---
+export class CreateDemoRequestDto {
+  @IsString() @MinLength(2) schoolName!: string;
+  @IsString() @MinLength(2) contactName!: string;
+  @IsEmail() email!: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() note?: string;
+  @IsOptional() @IsString() lang?: string;
+}
+
+// --- Real RBAC Staff Invite & Management ---
+export class InviteDrivingSchoolStaffDto {
+  @IsString() @MinLength(2) displayName!: string;
+  @IsEmail() email!: string;
+  @IsIn(['course_admin', 'staff', 'instructor']) role!: 'course_admin' | 'staff' | 'instructor';
+}
+
+export class UpdateDrivingSchoolStaffDto {
+  @IsOptional() @IsString() @MinLength(2) displayName?: string;
+  @IsOptional() @IsIn(['course_admin', 'staff', 'instructor']) role?: 'course_admin' | 'staff' | 'instructor';
+  @IsOptional() @IsIn(['active', 'inactive']) status?: 'active' | 'inactive';
+}
+
+// --- Student MEB Document File Upload ---
+export class UploadStudentDocDto {
+  @IsString() @MinLength(1) fileName!: string;
+  @IsIn(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
+  mimeType!: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  @IsString() @MinLength(8) dataBase64!: string;
+}
+
+// --- Reminders Dispatch ---
+export class SendReminderDto {
+  @IsIn(['email', 'whatsapp']) channel!: DrivingSchoolReminderChannel;
+  @IsIn(['lesson', 'installment', 'exam', 'missing_docs', 'vehicle_due']) category!: DrivingSchoolReminderCategory;
+  @IsString() @MinLength(2) recipientName!: string;
+  @IsOptional() @IsString() recipientEmail?: string;
+  @IsOptional() @IsString() recipientPhone?: string;
+  @IsString() @MinLength(2) subject!: string;
+  @IsString() @MinLength(5) message!: string;
+  @IsOptional() @IsString() targetId?: string;
+}

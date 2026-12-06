@@ -9,6 +9,7 @@ import { AuthorizationModule } from './shared/authorization/authorization.module
 import { FirebaseModule } from './shared/firebase/firebase.module';
 import { GlobalExceptionFilter } from './shared/errors/global-exception.filter';
 import { HealthModule } from './shared/health/health.module';
+import { LiveModule } from './shared/live/live.controller';
 import { ResponseInterceptor } from './shared/http/response.interceptor';
 import { LoggerModule } from './shared/logger/logger.module';
 import { TenancyModule } from './shared/tenancy/tenancy.module';
@@ -42,6 +43,7 @@ import { DietModule } from './modules/diet/diet.module';
     AuthorizationModule,
     AuditModule,
     HealthModule,
+    LiveModule,
     TenantModule,
     IdentityModule,
     VetModule,

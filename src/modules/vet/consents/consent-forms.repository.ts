@@ -14,6 +14,7 @@ import { CreateConsentFormDto } from './dto/create-consent-form.dto';
 import { ListConsentFormsQueryDto } from './dto/list-consent-forms.query.dto';
 import { UpdateConsentFormDto } from './dto/update-consent-form.dto';
 import { ConsentForm } from './entities/consent-form.entity';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @Injectable()
 export class ConsentFormsRepository {
@@ -29,7 +30,7 @@ export class ConsentFormsRepository {
   }
 
   async list(query: ListConsentFormsQueryDto) {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     let items = snapshot.docs
       .map((doc) => doc.data() as ConsentForm)
       .filter((item) => !isDeleted(item));

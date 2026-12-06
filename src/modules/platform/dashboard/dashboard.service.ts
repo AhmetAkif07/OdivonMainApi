@@ -7,6 +7,7 @@ import { PlatformRevenueService } from '../revenue/revenue.service';
 import { PlatformErrorLogsService } from '../logs/error-logs.service';
 import { addDaysToDate, daysDifference } from '../shared/subscription-math';
 import { DEMO_SUSPEND_AFTER_DAYS } from '../demos/demo-policy';
+import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 export interface ExpiringSoonTenant {
   id: string;
@@ -36,7 +37,7 @@ export class PlatformDashboardService {
 
   async getDashboardStats() {
     const now = new Date();
-    const tenantsSnap = await this.firebase.db.collection(ROOT_COLLECTION.tenants).get();
+    const tenantsSnap = await liveSnapshot(this.firebase.db.collection(ROOT_COLLECTION.tenants));
     const tenants = tenantsSnap.docs
       .map((d) => d.data() as TenantDocument)
       .filter((t) => !t.deletedAt);

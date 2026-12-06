@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
+import { memberNotificationStore } from '../shared/gym-store';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { createBaseFields } from '../../../shared/firestore/base-document';
@@ -87,7 +88,7 @@ export class GymPushService {
     try {
       if (options.inApp !== false) {
         const ref = this.collection(tenantId, TENANT_COLLECTION.gymMemberNotifications).doc();
-        await ref.set({
+        const item = {
           ...createBaseFields(ref.id, 'system'),
           tenantId,
           userId,
@@ -96,7 +97,8 @@ export class GymPushService {
           body: message.body,
           data: message.data ?? {},
           readAt: null,
-        });
+        };
+        if (!(await memberNotificationStore(this.firebase).put(tenantId, item))) await ref.set(item);
       }
     } catch (error) {
       this.logger.warn(`Member notification was not stored: ${describe(error)}`);

@@ -12,6 +12,9 @@ import { PlatformReleasesService } from './releases/releases.service';
 import { PlatformReleasesController } from './releases/releases.controller';
 import { ClientVersionTracker } from './releases/client-version-tracker.service';
 import { ClientVersionTrackingInterceptor } from './releases/client-version-tracking.interceptor';
+import { PlatformTrafficController } from './traffic/traffic.controller';
+import { PlatformTrafficService } from './traffic/traffic.service';
+import { TrafficTagInterceptor } from './traffic/traffic-tag.interceptor';
 import { PlatformAdminGuard } from './platform-admin.guard';
 import { PlatformAuditService } from './audit/platform-audit.service';
 import { PlatformAuditController } from './audit/platform-audit.controller';
@@ -20,6 +23,7 @@ import { PlatformDashboardService } from './dashboard/dashboard.service';
 import { PlatformDashboardController } from './dashboard/dashboard.controller';
 import { PlatformTenantsService } from './tenants/tenants.service';
 import { PlatformTenantsController } from './tenants/tenants.controller';
+import { PlatformTenantPurgeService } from './tenants/tenant-purge.service';
 import { PlatformUsersService } from './users/users.service';
 import { PlatformUsersController } from './users/users.controller';
 import { PlatformRevenueService } from './revenue/revenue.service';
@@ -56,6 +60,8 @@ import { SalesReportService } from './sales/sales-report.service';
 import { SalesSequencesService } from './sales/sales-sequences.service';
 import { PlatformSalesAutomationController } from './sales/sales-automation.controller';
 import { PublicSalesController } from './sales/sales-public.controller';
+import { PlatformContractsService } from './contracts/contracts.service';
+import { PlatformContractsController, PublicContractsController } from './contracts/contracts.controller';
 
 @Module({
   imports: [MailModule],
@@ -83,6 +89,9 @@ import { PublicSalesController } from './sales/sales-public.controller';
     PlatformSalesController,
     PlatformSalesAutomationController,
     PublicSalesController,
+    PlatformContractsController,
+    PublicContractsController,
+    PlatformTrafficController,
   ],
   providers: [
     PlatformBackendsService,
@@ -96,6 +105,7 @@ import { PublicSalesController } from './sales/sales-public.controller';
     PlatformDemosService,
     PlatformErrorLogsService,
     PlatformOrphanTenantsService,
+    PlatformTenantPurgeService,
     PlatformPaymentsService,
     HostingerMailClient,
     CrmDirectoryService,
@@ -111,8 +121,11 @@ import { PublicSalesController } from './sales/sales-public.controller';
     SalesConsentService,
     SalesSequencesService,
     SalesReportService,
+    PlatformContractsService,
     ClientVersionTracker,
     { provide: APP_INTERCEPTOR, useClass: ClientVersionTrackingInterceptor },
+    PlatformTrafficService,
+    { provide: APP_INTERCEPTOR, useClass: TrafficTagInterceptor },
   ],
   exports: [
     PlatformTicketsService,

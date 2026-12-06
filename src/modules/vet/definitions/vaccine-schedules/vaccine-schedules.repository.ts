@@ -14,6 +14,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateVaccineScheduleDto, ListVaccineSchedulesQueryDto, UpdateVaccineScheduleDto } from './vaccine-schedule.dto';
 import { VaccineSchedule } from './vaccine-schedule.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 export interface VaccineScheduleWrite extends CreateVaccineScheduleDto {
   customerId: string;
@@ -76,7 +77,7 @@ export class VaccineSchedulesRepository {
   }
 
   async collect(query: ListVaccineSchedulesQueryDto = {}): Promise<VaccineSchedule[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as VaccineSchedule)
       .filter((item) => !isDeleted(item))

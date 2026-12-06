@@ -52,6 +52,15 @@ jobs:
       - name: Reject committed secrets
         run: "! git grep -nE '(BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|FIREBASE_PRIVATE_KEY=[^-]|IYZICO_SECRET_KEY=[^$]|sk_live_[A-Za-z0-9]+|AKIA[0-9A-Z]{16})' -- ':!package-lock.json' ':!.github/workflows/deploy.yml' ':!.env.example' ':!src/config/env.schema.spec.ts'"
 
+      # Schema first, so the new Worker never runs against missing D1 tables (token: D1 Edit).
+      - name: Apply D1 migrations (odivon-ops-db)
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ env.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ env.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply odivon-ops-db --remote
+
       - name: Deploy to Cloudflare
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         uses: cloudflare/wrangler-action@v3

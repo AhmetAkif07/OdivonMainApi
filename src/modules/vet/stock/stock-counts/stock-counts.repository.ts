@@ -8,6 +8,7 @@ import { TENANT_COLLECTION, tenantCollectionPath } from '../../../../shared/fire
 import { createBaseFields, isDeleted, touchBaseFields } from '../../../../shared/firestore/base-document';
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { StockCount } from './stock-count.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 type StockCountFields = Omit<StockCount, keyof ReturnType<typeof createBaseFields>>;
 
@@ -62,7 +63,7 @@ export class StockCountsRepository {
   }
 
   async collect(): Promise<StockCount[]> {
-    const snapshot = await this.collection().get();
+    const snapshot = await liveSnapshot(this.collection());
     return snapshot.docs
       .map((doc) => doc.data() as StockCount)
       .filter((item) => !isDeleted(item))

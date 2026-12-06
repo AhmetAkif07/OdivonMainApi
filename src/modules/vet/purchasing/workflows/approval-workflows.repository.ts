@@ -14,6 +14,7 @@ import {
 import { TenantContext } from '../../../../shared/tenancy/tenant.context';
 import { CreateApprovalWorkflowDto, UpdateApprovalWorkflowDto } from './approval-workflow.dto';
 import { ApprovalWorkflow } from './approval-workflow.entity';
+import { liveSnapshot } from '../../../../shared/firestore/live-docs';
 
 @Injectable()
 export class ApprovalWorkflowsRepository {
@@ -77,7 +78,7 @@ export class ApprovalWorkflowsRepository {
   }
 
   async collect(): Promise<ApprovalWorkflow[]> {
-    const snap = await this.collection().get();
+    const snap = await liveSnapshot(this.collection());
     return snap.docs
       .map((d) => d.data() as ApprovalWorkflow)
       .filter((w) => !isDeleted(w))

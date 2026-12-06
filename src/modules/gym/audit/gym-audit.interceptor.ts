@@ -43,6 +43,10 @@ function targetOf(body: unknown, entity: string, entityId: string | null, value:
  * who, when, from where, which route, the request (secrets masked), the field-level before/after of
  * the record it touched, and whether it succeeded. Guards run first, so rejected-by-permission calls
  * never reach the handler and are not logged here.
+ *
+ * Turnstile agents (AgentAuthGuard, userId `agent:<id>`) are machines, not users: their heartbeats,
+ * events and command acks would be a log entry (and snapshot reads) every minute per agent, while
+ * the access itself is already in gymAccessLogs and the command in the staff member's own entry.
  */
 @Injectable()
 export class GymAuditInterceptor implements NestInterceptor {
@@ -53,7 +57,7 @@ export class GymAuditInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<AuditedRequest>();
     const user = request.currentUser;
     const classPath = String(Reflect.getMetadata(PATH_METADATA, context.getClass()) ?? '');
-    if (!user || !classPath.startsWith('gym')) return next.handle();
+    if (!user || isAgent(user.userId) || !classPath.startsWith('gym')) return next.handle();
 
     const path = joinPath(classPath, Reflect.getMetadata(PATH_METADATA, context.getHandler())).replace(/^gym\/?/, '');
     const route = { method: request.method.toUpperCase(), path };
@@ -134,6 +138,11 @@ export class GymAuditInterceptor implements NestInterceptor {
       ),
     );
   }
+}
+
+/** AgentAuthGuard's principal id prefix. */
+export function isAgent(userId: string | undefined): boolean {
+  return typeof userId === 'string' && userId.startsWith('agent:');
 }
 
 function unique(values: (string | null | undefined)[]): string[] {

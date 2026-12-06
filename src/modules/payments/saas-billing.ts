@@ -34,6 +34,8 @@ export interface TenantBillingState {
   membershipStatus?: string | null;
   trialEndsAt?: string | null;
   subscriptionEndsAt?: string | null;
+  planId?: string | null;
+  billingCycle?: string | null;
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   FOOD_LABEL_PLAN_LIMITS,
 } from './food-label.constants';
 import { FoodLabelRecord } from './food-label.types';
+import { auditForEntity, latestAuditLogs, writeAuditLog } from '../../shared/audit/audit-log-store';
 
 @Injectable()
 export class FoodLabelRepository {
@@ -184,17 +185,11 @@ export class FoodLabelRepository {
 
   async audit(recordId: string) {
     await this.get(recordId);
-    return (await this.collection(FOOD_LABEL_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .filter((entry) => entry['entityId'] === recordId)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])));
+    return auditForEntity(this.collection(FOOD_LABEL_COLLECTIONS.audit), FOOD_LABEL_COLLECTIONS.audit, this.tenant.getTenantId(), recordId);
   }
 
   async allAudit(limit = 100) {
-    return (await this.collection(FOOD_LABEL_COLLECTIONS.audit).get()).docs
-      .map((doc) => doc.data() as Record<string, unknown>)
-      .sort((a, b) => String(b['createdAt']).localeCompare(String(a['createdAt'])))
-      .slice(0, Math.min(Math.max(limit, 1), 200));
+    return latestAuditLogs(this.collection(FOOD_LABEL_COLLECTIONS.audit), FOOD_LABEL_COLLECTIONS.audit, this.tenant.getTenantId(), Math.min(Math.max(limit, 1), 200));
   }
 
   async entitlements() {
@@ -291,7 +286,6 @@ export class FoodLabelRepository {
   private async writeEvidence(record: FoodLabelRecord, event: string): Promise<void> {
     const now = new Date().toISOString();
     const snapshotRef = this.collection(FOOD_LABEL_COLLECTIONS.snapshots).doc();
-    const auditRef = this.collection(FOOD_LABEL_COLLECTIONS.audit).doc();
     await snapshotRef.set({
       id: snapshotRef.id,
       recordId: record.id,
@@ -301,8 +295,7 @@ export class FoodLabelRepository {
       createdBy: this.tenant.getUserId(),
       immutable: true,
     });
-    await auditRef.set({
-      id: auditRef.id,
+    await writeAuditLog(this.collection(FOOD_LABEL_COLLECTIONS.audit), FOOD_LABEL_COLLECTIONS.audit, this.tenant.getTenantId(), {
       event,
       entity: 'foodLabelRecord',
       entityId: record.id,

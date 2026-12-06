@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
+import { RecordStore } from '../../shared/ops-db/record-store';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
@@ -14,6 +15,8 @@ import { ApmAppointment, ApmService } from './apm.service';
 import { addMinutes, clock, isoWeekday, rangesOverlap, toUtcFromLocal } from './apm-time';
 
 const PUBLIC_USER = 'apm-public-booking';
+/** A booking code row (D1 or Firestore). */
+type OtpRow = Record<string, unknown> & { id: string };
 const OTP_TTL_MS = 10 * 60_000;
 const OTP_RESEND_MS = 60_000;
 const OTP_MAX_ATTEMPTS = 5;
@@ -144,25 +147,32 @@ export class ApmBookingService {
       const email = normalizeEmail(emailInput);
       await this.incrementGuard('otp', `${clientIp}:${email}`, DAILY_OTP_LIMIT);
       const ref = this.collection(TENANT_COLLECTION.apmBookingOtps).doc(tokenId(email));
-      const current = await ref.get();
-      const sentAt = Date.parse(stringValue(current.data()?.['sentAt']));
-      if (Number.isFinite(sentAt) && Date.now() - sentAt < OTP_RESEND_MS) {
-        limit(`Yeni kod için ${Math.ceil((OTP_RESEND_MS - (Date.now() - sentAt)) / 1000)} saniye bekleyin.`);
-      }
+      const otps = this.otps();
+      const tenantId = this.tenantContext.getTenantId();
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-      const now = new Date();
-      await ref.set({
-        id: ref.id,
-        email,
-        branchId: branch.id,
-        codeHash: hash(`${email}:${code}`),
-        attempts: 0,
-        sentAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
-      });
+      const next = (current: Record<string, unknown> | null | undefined) => {
+        const sentAt = Date.parse(stringValue(current?.['sentAt']));
+        if (Number.isFinite(sentAt) && Date.now() - sentAt < OTP_RESEND_MS) {
+          limit(`Yeni kod için ${Math.ceil((OTP_RESEND_MS - (Date.now() - sentAt)) / 1000)} saniye bekleyin.`);
+        }
+        const now = new Date();
+        return {
+          id: ref.id,
+          email,
+          branchId: branch.id,
+          codeHash: hash(`${email}:${code}`),
+          attempts: 0,
+          sentAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
+        };
+      };
+      // D1 (kept a day); Firestore only without it.
+      if (!(await otps.update<OtpRow, void>(tenantId, ref.id, (current) => ({ next: next(current), result: undefined })))) {
+        await ref.set(next((await ref.get()).data()));
+      }
       const sent = await this.mail.sendApmBookingOtp(email, code, tenant.name);
       if (!sent) {
-        await ref.delete();
+        if (!(await otps.remove(tenantId, ref.id, false))) await ref.delete();
         invalid('Doğrulama e-postası gönderilemedi. Lütfen daha sonra tekrar deneyin.');
       }
       return { sent: true, expiresInSeconds: OTP_TTL_MS / 1000, emailMasked: maskEmail(email) };
@@ -294,18 +304,24 @@ export class ApmBookingService {
 
   private async consumeOtp(branchId: string, email: string, code: string): Promise<void> {
     const ref = this.collection(TENANT_COLLECTION.apmBookingOtps).doc(tokenId(email));
-    const outcome = await this.firebase.db.runTransaction(async (tx) => {
-      const snapshot = await tx.get(ref);
-      const data = snapshot.data();
-      if (!snapshot.exists || data?.['branchId'] !== branchId || Date.parse(stringValue(data?.['expiresAt'])) < Date.now()) return 'expired' as const;
-      if (numberValue(data?.['attempts']) >= OTP_MAX_ATTEMPTS) return 'locked' as const;
-      if (!sameHash(stringValue(data?.['codeHash']), hash(`${email}:${code}`))) {
-        tx.update(ref, { attempts: numberValue(data?.['attempts']) + 1 });
-        return 'wrong' as const;
+    const decide = (data: OtpRow | null | undefined) => {
+      if (!data || data['branchId'] !== branchId || Date.parse(stringValue(data['expiresAt'])) < Date.now()) return { result: 'expired' as const };
+      if (numberValue(data['attempts']) >= OTP_MAX_ATTEMPTS) return { result: 'locked' as const };
+      if (!sameHash(stringValue(data['codeHash']), hash(`${email}:${code}`))) {
+        return { next: { ...data, attempts: numberValue(data['attempts']) + 1 }, result: 'wrong' as const };
       }
-      tx.delete(ref);
-      return 'ok' as const;
-    });
+      return { next: null, result: 'ok' as const };
+    };
+    const inD1 = await this.otps().update<OtpRow, 'expired' | 'locked' | 'wrong' | 'ok'>(this.tenantContext.getTenantId(), ref.id, decide);
+    const outcome =
+      inD1?.result ??
+      (await this.firebase.db.runTransaction(async (tx) => {
+        const snapshot = await tx.get(ref);
+        const { next, result } = decide(snapshot.exists ? ({ ...snapshot.data(), id: snapshot.id } as OtpRow) : null);
+        if (next === null) tx.delete(ref);
+        else if (next) tx.update(ref, { attempts: next['attempts'] });
+        return result;
+      }));
     if (outcome === 'ok') return;
     const messages = { expired: 'Doğrulama kodunun süresi doldu.', locked: 'Çok fazla hatalı kod denendi.', wrong: 'Doğrulama kodu hatalı.' };
     throw new AppException(ErrorCode.OTP_INVALID, messages[outcome]);
@@ -358,6 +374,11 @@ export class ApmBookingService {
       email: branch['email'],
       timeZone: branch['timeZone'],
     };
+  }
+
+  /** Booking codes in D1, deleted by the retention job a day after they were sent. */
+  private otps() {
+    return new RecordStore(this.firebase, { collection: TENANT_COLLECTION.apmBookingOtps, keepDays: 1 });
   }
 
   private collection(name: string) {

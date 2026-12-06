@@ -1,4 +1,7 @@
+import { tombstone } from '../shared/changes';
+import { matchesSearch } from '../../../shared/text/search-text';
 import { Injectable, Logger } from '@nestjs/common';
+import { FieldPath } from 'firebase-admin/firestore';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
@@ -9,6 +12,7 @@ import { IdentityRepository } from '../../identity/identity.repository';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
 import { gymCollection, listUndeleted } from '../shared/gym-collection';
 import { CreateMemberDto, ListMembersQueryDto, UpdateMemberDto } from './member.dto';
+import { AccessLogStore } from '../access/access-log.store';
 import { GymMember } from './member.entity';
 
 @Injectable()
@@ -25,14 +29,35 @@ export class MembersRepository {
     return gymCollection(this.firebase, this.tenantContext, TENANT_COLLECTION.gymMembers);
   }
 
+  private async findActiveByNationalId(nationalId: string, excludeUid?: string): Promise<GymMember | null> {
+    const snapshot = await this.collection().where('nationalId', '==', nationalId).limit(5).get();
+    for (const doc of snapshot.docs) {
+      const member = doc.data() as GymMember;
+      if (isDeleted(member)) continue;
+      if (excludeUid && (member.uid === excludeUid || doc.id === excludeUid)) continue;
+      return member;
+    }
+    return null;
+  }
+
+  async findByRfidCard(cardNumber: string): Promise<GymMember | null> {
+    const trimmed = cardNumber.trim();
+    if (!trimmed) return null;
+    const snapshot = await this.collection().where('rfidCardNumber', '==', trimmed).limit(5).get();
+    for (const doc of snapshot.docs) {
+      const member = doc.data() as GymMember;
+      if (!isDeleted(member)) return { ...member, id: member.id ?? doc.id };
+    }
+    return null;
+  }
+
   async create(dto: CreateMemberDto): Promise<GymMember> {
     const trimmedId = dto.nationalId?.trim();
     if (!trimmedId || !/^[1-9]\d{10}$/.test(trimmedId)) {
       throw new AppException(ErrorCode.VALIDATION_ERROR, "Geçerli bir 11 haneli T.C. Kimlik Numarası zorunludur.");
     }
 
-    const existingMembers = await listUndeleted<GymMember>(this.collection());
-    const duplicate = existingMembers.find((m) => m.nationalId && m.nationalId.trim() === trimmedId);
+    const duplicate = await this.findActiveByNationalId(trimmedId);
     if (duplicate) {
       throw new AppException(
         ErrorCode.VALIDATION_ERROR,
@@ -93,8 +118,55 @@ export class MembersRepository {
     return member;
   }
 
+  /**
+   * One page of undeleted members in document-id order, reading only about one page of documents
+   * instead of the whole collection. Every member document has an id (unlike `createdAt`), so no
+   * member is skipped and no composite index is needed. `afterId` is the last id of the previous page.
+   */
+  async pageById(limit: number, afterId?: string): Promise<{ items: GymMember[]; lastId: string | null; hasMore: boolean }> {
+    const items: { docId: string; item: GymMember }[] = [];
+    let cursor = afterId;
+    let exhausted = false;
+    // Soft-deleted rows are skipped, so keep reading until the page (plus one look-ahead) is full.
+    while (items.length <= limit && !exhausted) {
+      let query = this.collection().orderBy(FieldPath.documentId()).limit(limit + 1);
+      if (cursor) {
+        query = query.startAfter(cursor);
+      }
+      const snapshot = await query.get();
+      exhausted = snapshot.docs.length < limit + 1;
+      for (const doc of snapshot.docs) {
+        const item = doc.data() as GymMember;
+        if (!isDeleted(item)) {
+          items.push({ docId: doc.id, item: { ...item, id: item.id ?? doc.id } });
+        }
+        cursor = doc.id;
+      }
+      if (!snapshot.docs.length) {
+        exhausted = true;
+      }
+    }
+    const hasMore = items.length > limit;
+    const page = hasMore ? items.slice(0, limit) : items;
+    return { items: page.map((row) => row.item), lastId: page.at(-1)?.docId ?? null, hasMore };
+  }
+
+  /**
+   * Members whose `updatedAt` is at or after `since`, soft-deleted ones included (the panel drops
+   * them from its cache). One range on one field, so Firestore's automatic index serves it.
+   * `complete` is false when more than `limit` changed; the caller then reloads everything.
+   */
+  async changedSince(since: string, limit: number): Promise<{ items: GymMember[]; complete: boolean }> {
+    const snapshot = await this.collection().where('updatedAt', '>=', since).limit(limit + 1).get();
+    const items = snapshot.docs.slice(0, limit).map((doc) => {
+      const item = doc.data() as GymMember;
+      return tombstone({ ...item, id: item.id ?? doc.id });
+    });
+    return { items, complete: snapshot.docs.length <= limit };
+  }
+
   async list(query: ListMembersQueryDto) {
-    const term = (query.q ?? '').toLocaleLowerCase('tr');
+    const term = query.q ?? '';
     const items = await listUndeleted<GymMember>(this.collection());
     return items.filter((item) => {
       if (query.status) {
@@ -109,12 +181,8 @@ export class MembersRepository {
       if (typeof query.archived === 'boolean' && Boolean(item.isArchived) !== query.archived) {
         return false;
       }
-      if (!term) {
-        return true;
-      }
-      return `${item.displayName} ${item.email} ${item.phone ?? ''} ${item.nationalId ?? ''} ${item.memberNumber} ${item.rfidCardNumber ?? ''}`
-        .toLocaleLowerCase('tr')
-        .includes(term);
+      // Turkish letters and phone formats do not matter (shared/text/search-text.ts).
+      return matchesSearch(term, item.displayName, item.email, item.phone, item.nationalId, item.memberNumber, item.rfidCardNumber);
     });
   }
 
@@ -125,10 +193,7 @@ export class MembersRepository {
       if (!/^[1-9]\d{10}$/.test(trimmed)) {
         throw new AppException(ErrorCode.VALIDATION_ERROR, "Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz.");
       }
-      const existingMembers = await listUndeleted<GymMember>(this.collection());
-      const duplicate = existingMembers.find(
-        (m) => m.uid !== id && (m as any).id !== id && m.nationalId && m.nationalId.trim() === trimmed,
-      );
+      const duplicate = await this.findActiveByNationalId(trimmed, id);
       if (duplicate) {
         throw new AppException(
           ErrorCode.VALIDATION_ERROR,
@@ -189,21 +254,18 @@ export class MembersRepository {
   }
 
   private async backfillCardAccessLogs(uid: string, displayName: string, photoURL: string | null, cardNumber: string): Promise<void> {
+    const now = new Date().toISOString();
+    const patch = { userId: uid, userName: displayName, userPhoto: photoURL, rfidCardNumber: cardNumber, updatedAt: now };
+    // Events since the D1 move are there; older ones are still in Firestore.
+    await new AccessLogStore(this.firebase).assignCard(this.tenantContext.getTenantId(), cardNumber, patch);
     const logsCol = gymCollection(this.firebase, this.tenantContext, TENANT_COLLECTION.gymAccessLogs);
     const snap = await logsCol.where('card', '==', cardNumber).limit(50).get();
     if (snap.empty) return;
-    const now = new Date().toISOString();
     await Promise.all(
       snap.docs.map(async (doc) => {
         const data = doc.data();
         if (!data['userId']) {
-          await doc.ref.update({
-            userId: uid,
-            userName: displayName,
-            userPhoto: photoURL,
-            rfidCardNumber: cardNumber,
-            updatedAt: now,
-          });
+          await doc.ref.update(patch);
         }
       }),
     );

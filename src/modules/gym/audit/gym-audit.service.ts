@@ -8,6 +8,7 @@ import { PaginatedResult } from '../../../shared/http/paginated.result';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { GymAuditVerb } from './gym-audit.rules';
 import { ListGymAuditQueryDto } from './gym-audit.dto';
+import { queryAuditLogs, writeAuditLog } from '../../../shared/audit/audit-log-store';
 
 export interface GymAuditLog {
   id: string;
@@ -66,8 +67,7 @@ export class GymAuditService {
   /** Never throws: a failed audit write must not fail the business operation it describes. */
   async write(entry: Omit<GymAuditLog, 'id'>): Promise<void> {
     try {
-      const ref = this.collection(entry.tenantId).doc();
-      await ref.set({ ...entry, id: ref.id });
+      await writeAuditLog(this.collection(entry.tenantId), TENANT_COLLECTION.gymAuditLogs, entry.tenantId, entry);
     } catch (error) {
       this.logger.error(`Failed to write gym audit log for ${entry.route}`, error as Error);
     }
@@ -83,8 +83,10 @@ export class GymAuditService {
   }
 
   /**
-   * Newest first. Only `createdAt` is queried in Firestore (no composite index needed); the other
-   * filters run in memory over at most SCAN_MAX entries per page.
+   * Newest first. Entries in D1 (shared/audit) come first: they are all newer than the Firestore
+   * entries written before the move, so Firestore is read only once a page runs past D1's oldest.
+   * Only `createdAt` is queried (no composite index needed); the other filters run in memory over
+   * at most SCAN_MAX entries per page and source.
    */
   async list(query: ListGymAuditQueryDto): Promise<PaginatedResult<GymAuditLog>> {
     const limit = resolveLimit(query.limit ?? 50);
@@ -100,6 +102,33 @@ export class GymAuditService {
       }
     }
     const matches: GymAuditLog[] = [];
+    const fresh = await queryAuditLogs(TENANT_COLLECTION.gymAuditLogs, {
+      tenantId: this.tenantContext.getTenantId(),
+      from: query.from,
+      to: upper ?? undefined,
+      limit: SCAN_MAX + 1,
+    });
+    if (fresh) {
+      const rows = fresh.slice(0, SCAN_MAX) as unknown as GymAuditLog[];
+      for (const item of rows) {
+        if (afterId) {
+          if (item.id === afterId) afterId = null; // the cursor row: page continues after it
+          continue;
+        }
+        if (matchesFilters(item, query)) matches.push(item);
+      }
+      const d1Exhausted = fresh.length <= SCAN_MAX;
+      if (matches.length > limit || !d1Exhausted) {
+        const page = matches.slice(0, limit);
+        const last = page.at(-1);
+        return new PaginatedResult(page, limit, last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null);
+      }
+      // Older entries are in Firestore; continue below the oldest D1 row (all of them are newer).
+      if (rows.length) {
+        upper = new Date(Date.parse(rows[rows.length - 1].createdAt) - 1).toISOString();
+        afterId = null;
+      }
+    }
     let scanned = 0;
     let exhausted = false;
     while (matches.length <= limit && scanned < SCAN_MAX && !exhausted) {
@@ -151,9 +180,18 @@ export class GymAuditService {
         return (await base.limit(HISTORY_FETCH).get()).docs.map((doc) => doc.data() as GymAuditLog);
       }
     };
-    const [byTarget, byMember] = await Promise.all([read('targetUserId', '=='), read('memberIds', 'array-contains')]);
+    const [byTarget, byMember, fresh] = await Promise.all([
+      read('targetUserId', '=='),
+      read('memberIds', 'array-contains'),
+      queryAuditLogs(TENANT_COLLECTION.gymAuditLogs, {
+        tenantId: this.tenantContext.getTenantId(),
+        memberId,
+        before,
+        limit: size + 1,
+      }),
+    ]);
     const merged = new Map<string, GymAuditLog>();
-    for (const item of [...byTarget, ...byMember]) {
+    for (const item of [...((fresh ?? []) as unknown as GymAuditLog[]), ...byTarget, ...byMember]) {
       if (item.result !== 'success') continue;
       if (before && item.createdAt >= before) continue;
       merged.set(item.id, item);
