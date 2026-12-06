@@ -167,7 +167,7 @@ export class MembersRepository {
 
   async list(query: ListMembersQueryDto) {
     const term = query.q ?? '';
-    const items = await listUndeleted<GymMember>(this.collection());
+    const items = query.endsAfter || query.endsBefore ? await this.listEndingBetween(query.endsAfter, query.endsBefore) : await listUndeleted<GymMember>(this.collection());
     return items.filter((item) => {
       if (query.status) {
         if (query.status === 'active_or_trial') {
@@ -184,6 +184,15 @@ export class MembersRepository {
       // Turkish letters and phone formats do not matter (shared/text/search-text.ts).
       return matchesSearch(term, item.displayName, item.email, item.phone, item.nationalId, item.memberNumber, item.rfidCardNumber);
     });
+  }
+
+  /** Members whose membership ends in the range, soonest first; reads only those documents (ISO strings sort as dates). */
+  private async listEndingBetween(after?: string, before?: string): Promise<GymMember[]> {
+    let ref: FirebaseFirestore.Query = this.collection();
+    if (after) ref = ref.where('membershipEndsAt', '>=', new Date(after).toISOString());
+    if (before) ref = ref.where('membershipEndsAt', '<=', new Date(before).toISOString());
+    const snapshot = await ref.orderBy('membershipEndsAt', 'asc').get();
+    return snapshot.docs.map((doc) => ({ ...(doc.data() as GymMember), id: (doc.data() as GymMember).id ?? doc.id })).filter((item) => !isDeleted(item));
   }
 
   async update(id: string, dto: UpdateMemberDto): Promise<GymMember> {

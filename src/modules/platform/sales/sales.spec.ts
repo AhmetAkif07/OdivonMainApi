@@ -1,5 +1,5 @@
 import { FakeFirestore } from '../../../shared/testing/fake-firestore';
-import { isTrMobile, leadEmail, leadMobile, leadProducts, normalizeTrPhone } from '../ai-research/lead-fields';
+import { isTrMobile, leadEmail, leadMobile, leadProducts, leadSector, normalizeTrPhone } from '../ai-research/lead-fields';
 import { formatPrice, manualLink, renderSalesText } from './sales-templates';
 import { PlatformSalesService } from './sales.service';
 import { SalesConsentService } from './sales-consent.service';
@@ -37,6 +37,14 @@ describe('lead fields', () => {
     expect(leadProducts({ insight: { isGym: true } })).toEqual({ products: ['gym'], inferred: true });
     expect(leadProducts({ insight: { isGym: true }, pipeline: { products: [] } })).toEqual({ products: [], inferred: false });
     expect(leadProducts({ pipeline: { products: ['spa', 'nope'] } })).toEqual({ products: ['spa'], inferred: false });
+  });
+
+  it('infers the product from the research sector when the lead is in that sector', () => {
+    expect(leadProducts({ sector: 'vet', insight: { isTarget: 0.92 } })).toEqual({ products: ['vet'], inferred: true });
+    expect(leadProducts({ sector: 'hair', insight: { isTarget: 0.2 } })).toEqual({ products: [], inferred: false });
+    expect(leadProducts({ insight: { isGym: 0.8 } })).toEqual({ products: ['gym'], inferred: true });
+    expect(leadSector({ sector: 'hair' })).toBe('hair');
+    expect(leadSector({})).toBe('gym');
   });
 
   it('picks the first valid e-mail', () => {

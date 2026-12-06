@@ -8,6 +8,11 @@ export interface LeadProducts {
   inferred: boolean;
 }
 
+/** Lead hangi sektör araştırmasından geldi; alan yoksa (eski kayıt) salon. */
+export function leadSector(d: Doc): string {
+  return typeof d.sector === 'string' && d.sector ? d.sector : 'gym';
+}
+
 /**
  * Lead'in ürün kategorisi. Panelden atanan liste (`pipeline.products`, boş liste dahil) her zaman
  * geçerlidir; hiç atanmamışsa runner'ın sınıflandırmasından tahmin edilir.
@@ -17,7 +22,11 @@ export function leadProducts(d: Doc): LeadProducts {
   if (Array.isArray(assigned)) {
     return { products: assigned.filter((p) => (AI_LEAD_PRODUCTS as readonly string[]).includes(p)), inferred: false };
   }
-  if (d.insight?.isGym) return { products: ['gym'], inferred: true };
+  // Sınıflandırma "bu sektörde" dediyse (isTarget; eski salon kayıtlarında isGym) ürün = araştırma sektörü.
+  const isTarget = d.insight?.isTarget ?? d.insight?.isGym;
+  if (isTarget === true || (typeof isTarget === 'number' && isTarget >= 0.5)) {
+    return { products: [leadSector(d)], inferred: true };
+  }
   return { products: [], inferred: false };
 }
 
