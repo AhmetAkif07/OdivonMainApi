@@ -11,12 +11,16 @@ import {
   AI_LEAD_PRODUCTS,
   AI_RESEARCH_CITIES,
   AI_RESEARCH_DEFAULT_KEYWORDS,
+  AI_RESEARCH_SECTORS,
+  AiResearchSector,
+  AI_RUNNER_CONTROL_DOC,
+  AI_RUNNER_LOG_DOC,
   AI_RUNNER_OFFLINE_AFTER_MS,
   AI_RUNNER_SETTINGS_DOC,
 } from './ai-research.config';
 import { BulkUpdateAiLeadProductsDto, CreateAiResearchRunDto, UpdateAiLeadDto } from './dto';
 import { scoreLead } from '../sales/sales-scoring';
-import { leadContact, leadProducts } from './lead-fields';
+import { leadContact, leadProducts, leadSector } from './lead-fields';
 import { PRODUCT_LABELS } from '../tickets/ticket-grouping';
 
 export interface AiLeadListFilters {
@@ -28,6 +32,8 @@ export interface AiLeadListFilters {
   competitor?: string;
   /** Ürün modülü (ör. gym) ya da `unknown` = ürün atanmamış. */
   product?: string;
+  /** Araştırma sektörü (gym | vet | hair); sektörü olmayan eski kayıtlar salon sayılır. */
+  sector?: string;
   q?: string;
 }
 
@@ -41,6 +47,7 @@ function toListItem(d: Doc) {
   return {
     id: d.id,
     name: d.name,
+    sector: leadSector(d),
     city: d.city ?? null,
     district: d.district ?? null,
     category: d.category ?? null,
@@ -59,7 +66,7 @@ function toListItem(d: Doc) {
           digitalScore: d.insight.digitalScore,
           segment: d.insight.segment,
           size: d.insight.size,
-          isGym: d.insight.isGym,
+          isTarget: d.insight.isTarget ?? d.insight.isGym ?? null,
         }
       : null,
     products: products.products,
@@ -104,6 +111,7 @@ export class PlatformAiResearchService {
     return {
       cities: Object.entries(AI_RESEARCH_CITIES).map(([key, c]) => ({ key, ...c })),
       defaultKeywords: AI_RESEARCH_DEFAULT_KEYWORDS,
+      sectors: Object.entries(AI_RESEARCH_SECTORS).map(([key, s]) => ({ key, label: s.label, defaultKeywords: [...s.defaultKeywords] })),
       products: this.getProductCatalog(),
     };
   }
@@ -112,12 +120,17 @@ export class PlatformAiResearchService {
     return AI_LEAD_PRODUCTS.map((key) => ({ key, label: PRODUCT_LABELS[key] ?? key }));
   }
 
+  private settingsDoc(id: string) {
+    return this.firebase.db.collection(ROOT_COLLECTION.platformSettings).doc(id);
+  }
+
   async getRunnerStatus() {
-    const snap = await this.firebase.db
-      .collection(ROOT_COLLECTION.platformSettings)
-      .doc(AI_RUNNER_SETTINGS_DOC)
-      .get();
+    const [snap, controlSnap] = await Promise.all([
+      this.settingsDoc(AI_RUNNER_SETTINGS_DOC).get(),
+      this.settingsDoc(AI_RUNNER_CONTROL_DOC).get(),
+    ]);
     const d = snap.exists ? (snap.data() as Doc) : null;
+    const control = controlSnap.exists ? (controlSnap.data() as Doc) : null;
     const lastSeenAt: string | null = d?.lastSeenAt ?? null;
     const online = Boolean(lastSeenAt && Date.now() - Date.parse(lastSeenAt) < AI_RUNNER_OFFLINE_AFTER_MS);
     return {
@@ -131,6 +144,45 @@ export class PlatformAiResearchService {
       typesafeConfigured: d?.typesafeConfigured ?? null,
       strategyProvider: d?.strategyProvider ?? null,
       strategyModel: d?.strategyModel ?? null,
+      // Bu alanı yazmayan (eski sürüm) runner sadece salon araştırması yapabilir.
+      sectors: online ? (Array.isArray(d?.sectors) ? d.sectors : ['gym']) : null,
+      // İstenen durum kontrol belgesinden; runner'ın uyguladığı durum (pausedAck) kalp atışından.
+      paused: Boolean(control?.paused),
+      pausedAck: online ? Boolean(d?.paused) : null,
+      pausedAt: control?.paused ? (control.updatedAt ?? null) : null,
+      pausedByEmail: control?.paused ? (control.updatedByEmail ?? null) : null,
+    };
+  }
+
+  /**
+   * Runner yeni araştırma almayı bırakır ya da yeniden başlar. Çalışan araştırma etkilenmez;
+   * runner çevrimdışıyken verilen komut açıldığında uygulanır.
+   */
+  async setRunnerPaused(paused: boolean, admin: PlatformAdminUser) {
+    await this.settingsDoc(AI_RUNNER_CONTROL_DOC).set({
+      paused,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.uid,
+      updatedByEmail: admin.email ?? null,
+    });
+    await this.audit.record({
+      adminUid: admin.uid,
+      adminEmail: admin.email,
+      action: paused ? 'AI_RESEARCH_RUNNER_PAUSED' : 'AI_RESEARCH_RUNNER_RESUMED',
+      targetType: 'aiResearchRun',
+      targetId: AI_RUNNER_SETTINGS_DOC,
+      after: { paused },
+    });
+    return this.getRunnerStatus();
+  }
+
+  async getRunnerLog() {
+    const snap = await this.settingsDoc(AI_RUNNER_LOG_DOC).get();
+    const d = snap.exists ? (snap.data() as Doc) : null;
+    return {
+      host: d?.host ?? null,
+      updatedAt: d?.updatedAt ?? null,
+      lines: Array.isArray(d?.lines) ? (d.lines as unknown[]).filter((l): l is string => typeof l === 'string') : [],
     };
   }
 
@@ -154,14 +206,19 @@ export class PlatformAiResearchService {
     if (unknown.length) {
       throw new AppException(ErrorCode.VALIDATION_ERROR, `${city.name} ilçesi değil: ${unknown.join(', ')}`);
     }
-    const keywords = (dto.keywords?.length ? dto.keywords : AI_RESEARCH_DEFAULT_KEYWORDS)
+    const sector = (dto.sector ?? 'gym') as AiResearchSector;
+    const sectorConfig = AI_RESEARCH_SECTORS[sector];
+    const keywords = (dto.keywords?.length ? dto.keywords : sectorConfig.defaultKeywords)
       .map((k) => k.trim())
       .filter(Boolean);
 
     const ref = this.runs().doc();
     const doc = {
       ...createBaseFields(ref.id, admin.uid),
-      label: dto.label?.trim() || `${city.name} · ${districts.length === city.districts.length ? 'tüm ilçeler' : districts.join(', ')}`,
+      label:
+        dto.label?.trim() ||
+        `${sectorConfig.label} · ${city.name} · ${districts.length === city.districts.length ? 'tüm ilçeler' : districts.join(', ')}`,
+      sector,
       city: dto.city,
       cityName: city.name,
       districts,
@@ -187,7 +244,7 @@ export class PlatformAiResearchService {
       action: 'AI_RESEARCH_RUN_CREATED',
       targetType: 'aiResearchRun',
       targetId: ref.id,
-      after: { city: dto.city, districts, keywords },
+      after: { sector, city: dto.city, districts, keywords },
     });
     return doc;
   }
@@ -262,6 +319,7 @@ export class PlatformAiResearchService {
       .filter((d) => !f.priority || d.insight?.priority === f.priority)
       .filter((d) => !f.status || (d.pipeline?.status ?? 'new') === f.status)
       .filter((d) => !f.district || d.district === f.district)
+      .filter((d) => !f.sector || leadSector(d) === f.sector)
       .filter((d) => !f.segment || d.insight?.segment === f.segment)
       .filter((d) =>
         !f.competitor

@@ -16,6 +16,7 @@ import {
   AI_LEAD_PIPELINE_STATUSES,
   AI_LEAD_PRIORITIES,
   AI_LEAD_PRODUCTS,
+  AI_RESEARCH_SECTOR_KEYS,
   AI_RESEARCH_SOURCES,
   AiLeadPipelineStatus,
 } from './ai-research.config';
@@ -23,6 +24,11 @@ import {
 export class CreateAiResearchRunDto {
   @IsString()
   city!: string;
+
+  /** Hangi ürün için araştırma: gym | vet | hair. Boşsa spor salonu. */
+  @IsOptional()
+  @IsIn(AI_RESEARCH_SECTOR_KEYS)
+  sector?: string;
 
   /** Boşsa şehrin tüm ilçeleri taranır. */
   @IsOptional()

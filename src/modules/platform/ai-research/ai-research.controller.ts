@@ -23,6 +23,24 @@ export class PlatformAiResearchController {
     return this.service.getRunnerStatus();
   }
 
+  @Post('runner/pause')
+  @ApiOperation({ summary: 'Runner yeni araştırma almasın (çalışan araştırma bitene kadar sürer)' })
+  pauseRunner(@CurrentPlatformAdmin() admin: PlatformAdminUser) {
+    return this.service.setRunnerPaused(true, admin);
+  }
+
+  @Post('runner/resume')
+  @ApiOperation({ summary: 'Duraklatılmış runner kuyruktan iş almaya devam etsin' })
+  resumeRunner(@CurrentPlatformAdmin() admin: PlatformAdminUser) {
+    return this.service.setRunnerPaused(false, admin);
+  }
+
+  @Get('runner/log')
+  @ApiOperation({ summary: 'Runner\'ın son log satırları (scraper çıktısı dahil)' })
+  runnerLog() {
+    return this.service.getRunnerLog();
+  }
+
   @Get('runs')
   @ApiOperation({ summary: 'Son 50 araştırma' })
   listRuns() {
@@ -63,9 +81,10 @@ export class PlatformAiResearchController {
     @Query('segment') segment?: string,
     @Query('competitor') competitor?: string,
     @Query('product') product?: string,
+    @Query('sector') sector?: string,
     @Query('q') q?: string,
   ) {
-    return this.service.listLeads({ runId, priority, status, district, segment, competitor, product, q });
+    return this.service.listLeads({ runId, priority, status, district, segment, competitor, product, sector, q });
   }
 
   @Get('products')

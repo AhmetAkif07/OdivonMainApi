@@ -16,7 +16,20 @@ export const AI_RESEARCH_CITIES: Record<string, { name: string; districts: strin
   },
 };
 
-export const AI_RESEARCH_DEFAULT_KEYWORDS = ['spor salonu', 'fitness', 'gym', 'pilates stüdyosu', 'crossfit'];
+/**
+ * Araştırılabilir sektörler; anahtarlar ürün modülleriyle aynı. OdivonAI/src/sectors.ts ile aynı tutulmalı
+ * (kategori filtresi, sınıflandırma soruları ve mesaj kuralları orada).
+ */
+export const AI_RESEARCH_SECTORS = {
+  gym: { label: 'Spor Salonu', defaultKeywords: ['spor salonu', 'fitness', 'gym', 'pilates stüdyosu', 'crossfit'] },
+  vet: { label: 'Veteriner', defaultKeywords: ['veteriner', 'veteriner kliniği', 'hayvan hastanesi', 'veteriner polikliniği'] },
+  hair: { label: 'Kuaför / Berber', defaultKeywords: ['kuaför', 'berber', 'erkek kuaförü', 'kadın kuaförü', 'saç tasarım'] },
+} as const;
+export type AiResearchSector = keyof typeof AI_RESEARCH_SECTORS;
+export const AI_RESEARCH_SECTOR_KEYS = Object.keys(AI_RESEARCH_SECTORS) as AiResearchSector[];
+
+/** Sektör desteğinden önceki istemciler için (salon). */
+export const AI_RESEARCH_DEFAULT_KEYWORDS = AI_RESEARCH_SECTORS.gym.defaultKeywords;
 
 export const AI_RESEARCH_SOURCES = ['gmaps', 'osm'] as const;
 export const AI_LEAD_PRIORITIES = ['sicak', 'ilik', 'soguk'] as const;
@@ -37,5 +50,9 @@ export const AI_LEAD_PRODUCT_UNKNOWN = 'unknown';
 
 /** Runner'ın kalp atışı bu belgeye yazılır (platformSettings koleksiyonu). */
 export const AI_RUNNER_SETTINGS_DOC = 'aiResearchRunner';
+/** Panelin yazdığı duraklat/devam komutu; runner dinler (OdivonAI/src/firestore.ts ile aynı ad). */
+export const AI_RUNNER_CONTROL_DOC = 'aiResearchRunnerControl';
+/** Runner'ın yazdığı son log satırları. */
+export const AI_RUNNER_LOG_DOC = 'aiResearchRunnerLog';
 /** Bu süreden eski kalp atışı = runner çevrimdışı. */
 export const AI_RUNNER_OFFLINE_AFTER_MS = 90_000;
