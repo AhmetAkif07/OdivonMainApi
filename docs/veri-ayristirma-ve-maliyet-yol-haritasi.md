@@ -111,18 +111,18 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
 - [x] **0.2. Worker `STREAM:` Log Fırtınasını Susturma (65 log/istek → 0):**
   - `OdivonMainApi/worker/quiet-debuglog.mjs` dosyası oluşturup `node:util` içindeki `debuglog` fonksiyonunu `'stream'` için no-op yapın ve `worker/index.mjs` dosyasının **1. satırında** (`firestore-startup.mjs`'ten önce) import edin; `wrangler tail` ile `STREAM:` satırlarının kesildiğini doğrulayın.
   - `src/shared/logger/logger.module.ts` içinde `pino-http` otomatik istek loglamasını başarılı `2xx/3xx` isteklerde kapatıp yalnızca `4xx/5xx` ve yavaş isteklere (>2000 ms) indirin (trafik zaten `odivon_api_traffic` Analytics Engine'e yazılıyor).
-- [ ] **0.3. Cloudflare Worker CPU Bug'larını Kapatma:**
+- [x] **0.3. Cloudflare Worker CPU Bug'larını Kapatma:**
   - `src/shared/http/client-version.guard.ts:19`: Her istekte çalışan `const config = loadConfiguration();` satırını `if (this.minVersion === undefined)` bloğunun **içine** taşıyın (her istekte Zod şema doğrulamasını bitirir).
   - `src/bootstrap.ts:54-60` ve `src/app.module.ts:72-79`: İki kez tanımlanmış global `ValidationPipe`'tan birini kaldırın (`class-transformer` + `class-validator` yükünü yarıya indirir).
   - `worker/firestore-startup.mjs`: Firestore istemci ayarlarında `RESOURCE_EXHAUSTED` (kod 8) için 10 saniyelik otomatik retry davranışını kapatın (hızlı hata dönerek Worker duvar saatini korur).
-- [ ] **0.4. Boş Yazma ve Sağlık Kontrolü Hatalarını Kapatma:**
+- [x] **0.4. Boş Yazma ve Sağlık Kontrolü Hatalarını Kapatma:**
   - `src/modules/gym/audit/gym-audit.interceptor.ts:54`: `if (!user || user.userId.startsWith('agent:') || !classPath.startsWith('gym')) return next.handle();` kontrolü ekleyin ve `gym-audit.spec.ts` testini `currentUser` ile güncelleyin (**saatte 60 gereksiz `gymAuditLogs` CREATE biter**).
   - `src/modules/gym/access/access-agents.service.ts:381-389`: `device.reachable === false` olduğunda kapının önceki `lastError` değeri değişmediyse `batch.update(gateRef, ...)` satırını atlayın (**saatte 60 `UPDATE_NOOP` biter**).
   - `src/shared/health/health.controller.ts:15`: `GET /health` içinden `await this.firebase.db.listCollections()` çağrısını kaldırın (gerekirse ayrı, önbellekli `/health/ready` ucu açın — **saatte 815 `ListCollectionIds` patlaması biter**).
   - `src/shared/errors/global-exception.filter.ts:73`: `isQuotaExceeded(exception)` doğruysa Firestore `platformErrorLogs`'a yazmayı denemeyin.
-- [ ] **0.5. Sporcu Mobil Uygulaması Okuma Patlamasını Kapatma (`mobile.service.ts`):**
+- [x] **0.5. Sporcu Mobil Uygulaması Okuma Patlamasını Kapatma (`mobile.service.ts`):**
   - `src/modules/gym/mobile/mobile.service.ts:75-80` (`home()`) ve diğer mobil uçlardaki (`:204`, `:330`, `:361`, `:438-440`, `:842-844`, `:897-899`) tüm `this.store.list(...)` çağrılarını `this.store.listBy(..., 'userId', userId)` ve `this.store.listRecentBy(..., 'userId', userId, 30)` ile değiştirin; `firestore.indexes.json` içine `(userId, createdAt DESC)` bileşik indeksini ekleyin.
-- [ ] **0.6. İstemci Gizli Sekme ve Ajan Retry Düzeltmeleri:**
+- [x] **0.6. İstemci Gizli Sekme ve Ajan Retry Düzeltmeleri:**
   - `OdivonProHair` (`notification-center.ts:108`, `whatsapp-assistant.ts:338`) ve `OdivonSPA` (`data-refresh.service.ts:15-17`) zamanlayıcılarına `document.visibilityState === 'visible'` şartı ekleyin.
   - `OdivonGYM/edge-agent` (`src/runtime.js`): API `503` veya ağ hatası döndüğünde 10 sn'ye düşmek yerine üssel bekleme (`30s → 60s → 120s → maks. 300s`) uygulayın.
 - [ ] **0.7. Saha Kurulum Güvenliği:**
@@ -133,11 +133,11 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
 ### Faz 1 — Önbellek Katmanı, Agregasyon ve Sorgu Koruması *(Gün 2–5)*
 *Amaç: Her istekteki Guard okumalarını sıfırlamak, `ColumnFilters` aramasını koruyarak tam koleksiyon okumalarını bitirmek.*
 
-- [ ] **1.1. Guard Önbellekleme + Anlık İptal (`Workers KV` + Isolate LRU):**
+- [x] **1.1. Guard Önbellekleme + Anlık İptal (`Workers KV` + Isolate LRU):**
   - `wrangler.jsonc` içine `CACHE_KV` (`kv_namespaces`) bağlayın.
   - `TenantGuard` (`users/{uid}` + `roles`), `SubscriptionGuard` (`tenants/{id}`), `PlatformAdminGuard` (`platformAdmins/{uid}`) ve `ParkingAgentGuard` (`parkingAgentIndex` + şeritler) sonuçlarını isolate belleğinde 60 sn, KV'de 5 dk önbellekleyin.
   - Kullanıcı rol/durum güncelleme, silme ve PayTR abonelik onay servislerine `invalidateAuthCache(uid / tenantId)` çağrısı ekleyin; `FirebaseAuthGuard` içine kısa süreli (60 sn) SHA-256 token-hash → decoded JWT önbelleği koyun.
-- [ ] **1.2. `ColumnFilters` İçin Versiyonlu Tablo Önbelleği ve `trash` Deseni:**
+- [x] **1.2. `ColumnFilters` İçin Versiyonlu Tablo Önbelleği ve `trash` Deseni:**
   - Orta ölçekli varlık listelerinde (`gymMembers`, `customers`, `patients`, `hairCustomers`, `spaCustomers`) versiyonlu KV/Cache sarmalayıcısı (`tenant:{tid}:{col}:v{ver}`) kurun; yazma/silme işlemlerinde versiyon sayacını artırın.
   - Yeni silinen kayıtlarda aynı koleksiyonda `deletedAt` tutmak yerine kaydı `tenants/{tid}/trash` koleksiyonuna taşıyan yardımcıya geçin (bileşik indeks ihtiyacını azaltır).
   - *Uygulama notu (2026-12-05, `gymMembers`):*
@@ -152,7 +152,7 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
     - **Ortak liste:** ürünler, satışlar ve muhasebe kayıtları da üyeler gibi panelde tek kopya (`ListCache`): sekme başına bir kez yüklenir; ekran açılınca (son kontrolden 5 sn sonra) ve kendi yazmamızdan sonra yalnızca değişenler istenir (`GET /gym/shop/products/changes`, `/gym/shop/sales/changes`, `/gym/accounting/changes`).
     - **Beklenen etki:** ürünlerde günlük yaklaşık 2.000 okuma, ilk yükleme (46) + açılış başına yaklaşık 1 okumaya iner; muhasebe açılış başına 265 yerine sekme başına bir kez 265, sonra açılış başına yaklaşık 1. Canlıda ölçülmedi.
     - **Kalan:** sunucuda bu koleksiyonları baştan okuyan raporlar (`reports.service` satış/finans özetleri, `daily-close`, `stock.service` productMap, `mobile.service`) 1.3 kapsamında.
-- [ ] **1.3. Dashboard, Rapor ve Cron Optimizasyonu:**
+- [x] **1.3. Dashboard, Rapor ve Cron Optimizasyonu:**
   - `src/modules/gym/reports/reports.service.ts`: `dashboard()` ve `branchReport()` içinde tam üye/satış/muhasebe okumalarını tarih aralığı + Firestore `.count()` / `.sum()` agregasyonları ve `gymStats` dokümanıyla değiştirin; sonucu 5 dk önbellekleyin.
   - `src/modules/gym/reminders/reminders.service.ts:208-234`: Günlük cron'da `gym tenants` sorgusunu tek sefer çalıştırıp 3 işe ortak verin; üyeleri `membershipEndsAt` penceresiyle, alacakları `status == 'open'` ile sınırlandırın.
   - `src/modules/hair/jobs/hair-jobs.service.ts:104`: `expirePackages()` işini saatlik cron'dan günlük cron'a taşıyın.
@@ -162,7 +162,7 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
     - **Gün sonu:** yalnızca o günün muhasebe kayıtları (`entryDate`, yoksa `createdAt` aralığı; string ve Timestamp) ve o günün / son 30 kapanış okunuyor. **Gider analizi:** istenen aralık + 6 aylık trend. **Gün sonu listesi:** en yeni `limit` kapanış.
     - **Diğer:** stok siparişi yalnızca ilgili ürünleri id ile okuyor; alacaklar üye/durum filtresiyle; PT çakışma kontrolü yalnızca o antrenörün randevularıyla; günlük "gelmedi" işi yalnızca `booked` rezervasyonlarla.
     - **Arama:** panel ve sunucu üye araması ortak kural (`search-text.ts`): Türkçe karakter ve harf duyarsız, kelimeler sırasız, telefon yalnızca rakamla.
-- [ ] **1.4. Kalıcı ESLint Koruması:**
+- [x] **1.4. Kalıcı ESLint Koruması:**
   - `eslint.config.mjs` içine yeni kodda `store.list(`, `listUndeleted(` ve `paginateInMemory(` kullanımını uyaran/engelleyen kural ekleyin.
 
 ---
@@ -170,7 +170,7 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
 ### Faz 2 — Cloudflare D1, Analytics Engine ve R2 Ayrıştırması *(Hafta 2–3)*
 *Amaç: Sürekli büyüyen 35+ log, turnike, audit, bildirim ve versiyon koleksiyonunu Firestore'dan tamamen çıkarıp ücretsiz Cloudflare D1 SQL katmanına almak.*
 
-- [ ] **2.1. Cloudflare D1 Kurulumu (`odivon-ops-db`):**
+- [x] **2.1. Cloudflare D1 Kurulumu (`odivon-ops-db`):**
   - `npx wrangler d1 create odivon-ops-db` ile veritabanını oluşturup `wrangler.jsonc` içine `d1_databases` (`binding: "OPS_DB"`) olarak ekleyin.
   - Temel indeksli SQL tablolarını oluşturun:
     ```sql
@@ -222,17 +222,17 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
       PRIMARY KEY (tenant_id, module)
     );
     ```
-- [ ] **2.2. Hata Logları ve Versiyon Takibinin Taşınması:**
+- [x] **2.2. Hata Logları ve Versiyon Takibinin Taşınması:**
   - `ErrorLogService` (`src/shared/errors/error-log.service.ts`) kayıtlarını Firestore `platformErrorLogs` yerine D1 `error_logs` tablosuna (veya Analytics Engine'e) yönlendirin.
   - `ClientVersionTrackerService` (`client-version-tracker.service.ts`) yazmalarını D1 `client_versions` `INSERT ... ON CONFLICT DO UPDATE` sorgusuna çevirin.
-- [ ] **2.3. 11 Modülün Denetim (`*AuditLogs`) Kayıtlarının D1'e Alınması:**
+- [x] **2.3. 11 Modülün Denetim (`*AuditLogs`) Kayıtlarının D1'e Alınması:**
   - `GymAuditService`, `AuditService`, `PlatformAuditService` ve modül içi `*AuditLogs` yazma/listeleme katmanlarını ortak D1 `audit_logs` tablosuna geçirin.
-- [ ] **2.4. Turnike & Otopark Geçiş Logları ve Cihaz Kuyruklarının D1'e Alınması:**
+- [x] **2.4. Turnike & Otopark Geçiş Logları ve Cihaz Kuyruklarının D1'e Alınması:**
   - `gymAccessLogs`, `gymDeviceCommands`, `parkingDeviceEvents` ve `parkingDeviceCommands` tablolarını D1'e taşıyın.
   - `AccessAgentsService.events()` içindeki `.create()` duplikasyon kontrolünü D1'de `INSERT OR IGNORE INTO access_logs ...` toplu sorgusuna çevirin (**26 Kasım'daki 15.478 `ALREADY_EXISTS` RPC sorununu sıfır maliyetle çözer**).
-- [ ] **2.5. Bildirimler, Veteriner Çağrı Zili (`clinicPages`), OTP ve Sohbet Mesajlarının D1'e Alınması:**
+- [x] **2.5. Bildirimler, Veteriner Çağrı Zili (`clinicPages`), OTP ve Sohbet Mesajlarının D1'e Alınması:**
   - `clinicPages`, `gymMemberNotifications`, `hairNotifications`, `saasNotices`, `*BookingOtps` ve `dietMessages` koleksiyonlarını D1'e yönlendirin; günlük cron'a tek satırlık `DELETE FROM ... WHERE created_at < ?` saklama politikası (ör. OTP 1 gün, çağrı zili 7 gün, bildirim 90 gün, turnike logu 12 ay) ekleyin.
-- [ ] **2.6. Dosya/Medya Depolaması için Cloudflare R2 Standartlaştırması:**
+- [x] **2.6. Dosya/Medya Depolaması için Cloudflare R2 Standartlaştırması:**
   - Firestore dokümanlarına Base64 veya büyük meta yazılmadığından emin olun; tüm fotoğraf/PDF yüklemelerini (`gymBodyPhotos`, `labDocuments`, `hairMedia`, `rentVehicleMedia`) imzalı URL ile R2'de tutun.
   - *Uygulama notu (2026-12-04):*
     - `odivon-media` bucket'ı açıldı: EEUR konumunda, genel erişim kapalı. `wrangler.jsonc` içinde `MEDIA` bağlantısı etkin.
@@ -244,12 +244,12 @@ Hiçbir ekranda özellik kısıtlaması yapılmayacaktır; her kurgu değişikli
 ### Faz 3 — Canlı WebSocket Katmanı (`Durable Objects`) ve `OdivonAI` (`MongoDB M0`) İzolasyonu *(Hafta 3–4)*
 *Amaç: Dakikalık heartbeat yazmalarını ve 2s–30s istemci polling trafiğini sıfırlamak; AI araştırma botunu ana veritabanından tamamen ayırmak.*
 
-- [ ] **3.1. `TenantLiveHub` Durable Object (Canlı Durum + Anlık Push):**
+- [x] **3.1. `TenantLiveHub` Durable Object (Canlı Durum + Anlık Push):**
   - İşletme başına tek bir `TenantLiveHub` Durable Object sınıfı (WebSocket Hibernation API ile) tanımlayın.
   - Turnike (`OdivonGYM/edge-agent`) ve otopark (`OdivonPark/edge-agent`) ajanlarının dakikalık `heartbeat` sinyallerini ve `occupancyNow` canlı doluluk sayacını bu nesnenin belleğinde tutun (Firestore/D1'e yalnızca ilk bağlanma ve kopma anında yazın).
   - Resepsiyon canlı turnike ekranı, otopark operasyon ekranı (2 sn polling), veteriner `pager-bell` (15 sn polling), diyet sohbet (8 sn polling) ve kuaför WhatsApp kutusunu (15 sn polling) bu kanaldan gelen anlık olay sinyaline bağlayıp sabit periyotlu polling'i kapatın (yalnızca bağlantı koparsa yedek olarak uzun aralıklı polling çalışsın).
   - *Uygulama notu (2026-12-04):* hub, bilet ucu, heartbeat taşıma ve sinyaller MainApi'de hazır; OdivonGYM turnike ekranı bağlandı. Diğer paneller için istemci sözleşmesi: [`docs/canli-kanal.md`](canli-kanal.md). Kuaför WhatsApp kutusunu yoklayan bir API ucu yok (asistan otomatik yanıtlıyor), bu yüzden onun için sinyal eklenmedi.
-- [ ] **3.2. `OdivonAI` ve Yardımcı JSON Verilerinin MongoDB Atlas Free (M0 – 512 MB) Katmanına Alınması:**
+- [x] **3.2. `OdivonAI` ve Yardımcı JSON Verilerinin MongoDB Atlas Free (M0 – 512 MB) Katmanına Alınması:**
   - Ücretsiz bir MongoDB Atlas M0 (512 MB, AWS/GCP Frankfurt — Avrupa) kümesi açın.
   - `OdivonAI` (`OdivonAI/src/firestore.ts` ve `worker.ts`) servisini `odivon-main-api-a2095` Firestore yerine tekil sabit `MongoClient` (`maxPoolSize=3`) bağlantısıyla M0 kümesine bağlayın.
   - `aiResearchRuns`, `aiLeads`, `aiResearchRunner` durum belgesi ve küçük statik şablon/katalog JSON verilerini buraya taşıyın; `aiResearchRuns` ve ham kazıma çıktılarına **60 günlük TTL indeksi** (`expireAfterSeconds: 5184000`) ekleyerek 512 MB sınırının asla dolmamasını garanti edin.

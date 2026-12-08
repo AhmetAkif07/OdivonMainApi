@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
-import { mergeAuditLogs, queryAuditLogs, writeAuditLog } from '../../../shared/audit/audit-log-store';
+import { adoptAuditCollection, mergeAuditLogs, queryAuditLogs, writeAuditLog } from '../../../shared/audit/audit-log-store';
 
 export type AuditTargetType = 'tenant' | 'user' | 'payment' | 'demo' | 'pricing' | 'crm' | 'release' | 'backend' | 'aiResearchRun' | 'aiLead' | 'sales' | 'contract';
 
@@ -91,6 +91,31 @@ export class PlatformAuditService {
     const page = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
 
+    const d1Filter = {
+      tenantId: query.tenantId,
+      actorId: query.adminUid,
+      entity: query.targetType,
+      action: query.action,
+      from: query.from,
+      to: query.to,
+    };
+
+    if (await adoptAuditCollection(this.collection(), ROOT_COLLECTION.platformAuditLogs)) {
+      const fromD1 = await queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, d1Filter);
+      if (fromD1) {
+        const docs = fromD1 as unknown as PlatformAuditLogDoc[];
+        const total = docs.length;
+        const offset = (page - 1) * pageSize;
+        return {
+          items: docs.slice(offset, offset + pageSize),
+          total,
+          page,
+          pageSize,
+          totalPages: Math.ceil(total / pageSize),
+        };
+      }
+    }
+
     let q: FirebaseFirestore.Query = this.collection();
 
     if (query.tenantId) {
@@ -106,18 +131,8 @@ export class PlatformAuditService {
       q = q.where('action', '==', query.action);
     }
 
-    // D1 entries (shared/audit) together with the Firestore entries written before the move.
-    const [snapshot, fresh] = await Promise.all([
-      q.get(),
-      queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, {
-        tenantId: query.tenantId,
-        actorId: query.adminUid,
-        entity: query.targetType,
-        action: query.action,
-        from: query.from,
-        to: query.to,
-      }),
-    ]);
+    // Fallback when D1 is absent: Firestore entries merged with any D1 rows.
+    const [snapshot, fresh] = await Promise.all([q.get(), queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, d1Filter)]);
     let docs = mergeAuditLogs((fresh ?? []) as unknown as PlatformAuditLogDoc[], snapshot.docs.map((d) => d.data() as PlatformAuditLogDoc));
 
     // In-memory date filtering & sorting to avoid index blowup
@@ -144,6 +159,10 @@ export class PlatformAuditService {
   }
 
   async listByTenant(tenantId: string, limit = 25): Promise<PlatformAuditLogDoc[]> {
+    if (await adoptAuditCollection(this.collection(), ROOT_COLLECTION.platformAuditLogs)) {
+      const fromD1 = await queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, { tenantId, limit });
+      if (fromD1) return (fromD1 as unknown as PlatformAuditLogDoc[]).slice(0, limit);
+    }
     const [snapshot, fresh] = await Promise.all([
       this.collection().where('tenantId', '==', tenantId).limit(limit * 2).get(),
       queryAuditLogs(ROOT_COLLECTION.platformAuditLogs, { tenantId, limit }),

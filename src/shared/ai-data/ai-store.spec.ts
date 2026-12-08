@@ -112,4 +112,24 @@ describe('AI data gateway', () => {
     expect(await gateway.write('aiLeads', [{ kind: 'update', id: 'a', set: { name: 'B' } }])).toEqual({ matched: 1 });
     await expect(gateway.find('nope', { filter: {} })).rejects.toThrow('Unknown AI collection');
   });
+
+  it('falls back to Firestore with a 60s circuit breaker when Atlas blocks egress IPs', async () => {
+    const db = new FakeFirestore();
+    db.docs.set('aiResearchRuns/r1', { id: 'r1', status: 'completed', createdAt: '2026-12-04T00:00:00.000Z' });
+    let findCalls = 0;
+    setAiBackend({
+      find: async () => {
+        findCalls++;
+        throw new Error('AI data /find failed (500): proxy request failed, cannot connect to the specified address');
+      },
+      write: async () => {
+        throw new Error('AI data /write failed (500): proxy request failed, cannot connect to the specified address');
+      },
+    });
+    const service = new PlatformAiResearchService({ db } as never, { record: jest.fn() } as never);
+    expect((await service.listRuns()).map((r) => r['id'])).toEqual(['r1']);
+    expect((await service.listRuns()).map((r) => r['id'])).toEqual(['r1']);
+    // Second call used the circuit-breaker directly without hitting the broken Mongo gateway again.
+    expect(findCalls).toBe(1);
+  });
 });

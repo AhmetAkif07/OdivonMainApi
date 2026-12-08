@@ -1,6 +1,7 @@
 import type { CollectionReference } from 'firebase-admin/firestore';
 import { Logger } from '@nestjs/common';
 import { OpsDatabase, opsDatabase, OpsStatement, OpsValue, opsId } from '../ops-db/ops-db';
+import { moveOnce } from '../ops-db/tenant-markers';
 
 /**
  * Audit trails of every module in D1 (audit_logs, migrations/ops/0002). `source` is the Firestore
@@ -177,4 +178,35 @@ export async function latestAuditLogs(collection: CollectionReference, source: s
     collection.orderBy('createdAt', 'desc').limit(limit).get(),
   ]);
   return mergeAuditLogs(fresh ?? [], legacyDocs(legacy.docs)).slice(0, limit);
+}
+
+/**
+ * Copies a root audit collection (e.g. `platformAuditLogs`) from Firestore into D1 once (`INSERT OR
+ * IGNORE`), recorded in `tenant_markers`. Afterwards readers query D1 alone (0 Firestore reads).
+ */
+export async function adoptAuditCollection(
+  collection: CollectionReference,
+  source: string,
+  ops: OpsDatabase | null = opsDatabase(),
+): Promise<boolean> {
+  if (!ops) return false;
+  try {
+    await moveOnce(ops, '', `audit_adopted:${source}`, async () => {
+      const snapshot = await collection.get();
+      const statements: OpsStatement[] = [];
+      for (const raw of snapshot.docs) {
+        const data = raw.data() ?? {};
+        const doc = { ...data, id: typeof data['id'] === 'string' && data['id'] ? String(data['id']) : raw.id } as AuditDoc;
+        const tenantId = typeof data['tenantId'] === 'string' && data['tenantId'] ? data['tenantId'] : null;
+        statements.push(...insertStatements(ops, source, tenantId, doc));
+      }
+      for (let i = 0; i < statements.length; i += 50) {
+        await ops.batch(statements.slice(i, i + 50));
+      }
+    });
+    return true;
+  } catch (error) {
+    logger.warn(`Audit adoption for ${source} failed, keeping Firestore merge: ${(error as Error).message}`);
+    return false;
+  }
 }

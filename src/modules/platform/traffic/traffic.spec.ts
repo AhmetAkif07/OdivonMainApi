@@ -113,7 +113,9 @@ describe('PlatformTrafficService', () => {
     process.env.CF_ANALYTICS_TOKEN = 'tok';
     const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
       const sql = String(init?.body);
-      const data = sql.includes('toStartOfInterval')
+      // Analytics Engine SQL rejects bare `SELECT timestamp AS ...` with HTTP 422.
+      expect(sql).not.toMatch(/SELECT\s+timestamp\s+AS\b/i);
+      const data = sql.includes('GROUP BY')
         ? []
         : [{ at: '2026-11-26 23:50:01', method: 'GET', route: '/gym/x', module: 'gym', tenantId: 't1', country: 'TR', status: 200, ms: 31 }];
       return new Response(JSON.stringify({ data }), { status: 200 });

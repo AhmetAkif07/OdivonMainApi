@@ -66,14 +66,20 @@ describe('TenantLiveHub', () => {
     expect(await response.json()).toEqual({ entries: { 'gym-agent:a1': { lastHeartbeatAt: 'T3' } } });
   });
 
-  it('publishes to the sockets of each known topic once', async () => {
+  it('publishes each distinct known topic once to every subscribed socket', async () => {
     const { call, follow } = hub();
     const both = follow(['diet.messages', 'diet.messages:c1']);
     const member = follow(['diet.messages:c1']);
     const other = follow(['diet.messages:c2']);
-    const result = await call('/publish', { topics: ['diet.messages', 'diet.messages:c1', 'unknown.topic'], data: { clientId: 'c1' } });
-    expect(result.body).toEqual({ delivered: 2 });
-    expect(both.messages()).toEqual([expect.objectContaining({ topic: 'diet.messages', data: { clientId: 'c1' } })]);
+    const result = await call('/publish', {
+      topics: ['diet.messages', 'diet.messages:c1', 'diet.messages:c1', 'unknown.topic'],
+      data: { clientId: 'c1' },
+    });
+    expect(result.body).toEqual({ delivered: 3 });
+    expect(both.messages()).toEqual([
+      expect.objectContaining({ topic: 'diet.messages', data: { clientId: 'c1' } }),
+      expect.objectContaining({ topic: 'diet.messages:c1', data: { clientId: 'c1' } }),
+    ]);
     expect(member.messages()).toEqual([expect.objectContaining({ topic: 'diet.messages:c1' })]);
     expect(other.sent).toHaveLength(0);
   });

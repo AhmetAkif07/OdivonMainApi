@@ -91,7 +91,7 @@ describe('gym audit with D1', () => {
 });
 
 describe('platform and parking audit with D1', () => {
-  it('lists platform entries from D1 and Firestore together', async () => {
+  it('adopts historical Firestore platform entries once, then serves from D1 without reading Firestore', async () => {
     const db = new FakeFirestore();
     db.docs.set('platformAuditLogs/old', { id: 'old', adminUid: 'a1', action: 'tenant.update', targetType: 'tenant', tenantId: 't1', targetId: 't1', createdAt: '2026-11-01T00:00:00.000Z' });
     const service = new PlatformAuditService({ db } as never);
@@ -99,6 +99,8 @@ describe('platform and parking audit with D1', () => {
     await service.record({ adminUid: 'a2', adminEmail: 'b@x.com', action: 'demo.create', targetType: 'demo', targetId: 'd1' });
     expect(db.docs.size).toBe(1);
     expect((await service.list({ tenantId: 't1' })).items.map((item) => item.action)).toEqual(['tenant.suspend', 'tenant.update']);
+    // Clearing Firestore proves subsequent list calls read exclusively from D1 (0 Firestore reads).
+    db.docs.clear();
     expect((await service.list({})).total).toBe(3);
     expect((await service.listByTenant('t1')).map((item) => item.action)).toEqual(['tenant.suspend', 'tenant.update']);
   });

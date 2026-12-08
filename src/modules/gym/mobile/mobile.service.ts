@@ -549,7 +549,7 @@ export class GymMobileService {
     const trainerId = member.trainerId;
     const existing = trainerId
       ? await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'trainerId', trainerId)
-      : await this.store.list<Doc>(TENANT_COLLECTION.gymPtAppointments);
+      : await this.store.listBy<Doc>(TENANT_COLLECTION.gymPtAppointments, 'userId', member.uid);
     const conflict = existing.some((item) => {
       if (item['trainerId'] !== trainerId) return false;
       if (item['status'] === 'cancelled') return false;
@@ -830,7 +830,7 @@ export class GymMobileService {
   async listClasses() {
     const userId = this.store.userId();
     const [schedules, bookings, waitlist] = await Promise.all([
-      this.store.list<Doc>(TENANT_COLLECTION.gymClassSchedules),
+      this.store.listBy<Doc>(TENANT_COLLECTION.gymClassSchedules, 'status', 'active'),
       // Only bookings from today on (the screen shows each class's next session).
       this.store.listFrom<Doc>(TENANT_COLLECTION.gymClassBookings, 'sessionDate', istanbulDate(new Date())),
       this.store.listBy<Doc>(TENANT_COLLECTION.gymClassWaitlist, 'userId', userId),

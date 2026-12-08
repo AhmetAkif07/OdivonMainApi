@@ -1,7 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { UserRecord } from 'firebase-admin/auth';
+import { TtlCache } from '../../../shared/cache/ttl-cache';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { onDocumentsWritten } from '../../../shared/firestore/firestore-usage';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
@@ -20,14 +22,42 @@ export type PlatformUserListItem = Omit<UserProfile, 'role'> & {
   profileEmailVerified: boolean | null;
 };
 
+const DIRECTORY_CACHE_MS = 60_000;
+
 @Injectable()
-export class PlatformUsersService {
+export class PlatformUsersService implements OnModuleDestroy {
   private readonly logger = new Logger(PlatformUsersService.name);
+  private readonly directoryCache = new TtlCache<{
+    profiles: Map<string, UserProfile>;
+    authUsers: Map<string, UserRecord>;
+  }>(DIRECTORY_CACHE_MS, 1);
+  private readonly unsubscribeWrites: () => void;
 
   constructor(
     private readonly firebase: FirebaseService,
     private readonly audit: PlatformAuditService,
-  ) {}
+  ) {
+    this.unsubscribeWrites = onDocumentsWritten((paths) => {
+      if (paths.some((path) => path.startsWith('users/'))) this.directoryCache.clear();
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribeWrites();
+  }
+
+  private loadDirectory() {
+    return this.directoryCache.get('all', async () => {
+      const [profilesSnap, authUsers] = await Promise.all([
+        this.usersCollection().get(),
+        this.loadAuthUsers(),
+      ]);
+      return {
+        profiles: new Map(profilesSnap.docs.map((d) => [d.id, d.data() as UserProfile])),
+        authUsers,
+      };
+    });
+  }
 
   private usersCollection() {
     return this.firebase.db.collection(ROOT_COLLECTION.users);
@@ -42,11 +72,7 @@ export class PlatformUsersService {
     const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20));
     const authFilter = query.auth ?? 'exists';
 
-    const [profilesSnap, authUsers] = await Promise.all([
-      this.usersCollection().get(),
-      this.loadAuthUsers(),
-    ]);
-    const profiles = new Map(profilesSnap.docs.map((d) => [d.id, d.data() as UserProfile]));
+    const { profiles, authUsers } = await this.loadDirectory();
 
     const all: PlatformUserListItem[] = [];
     profiles.forEach((profile, uid) => {
@@ -144,6 +170,7 @@ export class PlatformUsersService {
       stale.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
       await batch.commit();
     }
+    this.directoryCache.clear();
 
     for (const doc of stale) {
       const profile = doc.data() as UserProfile;
@@ -274,6 +301,7 @@ export class PlatformUsersService {
     }
 
     await userDoc.ref.update(patch);
+    this.directoryCache.clear();
 
     await this.audit.record({
       adminUid: admin.uid,
@@ -349,6 +377,7 @@ export class PlatformUsersService {
     if (userDoc.exists) {
       await userDoc.ref.delete();
     }
+    this.directoryCache.clear();
 
     await this.audit.record({
       adminUid: admin.uid,

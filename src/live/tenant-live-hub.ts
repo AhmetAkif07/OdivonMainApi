@@ -132,11 +132,12 @@ export class TenantLiveHub {
     if (!Array.isArray(topics)) throw new Error('topics must be an array');
     const message = JSON.stringify({ topic: null as string | null, data: data ?? null, at: new Date().toISOString() });
     let delivered = 0;
-    // A socket that follows several of the topics still gets the signal once (the first topic it matches).
-    const seen = new Set<HubSocket>();
-    for (const topic of topics) {
+    // Multiplexed panel sockets filter incoming messages by exact `message.topic === topic`, so a
+    // socket following several published topics receives one signal per distinct matched topic.
+    for (const topic of new Set(topics)) {
       if (typeof topic !== 'string' || !TOPIC_PATTERN.test(topic)) continue;
       const text = message.replace('"topic":null', `"topic":${JSON.stringify(topic)}`);
+      const seen = new Set<HubSocket>();
       for (const socket of this.state.getWebSockets(topic)) {
         if (seen.has(socket)) continue;
         seen.add(socket);

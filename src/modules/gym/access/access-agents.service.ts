@@ -155,7 +155,8 @@ export class AccessAgentsService {
     const tokenHash = sha256Hex(token);
     const nowIso = now.toISOString();
 
-    return this.repo.runTransaction(async (tx) => {
+    let evictedAgentIds: string[] = [];
+    const enrolled = await this.repo.runTransaction(async (tx) => {
       const codeSnapshot = await tx.get(codeRef);
       const code = codeSnapshot.exists ? (codeSnapshot.data() as Record<string, unknown>) : null;
       if (
@@ -179,6 +180,7 @@ export class AccessAgentsService {
       const previousIds = [
         ...new Set(live.map((snapshot) => snapshot.data()?.['agentId']).filter((id): id is string => typeof id === 'string' && !!id)),
       ];
+      evictedAgentIds = previousIds;
       const previousRefs = previousIds.map((id) => this.repo.agents(tenantId).doc(id));
       const previous = previousRefs.length ? await tx.getAll(...previousRefs) : [];
 
@@ -206,6 +208,8 @@ export class AccessAgentsService {
       });
       return { agentId, token, tenantId, gateIds };
     });
+    evictedAgentIds.forEach(forgetAgent);
+    return enrolled;
   }
 
   // ─── Agent endpoints (AgentAuthGuard) ───────────────────────────────────────

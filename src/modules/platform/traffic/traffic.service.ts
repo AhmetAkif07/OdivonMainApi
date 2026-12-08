@@ -248,8 +248,8 @@ export class PlatformTrafficService {
       this.sql(cfg, `SELECT toStartOfInterval(timestamp, INTERVAL '${bucket}' SECOND) AS t, ${AGG} FROM ${ds} WHERE ${where} GROUP BY t ORDER BY t ASC`),
       this.sql(
         cfg,
-        `SELECT timestamp AS at, blob1 AS method, blob2 AS route, blob3 AS module, blob4 AS tenantId, blob5 AS country, ` +
-          `double1 AS status, double2 AS ms, double4 AS reads, double5 + double6 AS writes FROM ${ds} WHERE ${where} ORDER BY timestamp DESC LIMIT ${recent}`,
+        `SELECT toStartOfInterval(timestamp, INTERVAL '1' SECOND) AS at, blob1 AS method, blob2 AS route, blob3 AS module, blob4 AS tenantId, blob5 AS country, ` +
+          `double1 AS status, double2 AS ms, double4 AS reads, double5 + double6 AS writes FROM ${ds} WHERE ${where} ORDER BY at DESC LIMIT ${recent}`,
       ),
     ]);
     const names = await this.tenantNames(rows.map((r) => str(r.tenantId)));

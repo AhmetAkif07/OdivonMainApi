@@ -22,7 +22,8 @@ export class DirectMongoBackend implements AiBackend {
         maxPoolSize: 3,
         maxIdleTimeMS: 30_000,
         appName: 'odivon-main-api',
-        serverSelectionTimeoutMS: 10_000,
+        serverSelectionTimeoutMS: 4_000,
+        connectTimeoutMS: 4_000,
       });
       await client.connect();
       return client.db(this.dbName);
