@@ -21,6 +21,8 @@ export const DIET_COLLECTIONS = {
   bookings: TENANT_COLLECTION.dietBookings,
   orders: TENANT_COLLECTION.dietOrders,
   vouchers: TENANT_COLLECTION.dietVouchers,
+  waitlist: TENANT_COLLECTION.dietWaitlist,
+  branches: TENANT_COLLECTION.dietBranches,
 } as const;
 
 export type DietCollection = (typeof DIET_COLLECTIONS)[keyof typeof DIET_COLLECTIONS];

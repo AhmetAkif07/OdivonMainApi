@@ -294,6 +294,8 @@ export const TENANT_COLLECTION = {
   dietBookings: 'dietBookings',
   dietOrders: 'dietOrders',
   dietVouchers: 'dietVouchers',
+  dietWaitlist: 'dietWaitlist',
+  dietBranches: 'dietBranches',
 } as const;
 
 export const ROOT_COLLECTION = {
