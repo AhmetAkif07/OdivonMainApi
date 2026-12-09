@@ -2,6 +2,7 @@ import { FakeFirestore } from '../../shared/testing/fake-firestore';
 import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
 import { DietEngageService, isoToIstanbul, istanbulToIso } from './diet-engage.service';
 import { DietPortalService } from './diet-portal.service';
+import { DietNotifyService } from './diet-notify.service';
 import { DietPublicService } from './diet-public.service';
 import { DietRepository } from './diet.repository';
 import { DietService } from './diet.service';
@@ -36,13 +37,14 @@ function setup() {
     generatePasswordResetLink: jest.fn(async () => 'https://reset.test'),
   };
   const tenants = { getById: jest.fn().mockResolvedValue({ name: 'Arslan Beslenme', status: 'active', modules: ['diet'] }) };
-  const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true) };
+  const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true), sendDietNotice: jest.fn().mockResolvedValue(true) };
   const repo = new DietRepository({ db } as never, tenant, audit as never);
   const diet = new DietService(repo, tenant, identity as never);
   const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never);
-  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never);
-  const publicSite = new DietPublicService(repo, engage, tenant, tenants as never, { db } as never);
-  return { tenant, diet, portal, engage, publicSite };
+  const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
+  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify);
+  const publicSite = new DietPublicService(repo, engage, tenant, tenants as never, { db } as never, notify);
+  return { tenant, diet, portal, engage, publicSite, mail };
 }
 
 async function withMember(ctx: ReturnType<typeof setup>) {
@@ -206,5 +208,71 @@ describe('DietEngageService', () => {
       expect(confirmed.consultationId).toBeTruthy();
     });
     expect((await ctx.publicSite.site('arslan-beslenme')).salesEnabled).toBe(true);
+  });
+
+  it('e-mails the clinic about bookings and orders, and the visitor about decisions', async () => {
+    const ctx = setup();
+    const monday = nextWeekday(1);
+    await ctx.tenant.run(owner, async () => {
+      await ctx.engage.updateSite({
+        slug: 'arslan-beslenme',
+        enabled: true,
+        title: 'Arslan Beslenme',
+        email: 'klinik@arslan.test',
+        workDays: [1],
+        channels: ['clinic', 'video'],
+        salesEnabled: true,
+        iban: 'TR00 0000 0000 0000 0000 0000 00',
+      });
+    });
+    await ctx.publicSite.book(
+      'arslan-beslenme',
+      { name: 'Ayşe Nur Demir', phone: '0532 111 22 33', email: 'ayse@ornek.test', date: monday, time: '09:00', channel: 'video', kvkk: true },
+      '1.2.3.4',
+    );
+    await ctx.publicSite.order(
+      'arslan-beslenme',
+      { kind: 'voucher', amountTl: 500, buyerName: 'Can', phone: '05321112233', email: 'can@ornek.test', terms: true },
+      '1.2.3.4',
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    const recipients = () => ctx.mail.sendDietNotice.mock.calls.map(([to]: [string]) => to);
+    expect([...recipients()].sort()).toEqual(['can@ornek.test', 'klinik@arslan.test', 'klinik@arslan.test']);
+
+    await ctx.tenant.run(owner, async () => {
+      const [b] = await ctx.engage.bookings();
+      // Unknown person: confirming with body data opens a client record and books the consultation.
+      const confirmed = await ctx.engage.updateBooking(b.id, {
+        status: 'confirmed',
+        newClient: { sex: 'female', heightCm: 165, startWeightKg: 80, targetWeightKg: 68 },
+      });
+      expect(confirmed.clientId).toBeTruthy();
+      expect(confirmed.consultationId).toBeTruthy();
+      const client = (await ctx.diet.listClients({})).find((c) => c.id === confirmed.clientId);
+      expect(client).toMatchObject({ firstName: 'Ayşe Nur', lastName: 'Demir', email: 'ayse@ornek.test' });
+      const [o] = await ctx.engage.orders();
+      expect((o as Record<string, unknown>).ipHash).toBeUndefined();
+      await ctx.engage.updateOrder(o.id, { status: 'paid' });
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(recipients().slice(3)).toEqual(['ayse@ornek.test', 'can@ornek.test']);
+    const [, voucherMail] = ctx.mail.sendDietNotice.mock.calls[4];
+    expect(voucherMail.rows.find(([label]: [string]) => label === 'Hediye çeki kodu')[1]).toMatch(/^HDY-/);
+  });
+
+  it('links a confirmed booking to an existing client with the same phone', async () => {
+    const ctx = setup();
+    const monday = nextWeekday(1);
+    const { clientId } = await withMember(ctx);
+    await ctx.tenant.run(owner, async () => {
+      await ctx.diet.updateClient(clientId, { phone: '+90 532 444 55 66' });
+      await ctx.engage.updateSite({ slug: 'arslan-beslenme', enabled: true, workDays: [1] });
+    });
+    await ctx.publicSite.book('arslan-beslenme', { name: 'Elif K', phone: '05324445566', date: monday, time: '09:00', channel: 'clinic', kvkk: true }, '9.9.9.9');
+    await ctx.tenant.run(owner, async () => {
+      const [b] = await ctx.engage.bookings();
+      const confirmed = await ctx.engage.updateBooking(b.id, { status: 'confirmed' });
+      expect(confirmed.clientId).toBe(clientId);
+    });
   });
 });

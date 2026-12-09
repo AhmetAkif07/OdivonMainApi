@@ -7,6 +7,7 @@ import { TenantModule } from '../tenant/tenant.module';
 import { DietMemberGuard, DietStaffGuard } from './diet-access.guards';
 import { DietEngageController, DietPortalEngageController, DietPublicController, DietPublicThrottlerGuard } from './diet-engage.controller';
 import { DietEngageService } from './diet-engage.service';
+import { DietNotifyService } from './diet-notify.service';
 import { DietPortalController } from './diet-portal.controller';
 import { DietPublicService } from './diet-public.service';
 import { DietPortalService } from './diet-portal.service';
@@ -24,6 +25,7 @@ import { DietService } from './diet.service';
     DietStaffService,
     DietEngageService,
     DietPublicService,
+    DietNotifyService,
     DietPublicThrottlerGuard,
     DietRepository,
     FirebaseAppCheckGuard,

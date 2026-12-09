@@ -4,7 +4,9 @@ import type { Transporter } from 'nodemailer';
 import * as tls from 'tls';
 import { runInBackground } from '../http/background';
 import {
+  buildDietNoticeEmail,
   buildDietPortalInviteEmail,
+  type DietNoticeInput,
   buildModuleWelcomeEmail,
   buildStaffInviteEmail,
   DietPortalInviteInput,
@@ -401,6 +403,29 @@ export class MailService {
       return true;
     } catch (error: any) {
       this.logger.error(`Danışan portal daveti gönderim hatası (${input.to}): ${error?.message || error}`);
+      return false;
+    }
+  }
+
+  /** Booking / order notices of the OdivonDiet clinic website; never throws. */
+  sendDietNotice(to: string, input: DietNoticeInput): Promise<boolean> {
+    return runInBackground(this.deliverDietNotice(to, input));
+  }
+
+  private async deliverDietNotice(to: string, input: DietNoticeInput): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Diet bildirimi gönderilemedi (${to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    try {
+      const { brand, subject, html } = buildDietNoticeEmail(input);
+      await this.sendMessage({ from: { name: brand, address: fromAddress() }, to, subject, html });
+      return true;
+    } catch (error: any) {
+      this.logger.error(`Diet bildirimi gönderim hatası (${to}): ${error?.message || error}`);
       return false;
     }
   }
@@ -1353,8 +1378,13 @@ function moduleLoginUrl(module: WelcomeModule): string | null {
 
 /** Member portal sign-in page of the OdivonDiet web app (`APP_URL_DIET` overrides the live address). */
 function dietPortalLoginUrl(): string {
-  const appUrl = process.env.APP_URL_DIET?.trim() || 'https://odivon-diet.dogangns-98.workers.dev';
-  return `${appUrl.replace(/\/+$/, '')}/portal/login`;
+  return `${dietAppUrl()}/portal/login`;
+}
+
+/** OdivonDiet web app (`APP_URL_DIET` overrides the live address). */
+export function dietAppUrl(): string {
+  const appUrl = process.env.APP_URL_DIET?.trim() || 'https://diet.odivon.com';
+  return appUrl.replace(/\/+$/, '');
 }
 
 /** Sender address of `SMTP_FROM` (`"Name" <address>` or a bare address); the display name is per module. */

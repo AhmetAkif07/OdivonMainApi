@@ -427,3 +427,46 @@ export function buildDietPortalInviteEmail(input: DietPortalInviteInput): { bran
 </html>`;
   return { brand, subject, html };
 }
+
+export interface DietNoticeInput {
+  /** Shown as the eyebrow and sender name, usually the clinic's name. */
+  clinicName: string;
+  subject: string;
+  heading: string;
+  intro: string;
+  rows?: ReadonlyArray<readonly [string, string]>;
+  ctaUrl?: string | null;
+  ctaLabel?: string;
+  footer?: string;
+}
+
+/** Plain OdivonDiet notice (booking / order updates) for clinics and their clients. */
+export function buildDietNoticeEmail(input: DietNoticeInput): { brand: string; subject: string; html: string } {
+  const brand = input.clinicName.trim() || 'OdivonDiet';
+  const rows = (input.rows ?? [])
+    .filter(([, value]) => value?.trim())
+    .map(
+      ([label, value]) =>
+        `<tr><td style="padding: 6px 12px 6px 0; color: #667085; font-size: 13px; vertical-align: top; white-space: nowrap;">${escapeHtml(label)}</td><td style="padding: 6px 0; color: #101828; font-size: 14px; font-weight: 600;">${escapeHtml(value)}</td></tr>`,
+    )
+    .join('');
+  const cta = safeHttpUrl(input.ctaUrl ?? undefined);
+  const html = `
+<!DOCTYPE html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(input.subject)}</title></head>
+<body style="margin: 0; padding: 0; background: #f4f3ff; font-family: Arial, Helvetica, sans-serif; color: #101828;">
+  <div style="padding: 32px 16px;">
+    <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #e4e7ec; border-radius: 24px; padding: 32px;">
+      <div style="font-size: 12px; color: #6d4dff; font-weight: 800; letter-spacing: .08em;">${escapeHtml(brand.toLocaleUpperCase('tr-TR'))}</div>
+      <h1 style="font-size: 21px; margin: 14px 0 10px;">${escapeHtml(input.heading)}</h1>
+      <p style="margin: 0; color: #344054; font-size: 14px; line-height: 1.6;">${escapeHtml(input.intro)}</p>
+      ${rows ? `<table role="presentation" style="margin: 18px 0 0; border-collapse: collapse;">${rows}</table>` : ''}
+      ${cta ? `<div style="margin: 26px 0 4px;"><a href="${escapeHtml(cta)}" target="_blank" style="display: inline-block; background: #6d4dff; color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 13px 28px; border-radius: 12px;">${escapeHtml(input.ctaLabel ?? 'Görüntüle')}</a></div>` : ''}
+      ${input.footer ? `<p style="margin: 18px 0 0; color: #98a2b3; font-size: 12px; line-height: 1.6;">${escapeHtml(input.footer)}</p>` : ''}
+    </div>
+  </div>
+</body>
+</html>`;
+  return { brand, subject: input.subject, html };
+}

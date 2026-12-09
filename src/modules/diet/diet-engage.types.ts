@@ -179,6 +179,8 @@ export interface DietOrder extends BaseDocument {
   status: DietOrderStatus;
   voucherCode: string | null;
   paidAt: string | null;
+  /** Visitor IP + day, hashed; only for rate limiting public orders. */
+  ipHash?: string;
 }
 
 export interface DietVoucher extends BaseDocument {

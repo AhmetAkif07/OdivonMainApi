@@ -3,7 +3,9 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
+import { runInBackground } from '../../shared/http/background';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
+import { DietNotifyService } from './diet-notify.service';
 import {
   AdjustDietLoyaltyDto,
   CreateDietMealLogDto,
@@ -149,6 +151,7 @@ export class DietEngageService {
     private readonly portal: DietPortalService,
     private readonly tenant: TenantContext,
     private readonly firebase: FirebaseService,
+    private readonly notify: DietNotifyService,
   ) {}
 
   // ---------- meal diary ----------
@@ -507,6 +510,28 @@ export class DietEngageService {
     const booking = await this.repo.find<DietBooking>(C.bookings, id);
     if (!booking) throw notFound('Randevu talebi bulunamadı.');
     const next: DietBooking = { ...booking, status: dto.status, clientId: dto.clientId ?? booking.clientId };
+    if (dto.status === 'confirmed' && !next.clientId) {
+      // Known person (same phone or e-mail) → link; otherwise open a client record if asked.
+      const match = await this.findClientForBooking(booking);
+      if (match) next.clientId = match.id;
+      else if (dto.newClient) {
+        const words = booking.name.trim().split(/\s+/);
+        const lastName = words.length > 1 ? words.pop()! : '';
+        const created = await this.diet.createClient({
+          firstName: words.join(' '),
+          lastName,
+          email: booking.email || undefined,
+          phone: booking.phone,
+          sex: dto.newClient.sex,
+          heightCm: dto.newClient.heightCm,
+          startWeightKg: dto.newClient.startWeightKg,
+          targetWeightKg: dto.newClient.targetWeightKg,
+          program: dto.newClient.program,
+          clinicalNotes: booking.note ? `Online randevu notu: ${booking.note}` : undefined,
+        });
+        next.clientId = created.id;
+      }
+    }
     if (dto.status === 'confirmed' && next.clientId && !next.consultationId) {
       // Linked to a MainAPI client: the confirmed slot becomes a scheduled consultation.
       const consultation = await this.diet.createConsultation({
@@ -519,14 +544,29 @@ export class DietEngageService {
       next.consultationId = consultation.id;
     }
     const { ipHash: _ip, ...saved } = await this.repo.save(C.bookings, next);
+    if (booking.status !== dto.status && (dto.status === 'confirmed' || dto.status === 'rejected')) {
+      const site = await this.site();
+      void runInBackground(this.notify.bookingDecided(site, saved).catch(() => undefined));
+    }
     return saved;
+  }
+
+  private async findClientForBooking(booking: DietBooking): Promise<DietClient | null> {
+    const phone = booking.phone.replace(/\D/g, '').slice(-10);
+    const email = booking.email.trim().toLowerCase();
+    const clients = await this.repo.all<DietClient>(C.clients);
+    return (
+      clients.find((c) => phone.length === 10 && (c.phone ?? '').replace(/\D/g, '').slice(-10) === phone) ??
+      clients.find((c) => !!email && (c.email ?? '').toLowerCase() === email) ??
+      null
+    );
   }
 
   // ---------- orders & vouchers ----------
 
   async orders() {
     const items = await this.repo.all<DietOrder>(C.orders);
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return items.map(({ ipHash: _ip, ...rest }) => rest).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async updateOrder(id: string, dto: UpdateDietOrderDto) {
@@ -541,7 +581,12 @@ export class DietEngageService {
         next.voucherCode = voucher.code;
       }
     }
-    return this.repo.save(C.orders, next);
+    const { ipHash: _ip, ...saved } = await this.repo.save(C.orders, next);
+    if (dto.status === 'paid' && order.status !== 'paid') {
+      const site = await this.site();
+      void runInBackground(this.notify.orderPaid(site, saved).catch(() => undefined));
+    }
+    return saved;
   }
 
   async vouchers() {

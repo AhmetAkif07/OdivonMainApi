@@ -3,12 +3,14 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
+import { runInBackground } from '../../shared/http/background';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { TenantService } from '../tenant/tenant.service';
 import { PublicDietBookingDto, PublicDietOrderDto } from './diet-engage.dto';
 import { DIET_PUBLIC_SITES, DietEngageService, isoToIstanbul, randomCode } from './diet-engage.service';
 import { DietBooking, DietOrder, DietPost, DietSite, DietVoucher } from './diet-engage.types';
 import { DIET_COLLECTIONS as C } from './diet.constants';
+import { DietNotifyService } from './diet-notify.service';
 import { DietRepository } from './diet.repository';
 import { DietConsultation } from './diet.types';
 
@@ -74,6 +76,7 @@ export class DietPublicService {
     private readonly tenantContext: TenantContext,
     private readonly tenants: TenantService,
     private readonly firebase: FirebaseService,
+    private readonly notify: DietNotifyService,
   ) {}
 
   site(slug: string) {
@@ -166,6 +169,7 @@ export class DietPublicService {
         consultationId: null,
         ipHash,
       });
+      void runInBackground(this.notify.bookingReceived(site, booking).catch(() => undefined));
       return {
         id: booking.id,
         date: booking.date,
@@ -181,7 +185,7 @@ export class DietPublicService {
       if (!site.salesEnabled || !site.iban) throw invalid('Bu klinik şu an online satış yapmıyor.');
       const ipHash = hash(`${clientIp}:${istanbulNow().date}`);
       const orders = await this.repo.all<DietOrder>(C.orders);
-      if (orders.filter((o) => o.email === `ip:${ipHash}`).length >= MAX_ORDERS_PER_IP_PER_DAY) {
+      if (orders.filter((o) => o.ipHash === ipHash).length >= MAX_ORDERS_PER_IP_PER_DAY) {
         throw conflict('Çok fazla sipariş denemesi, lütfen daha sonra tekrar deneyin.');
       }
       let title: string;
@@ -210,7 +214,11 @@ export class DietPublicService {
         status: 'awaiting_payment',
         voucherCode: null,
         paidAt: null,
+        ipHash,
       });
+      void runInBackground(
+        Promise.all([this.notify.orderReceived(site, order), this.notify.orderInstructions(site, order)]).catch(() => undefined),
+      );
       return {
         code: order.code,
         title: order.title,

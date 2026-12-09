@@ -29,7 +29,7 @@ import {
   MAX_PHOTO_DATA_URL,
   MAX_SIGNATURE_DATA_URL,
 } from './diet-engage.types';
-import { DIET_CHANNELS } from './diet.types';
+import { DIET_CHANNELS, DIET_PROGRAMS, DIET_SEXES } from './diet.types';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -156,9 +156,19 @@ export class UpdateDietPostDto extends PartialType(CreateDietPostDto) {}
 
 // ---------- bookings, orders, vouchers (staff) ----------
 
+/** Opens a client record for a confirmed booking from someone who is not a client yet. */
+export class DietBookingNewClientDto {
+  @IsIn(DIET_SEXES) sex!: (typeof DIET_SEXES)[number];
+  @Type(() => Number) @IsNumber() @Min(50) @Max(250) heightCm!: number;
+  @Type(() => Number) @IsNumber() @Min(10) @Max(400) startWeightKg!: number;
+  @Type(() => Number) @IsNumber() @Min(10) @Max(400) targetWeightKg!: number;
+  @IsOptional() @IsIn(DIET_PROGRAMS) program?: (typeof DIET_PROGRAMS)[number];
+}
+
 export class UpdateDietBookingDto {
   @IsIn(DIET_BOOKING_STATUSES) status!: (typeof DIET_BOOKING_STATUSES)[number];
   @IsOptional() @IsString() @Length(1, 120) clientId?: string;
+  @IsOptional() @ValidateNested() @Type(() => DietBookingNewClientDto) newClient?: DietBookingNewClientDto;
 }
 
 export class UpdateDietOrderDto {
