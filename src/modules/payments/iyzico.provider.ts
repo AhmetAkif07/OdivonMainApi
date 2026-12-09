@@ -11,6 +11,7 @@ const BASKET_NAMES: Record<PaymentSource, string> = {
   gym_member_package: 'Spor salonu üyelik paketi',
   gym_wallet_topup: 'Spor salonu cüzdan yüklemesi',
   rentacar_reservation: 'Araç kiralama rezervasyonu',
+  diet_order: 'Beslenme danışmanlığı paketi / hediye çeki',
 };
 
 const SANDBOX_URL = 'https://sandbox-api.iyzipay.com';

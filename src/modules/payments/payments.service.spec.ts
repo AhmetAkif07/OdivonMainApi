@@ -18,12 +18,16 @@ describe('PaymentsService tenant and source boundaries', () => {
     update: (ref: { path: string }, data: Record<string, unknown>) => {
       documents.set(ref.path, { ...documents.get(ref.path), ...data });
     },
+    set: (ref: { path: string }, data: Record<string, unknown>) => {
+      documents.set(ref.path, data);
+    },
   };
+  let autoId = 0;
   const db = {
     doc,
     runTransaction: (work: (transaction: typeof tx) => Promise<unknown>) => work(tx),
     collection: (name: string) => ({
-      doc: (id: string) => doc(`${name}/${id}`),
+      doc: (id?: string) => ({ ...doc(`${name}/${id ?? `auto-${++autoId}`}`), id: id ?? `auto-${autoId}` }),
       where: (_field: string, _operator: string, value: string) => ({ get: async () => ({
         docs: [...documents.entries()].filter(([path, data]) => path.startsWith(`${name}/`) && data.saleId === value)
           .map(([, data]) => ({ data: () => data })),
@@ -89,6 +93,45 @@ describe('PaymentsService tenant and source boundaries', () => {
     expect(documents.has('tenants/tenant-a/gymSaasSubscription/default')).toBe(false);
     await service.handleCallback('saas-session', 'valid-token');
     expect(documents.get('paymentSessions/saas-session')?.status).toBe('succeeded');
+  });
+
+  it('marks a clinic website order paid by card and issues its gift voucher once', async () => {
+    const hook = jest.fn().mockResolvedValue(undefined);
+    service.onDietOrderPaid(hook);
+    documents.set('tenants/tenant-a/dietOrders/ord-1', {
+      id: 'ord-1', kind: 'voucher', title: '500 ₺ hediye çeki', amountTl: 500, recipientName: 'Ece',
+      status: 'awaiting_payment', voucherCode: null, deletedAt: null,
+    });
+    documents.set('paymentSessions/diet-session', {
+      id: 'diet-session', tenantId: 'tenant-a', provider: 'iyzico', source: 'diet_order', sourceId: 'ord-1',
+      amountKurus: 50000, token: 'diet-token', status: 'pending', returnOrigin: 'https://diet.odivon.com', returnPath: '/k/arslan',
+    });
+    documents.set('tenants/tenant-a/paymentReservations/diet_order_ord-1', { sessionId: 'diet-session', status: 'pending' });
+    (iyzico.verifyCheckout as jest.Mock).mockResolvedValue({ status: 'succeeded', providerPaymentId: 'iyzico-9' });
+    await service.handleCallback('diet-session', 'diet-token');
+    const order = documents.get('tenants/tenant-a/dietOrders/ord-1')!;
+    expect(order).toMatchObject({ status: 'paid', paymentMethod: 'card', paymentSessionId: 'diet-session' });
+    expect(order.voucherCode).toMatch(/^HDY-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const vouchers = [...documents.entries()].filter(([path]) => path.startsWith('tenants/tenant-a/dietVouchers/'));
+    expect(vouchers).toHaveLength(1);
+    expect(vouchers[0][1]).toMatchObject({ code: order.voucherCode, amountTl: 500, orderId: 'ord-1', status: 'active' });
+    expect(hook).toHaveBeenCalledWith('tenant-a', 'ord-1');
+    expect(documents.get('paymentSessions/diet-session')?.fulfilledAt).toBeTruthy();
+    await expect(service.returnUrl('diet-session', 'succeeded')).resolves.toBe(
+      'https://diet.odivon.com/k/arslan?paymentSession=diet-session&status=succeeded',
+    );
+  });
+
+  it('refuses a clinic order whose amount changed after the checkout', async () => {
+    documents.set('tenants/tenant-a/dietOrders/ord-2', { id: 'ord-2', kind: 'package', amountTl: 900, status: 'awaiting_payment', deletedAt: null });
+    documents.set('paymentSessions/diet-2', {
+      id: 'diet-2', tenantId: 'tenant-a', provider: 'iyzico', source: 'diet_order', sourceId: 'ord-2',
+      amountKurus: 50000, token: 't2', status: 'pending',
+    });
+    documents.set('tenants/tenant-a/paymentReservations/diet_order_ord-2', { sessionId: 'diet-2', status: 'pending' });
+    (iyzico.verifyCheckout as jest.Mock).mockResolvedValue({ status: 'succeeded', providerPaymentId: 'iyzico-10' });
+    await service.handleCallback('diet-2', 't2').catch(() => undefined);
+    expect(documents.get('tenants/tenant-a/dietOrders/ord-2')?.status).toBe('awaiting_payment');
   });
 
   it('returns the browser to the paying panel, or to the live panel of the payment product', () => {

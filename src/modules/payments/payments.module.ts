@@ -14,6 +14,6 @@ import { RentacarPaymentsController } from './rentacar-payments.controller';
   imports: [GymAccessModule],
   controllers: [PaymentsController, PaymentCallbackController, PaymentWebhookController, GymPaymentSettingsController, RentacarPaymentsController, SaasBillingController],
   providers: [IyzicoProvider, PaytrProvider, PaymentsService, GymPaymentCredentialsService, SaasBillingService],
-  exports: [PaymentsService, SaasBillingService],
+  exports: [PaymentsService, SaasBillingService, GymPaymentCredentialsService],
 })
 export class PaymentsModule {}

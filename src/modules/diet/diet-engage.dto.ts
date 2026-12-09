@@ -213,5 +213,7 @@ export class PublicDietOrderDto {
   @IsOptional() @IsString() @MaxLength(120) recipientName?: string;
   @IsOptional() @IsString() @MaxLength(300) message?: string;
   @Equals(true, { message: 'Satış koşullarını onaylamanız gerekir.' }) terms!: boolean;
+  /** `card`: start an iyzico payment page (the clinic's own keys); default bank transfer. */
+  @IsOptional() @IsIn(['transfer', 'card']) payWith?: 'transfer' | 'card';
 }
 

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -65,11 +65,19 @@ const PRODUCT_HOME: Partial<Record<string, string>> = {
   drivingschool: 'https://driving.odivon.com',
 };
 
+/** Gift voucher code (same alphabet as the panel's codes: no 0/O, 1/I/L). */
+function dietVoucherCode(): string {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const pick = () => Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join('');
+  return `HDY-${pick()}-${pick()}`;
+}
+
 /** Live panel for a payment, from its source (SaaS payments use the tenant's product). */
 function productHome(source: PaymentSource, tenantModules?: readonly string[]): string {
   let product: string = 'gym';
   if (source === 'rentacar_reservation') product = 'rentacar';
   else if (source === 'vet_sale') product = 'vet';
+  else if (source === 'diet_order') product = 'diet';
   else if (source === 'saas_subscription') product = pricingProduct(tenantModules) ?? 'gym';
   return PRODUCT_HOME[product] ?? PRODUCT_HOME['gym']!;
 }
@@ -89,6 +97,8 @@ interface Buyer {
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
   private readonly providers: Map<PaymentProviderId, PaymentProvider>;
+  /** Set by the diet module: e-mails the buyer once a website order is paid by card. */
+  private dietOrderPaidHook: ((tenantId: string, orderId: string) => Promise<void>) | null = null;
 
   constructor(
     private readonly firebase: FirebaseService,
@@ -102,6 +112,10 @@ export class PaymentsService {
     @Optional() private readonly modes?: PaymentModesService,
   ) {
     this.providers = new Map([[iyzico.id, iyzico]]);
+  }
+
+  onDietOrderPaid(hook: (tenantId: string, orderId: string) => Promise<void>) {
+    this.dietOrderPaidHook = hook;
   }
 
   private settings(tenantId: string) {
@@ -213,6 +227,57 @@ export class PaymentsService {
     return this.startCheckout({ source: dto.source, sourceId: dto.sourceId, amountKurus, buyerId, userId, buyer: dto, ip, origin, planId, billingCycle });
   }
 
+  /** Whether the clinic has its own iyzico keys switched on (card payments on its website). */
+  async tenantCardPaymentsEnabled(): Promise<boolean> {
+    return (await this.gymCredentials?.isAvailable(this.tenant.getTenantId()).catch(() => false)) ?? false;
+  }
+
+  /**
+   * Card payment for an order placed on a clinic's public website (OdivonDiet). Runs in the
+   * clinic's tenant context; the amount comes from the stored order, never from the visitor.
+   * Money goes to the clinic's own iyzico account.
+   */
+  async createDietOrderCheckout(input: {
+    orderId: string;
+    buyer: { name: string; phone: string; email: string };
+    ip: string;
+    origin?: string;
+    returnPath: string;
+  }) {
+    const tenantId = this.tenant.getTenantId();
+    const snapshot = await this.firebase.db.doc(`${tenantCollectionPath(tenantId, TENANT_COLLECTION.dietOrders)}/${input.orderId}`).get();
+    const order = snapshot.data();
+    if (!order || order.deletedAt || order.status !== 'awaiting_payment') {
+      throw new AppException(ErrorCode.FINANCE_INVALID, 'Sipariş ödeme için uygun değil.');
+    }
+    const amountKurus = Math.round(Number(order.amountTl ?? 0) * 100);
+    if (!Number.isFinite(amountKurus) || amountKurus <= 0) throw new AppException(ErrorCode.FINANCE_INVALID, 'Ödenecek tutar bulunamadı.');
+    const [name, ...rest] = input.buyer.name.trim().split(/\s+/);
+    const digits = input.buyer.phone.replace(/\D/g, '').slice(-10);
+    const buyer: Buyer = {
+      name: name || 'Müşteri',
+      surname: rest.join(' ') || name || 'Müşteri',
+      // iyzico requires an identity number; website buyers use the documented placeholder.
+      identityNumber: '11111111111',
+      email: input.buyer.email || 'odeme@odivon.com',
+      gsmNumber: digits.length === 10 ? `+90${digits}` : '+905000000000',
+      address: 'Türkiye',
+      city: 'Istanbul',
+      country: 'Turkey',
+    };
+    return this.startCheckout({
+      source: 'diet_order', sourceId: input.orderId, amountKurus, buyerId: `diet-order-${input.orderId}`, userId: null,
+      buyer, ip: input.ip, origin: input.origin, returnPath: input.returnPath,
+    });
+  }
+
+  /** Visitor's view of a website payment (status only), scoped to the clinic's tenant. */
+  async dietOrderSession(id: string) {
+    const session = await this.getSessionForTenant(id);
+    if (session.source !== 'diet_order') throw new AppException(ErrorCode.INVALID_STATUS, 'Payment session was not found');
+    return { id: session.id, status: session.status, amountKurus: session.amountKurus, orderId: session.sourceId };
+  }
+
   /**
    * Member card payment from the panel / app: a package purchase, a wallet top-up or the member's
    * own debt plan. Amounts always come from the server (package price, open debt); only the
@@ -290,6 +355,12 @@ export class PaymentsService {
     if (session.source === 'saas_subscription') {
       // Outside the subscription guard: an expired gym must be able to see its payment result.
       const url = new URL(`${session.returnOrigin ?? productHome(session.source)}/subscription-result`);
+      url.searchParams.set('paymentSession', id);
+      url.searchParams.set('status', outcome);
+      return url.toString();
+    }
+    if (session.source === 'diet_order') {
+      const url = new URL(`${session.returnOrigin ?? productHome(session.source)}${session.returnPath ?? '/'}`);
       url.searchParams.set('paymentSession', id);
       url.searchParams.set('status', outcome);
       return url.toString();
@@ -412,7 +483,9 @@ export class PaymentsService {
     let renewedMember: GymMember | null = null;
     let applied = false;
     let saasOutcome: { activated: boolean; periodEndsAt?: string } | null = null;
+    let dietPaid: { tenantId: string; orderId: string } | null = null;
     await this.firebase.db.runTransaction(async (tx) => {
+      dietPaid = null;
       const lock = this.firebase.db.doc(`tenants/${session.tenantId}/paymentReservations/${session.source}_${session.sourceId}`);
       const orderRef = session.source === 'saas_subscription'
         ? this.firebase.db.doc(`tenants/${session.tenantId}/paymentSaasOrders/${session.sourceId}`) : null;
@@ -428,6 +501,9 @@ export class PaymentsService {
       if (current.token !== session.token || !['pending', 'abandoned'].includes(current.status)) return;
       // Gym effects read their documents here, before the first write of the transaction.
       const fulfil = verified.status === 'succeeded' && isGymSource(current.source) && !current.fulfilledAt;
+      const dietOrderRef = verified.status === 'succeeded' && current.source === 'diet_order' && !current.fulfilledAt
+        ? this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.dietOrders)}/${current.sourceId}`) : null;
+      const dietOrder = dietOrderRef ? (await tx.get(dietOrderRef)).data() : undefined;
       if (fulfil) {
         renewedMember = (await fulfillGymPayment(this.firebase.db, tx, current, verified.providerPaymentId)).renewedMember;
       }
@@ -504,6 +580,28 @@ export class PaymentsService {
         }
       }
       const at = new Date().toISOString();
+      if (dietOrderRef) {
+        if (!dietOrder || dietOrder.deletedAt || Math.round(Number(dietOrder.amountTl ?? 0) * 100) !== current.amountKurus) {
+          throw new AppException(ErrorCode.FINANCE_INVALID, 'Sipariş ödeme tutarı doğrulanamadı.');
+        }
+        if (dietOrder.status !== 'paid') {
+          let voucherCode: string | null = dietOrder.voucherCode ?? null;
+          if (dietOrder.kind === 'voucher' && !voucherCode) {
+            const voucherRef = this.firebase.db.collection(tenantCollectionPath(current.tenantId, TENANT_COLLECTION.dietVouchers)).doc();
+            voucherCode = dietVoucherCode();
+            tx.set(voucherRef, {
+              id: voucherRef.id, code: voucherCode, amountTl: Number(dietOrder.amountTl), title: String(dietOrder.title ?? 'Hediye çeki'),
+              recipientName: String(dietOrder.recipientName ?? ''), orderId: current.sourceId, status: 'active', redeemedAt: null,
+              redeemedClientId: null, createdAt: at, createdBy: 'system:payments', updatedAt: at, updatedBy: 'system:payments', deletedAt: null,
+            });
+          }
+          tx.update(dietOrderRef, {
+            status: 'paid', paidAt: at, voucherCode, paymentMethod: 'card', paymentSessionId: id,
+            updatedAt: at, updatedBy: 'system:payments',
+          });
+          dietPaid = { tenantId: current.tenantId, orderId: current.sourceId };
+        }
+      }
       if (verified.status === 'succeeded' && current.source === 'rentacar_reservation' && !current.fulfilledAt) {
         const reservationRef = this.firebase.db.doc(`${tenantCollectionPath(current.tenantId, TENANT_COLLECTION.rentReservations)}/${current.sourceId}`);
         const reservationSnapshot = await tx.get(reservationRef);
@@ -523,7 +621,7 @@ export class PaymentsService {
         status: verified.status === 'pending' ? current.status : verified.status,
         providerPaymentId: verified.providerPaymentId,
         ...(verified.status === 'pending' ? { reviewPending: true } : {}),
-        ...(fulfil || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
+        ...(fulfil || dietOrderRef || (verified.status === 'succeeded' && current.source === 'rentacar_reservation') ? { fulfilledAt: at } : {}),
         ...(providerResult ? { providerResult } : {}),
         updatedAt: at,
       });
@@ -532,6 +630,8 @@ export class PaymentsService {
     });
     if (renewedMember) await this.syncAccess(session.tenantId, renewedMember);
     if (applied) await this.logResult(id, session, verified, saasOutcome, providerResult);
+    const paidOrder = dietPaid as { tenantId: string; orderId: string } | null;
+    if (paidOrder && this.dietOrderPaidHook) await this.dietOrderPaidHook(paidOrder.tenantId, paidOrder.orderId).catch(() => undefined);
     return { status: verified.status };
   }
 
@@ -594,6 +694,7 @@ export class PaymentsService {
     origin?: string;
     planId?: string;
     billingCycle?: string;
+    returnPath?: string;
   }) {
     const tenantId = this.tenant.getTenantId();
     const product = pricingProduct(this.tenant.getStore().modules, input.planId);
@@ -620,6 +721,7 @@ export class PaymentsService {
       amountKurus: input.amountKurus, currency: 'TRY', status: 'initializing', token: null, paymentPageUrl: null,
       providerPaymentId: null, createdBy: this.tenant.getUserId(), createdAt: now.toISOString(), updatedAt: now.toISOString(),
       userId: input.userId, returnOrigin: this.returnOrigin(input.origin, input.source), fulfilledAt: null,
+      ...(input.returnPath ? { returnPath: input.returnPath } : {}),
       credentialScope: platform ? 'platform' : 'tenant',
       mode: platform ? await this.platformMode(selected, product) : credentials!.mode,
       product,

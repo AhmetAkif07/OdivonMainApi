@@ -43,8 +43,17 @@ function setup() {
   const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never);
   const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
   const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify);
-  const publicSite = new DietPublicService(repo, engage, tenant, tenants as never, { db } as never, notify);
-  return { tenant, diet, portal, engage, publicSite, mail };
+  const payments = {
+    hook: null as null | ((tenantId: string, orderId: string) => Promise<void>),
+    onDietOrderPaid: jest.fn(function (this: { hook: unknown }, hook: never) {
+      payments.hook = hook;
+    }),
+    tenantCardPaymentsEnabled: jest.fn().mockResolvedValue(false),
+    createDietOrderCheckout: jest.fn(async (input: { orderId: string }) => ({ id: 'ps-1', paymentPageUrl: `https://pay.test/${input.orderId}` })),
+    dietOrderSession: jest.fn(),
+  };
+  const publicSite = new DietPublicService(repo, engage, tenant, tenants as never, { db } as never, notify, payments as never);
+  return { tenant, diet, portal, engage, publicSite, mail, payments, repo };
 }
 
 async function withMember(ctx: ReturnType<typeof setup>) {
@@ -196,7 +205,7 @@ describe('DietEngageService', () => {
       { kind: 'voucher', amountTl: 1000, buyerName: 'Can', phone: '05321112233', recipientName: 'Ece', terms: true },
       '1.2.3.4',
     );
-    expect(order.payment.reference).toBe(order.code);
+    expect(order.payment?.reference).toBe(order.code);
     await ctx.tenant.run(owner, async () => {
       const [saved] = await ctx.engage.orders();
       const paid = await ctx.engage.updateOrder(saved.id, { status: 'paid' });
@@ -274,5 +283,38 @@ describe('DietEngageService', () => {
       const confirmed = await ctx.engage.updateBooking(b.id, { status: 'confirmed' });
       expect(confirmed.clientId).toBe(clientId);
     });
+  });
+
+  it('card payment: order opens the clinic payment page; paid hook e-mails buyer and clinic', async () => {
+    const ctx = setup();
+    ctx.payments.tenantCardPaymentsEnabled.mockResolvedValue(true);
+    await ctx.tenant.run(owner, async () => {
+      // Card only: no IBAN needed.
+      await ctx.engage.updateSite({ slug: 'arslan-beslenme', enabled: true, title: 'Arslan', email: 'klinik@arslan.test', salesEnabled: true });
+    });
+    const info = await ctx.publicSite.site('arslan-beslenme');
+    expect(info).toMatchObject({ salesEnabled: true, cardPayments: true, bankTransfer: false });
+    await expect(
+      ctx.publicSite.order('arslan-beslenme', { kind: 'voucher', amountTl: 500, buyerName: 'Can', phone: '05321112233', terms: true }, '1.1.1.1'),
+    ).rejects.toMatchObject({ code: 'DIET_RECORD_INVALID' });
+    const res = await ctx.publicSite.order(
+      'arslan-beslenme',
+      { kind: 'voucher', amountTl: 500, buyerName: 'Can Ak', phone: '05321112233', email: 'can@ornek.test', terms: true, payWith: 'card' },
+      '1.1.1.1',
+      'https://diet.odivon.com',
+    );
+    expect(res.card?.paymentPageUrl).toMatch(/^https:\/\/pay\.test\//);
+    expect(ctx.payments.createDietOrderCheckout).toHaveBeenCalledWith(expect.objectContaining({ returnPath: '/k/arslan-beslenme', origin: 'https://diet.odivon.com' }));
+
+    // The payments module marks the order paid (and issues the voucher) in its transaction, then calls the hook.
+    const orderId = ctx.payments.createDietOrderCheckout.mock.calls[0][0].orderId;
+    await ctx.tenant.run(owner, async () => {
+      const order = await ctx.repo.get<never>('dietOrders' as never, orderId);
+      await ctx.repo.save('dietOrders' as never, { ...(order as object), status: 'paid', voucherCode: 'HDY-TEST-CODE' } as never);
+    });
+    ctx.mail.sendDietNotice.mockClear();
+    await ctx.payments.hook!('clinic-a', orderId);
+    const to = ctx.mail.sendDietNotice.mock.calls.map(([addr]: [string]) => addr).sort();
+    expect(to).toEqual(['can@ornek.test', 'klinik@arslan.test']);
   });
 });

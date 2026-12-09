@@ -8,10 +8,14 @@ import { FirebaseAuthGuard } from '../../shared/auth/firebase-auth.guard';
 import { RequireModule } from '../../shared/authorization/module.decorator';
 import { ModuleGuard } from '../../shared/authorization/module.guard';
 import { PermissionGuard } from '../../shared/authorization/permission.guard';
+import { RoleGuard } from '../../shared/authorization/role.guard';
+import { Roles } from '../../shared/authorization/roles.decorator';
 import { RequirePermission } from '../../shared/authorization/require-permission.decorator';
 import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { ClientThrottlerGuard, clientAddress } from '../../shared/http/client-throttler.guard';
 import { TenantGuard } from '../../shared/tenancy/tenant.guard';
+import { GymPaymentCredentialsService } from '../payments/gym-payment-credentials.service';
+import { SaveGymPaymentCredentialsDto, TestGymPaymentCredentialsDto } from '../payments/payments.dto';
 import { DietMemberGuard, DietStaffGuard } from './diet-access.guards';
 import {
   AdjustDietLoyaltyDto,
@@ -266,12 +270,59 @@ export class DietPublicController {
   @Post('orders')
   @Throttle({ default: { limit: 5, ttl: 600_000 } })
   order(@Param('slug') slug: string, @Body() dto: PublicDietOrderDto, @Req() request: Request) {
-    return this.site.order(slug, dto, clientAddress(request as unknown as Record<string, unknown>));
+    const origin = (request as unknown as { headers?: Record<string, string | undefined> }).headers?.['origin'];
+    return this.site.order(slug, dto, clientAddress(request as unknown as Record<string, unknown>), origin);
+  }
+
+  @Get('payments/:id')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Kartla ödemenin sonucu (dönüş sayfası için)' })
+  payment(@Param('slug') slug: string, @Param('id') id: string) {
+    return this.site.payment(slug, id);
   }
 
   @Get('vouchers/:code')
   @Throttle({ default: { limit: 20, ttl: 600_000 } })
   voucher(@Param('slug') slug: string, @Param('code') code: string) {
     return this.site.voucher(slug, code);
+  }
+}
+
+/**
+ * The clinic's own iyzico keys for card payments on its website (money goes to the clinic's
+ * merchant account). Owner/admin only; keys are stored encrypted and only shown masked.
+ */
+@ApiTags('diet')
+@ApiBearerAuth()
+@RequireModule('diet')
+@Roles('owner', 'admin')
+@UseGuards(FirebaseAppCheckGuard, FirebaseAuthGuard, TenantGuard, EmailVerifiedGuard, ModuleGuard, DietStaffGuard, RoleGuard)
+@Controller('diet/payment-settings')
+export class DietPaymentSettingsController {
+  constructor(private readonly credentials: GymPaymentCredentialsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'iyzico ayarı (anahtarlar yalnızca maskeli)' })
+  get() {
+    return this.credentials.view();
+  }
+
+  @Put()
+  @ApiOperation({ summary: 'iyzico API/secret key, test/canlı, açık/kapalı' })
+  save(@Body() dto: SaveGymPaymentCredentialsDto) {
+    return this.credentials.save(dto);
+  }
+
+  @Post('test')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Anahtarları ödeme yapmadan iyzico ile doğrula' })
+  test(@Body() dto: TestGymPaymentCredentialsDto) {
+    return this.credentials.test(dto);
+  }
+
+  @Delete()
+  @ApiOperation({ summary: 'Anahtarları sil (sitede kartla ödeme kapanır)' })
+  remove() {
+    return this.credentials.remove();
   }
 }

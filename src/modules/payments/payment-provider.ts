@@ -1,5 +1,5 @@
 export type PaymentProviderId = 'iyzico' | 'paytr';
-export type PaymentSource = 'vet_sale' | 'gym_receivable' | 'saas_subscription' | 'gym_member_package' | 'gym_wallet_topup' | 'rentacar_reservation';
+export type PaymentSource = 'vet_sale' | 'gym_receivable' | 'saas_subscription' | 'gym_member_package' | 'gym_wallet_topup' | 'rentacar_reservation' | 'diet_order';
 /** `abandoned`: superseded or expired before a result; still verifiable if paid on an old tab. */
 export type PaymentStatus = 'initializing' | 'pending' | 'succeeded' | 'failed' | 'abandoned';
 
@@ -68,6 +68,8 @@ export interface PaymentSession {
   userId?: string | null;
   /** Panel origin the browser returns to after the payment page. */
   returnOrigin?: string | null;
+  /** Page under `returnOrigin` to return to (e.g. the clinic website `/k/<slug>`). */
+  returnPath?: string | null;
   /** Set when the gym-side effect (wallet, membership, debt) was applied. */
   fulfilledAt?: string | null;
   reviewPending?: boolean;

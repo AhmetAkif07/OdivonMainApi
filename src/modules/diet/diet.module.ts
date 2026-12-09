@@ -3,9 +3,16 @@ import { FirebaseAppCheckGuard } from '../../shared/auth/firebase-app-check.guar
 import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { MailModule } from '../../shared/mail/mail.module';
 import { IdentityModule } from '../identity/identity.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { DietMemberGuard, DietStaffGuard } from './diet-access.guards';
-import { DietEngageController, DietPortalEngageController, DietPublicController, DietPublicThrottlerGuard } from './diet-engage.controller';
+import {
+  DietEngageController,
+  DietPaymentSettingsController,
+  DietPortalEngageController,
+  DietPublicController,
+  DietPublicThrottlerGuard,
+} from './diet-engage.controller';
 import { DietEngageService } from './diet-engage.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietPortalController } from './diet-portal.controller';
@@ -17,8 +24,8 @@ import { DietRepository } from './diet.repository';
 import { DietService } from './diet.service';
 
 @Module({
-  imports: [IdentityModule, TenantModule, MailModule],
-  controllers: [DietPublicController, DietPortalEngageController, DietPortalController, DietEngageController, DietController],
+  imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
+  controllers: [DietPublicController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietEngageController, DietController],
   providers: [
     DietService,
     DietPortalService,

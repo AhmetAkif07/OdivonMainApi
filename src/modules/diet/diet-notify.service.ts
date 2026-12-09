@@ -123,6 +123,29 @@ export class DietNotifyService {
     });
   }
 
+  async cardPaymentReceived(site: DietSite, order: DietOrder): Promise<void> {
+    const to = await this.clinicEmail(site);
+    if (!to) return;
+    await this.mail.sendDietNotice(to, {
+      clinicName: site.title,
+      subject: `Kartla ödeme alındı ${order.code}: ${order.title} · ${tl(order.amountTl)}`,
+      heading: 'Klinik sitenizden kartla ödeme alındı',
+      intro: order.voucherCode
+        ? `Hediye çeki otomatik oluşturuldu ve alıcıya e-postayla gönderildi: ${order.voucherCode}.`
+        : 'Sipariş ödendi olarak işaretlendi. Danışanla iletişime geçip randevusunu planlayın.',
+      rows: [
+        ['Sipariş kodu', order.code],
+        ['Ürün', order.title],
+        ['Tutar', tl(order.amountTl)],
+        ['Alıcı', order.buyerName],
+        ['Telefon', order.phone],
+        ['E-posta', order.email],
+      ],
+      ctaUrl: `${dietAppUrl()}/site`,
+      ctaLabel: 'Panelde aç',
+    });
+  }
+
   /** Buyer's copy of the payment instructions. */
   async orderInstructions(site: DietSite, order: DietOrder): Promise<void> {
     if (!EMAIL.test(order.email ?? '')) return;

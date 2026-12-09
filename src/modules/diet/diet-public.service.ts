@@ -5,6 +5,7 @@ import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { runInBackground } from '../../shared/http/background';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
+import { PaymentsService } from '../payments/payments.service';
 import { TenantService } from '../tenant/tenant.service';
 import { PublicDietBookingDto, PublicDietOrderDto } from './diet-engage.dto';
 import { DIET_PUBLIC_SITES, DietEngageService, isoToIstanbul, randomCode } from './diet-engage.service';
@@ -77,10 +78,22 @@ export class DietPublicService {
     private readonly tenants: TenantService,
     private readonly firebase: FirebaseService,
     private readonly notify: DietNotifyService,
-  ) {}
+    private readonly payments: PaymentsService,
+  ) {
+    // Card payments are confirmed by the payment provider: tell buyer and clinic afterwards.
+    this.payments.onDietOrderPaid((tenantId, orderId) =>
+      this.tenantContext.run({ tenantId, userId: 'system:payments', role: 'owner', modules: ['diet'], email: '' }, async () => {
+        const order = await this.repo.find<DietOrder>(C.orders, orderId);
+        if (!order) return;
+        const site = await this.engage.site();
+        await Promise.all([this.notify.orderPaid(site, order), this.notify.cardPaymentReceived(site, order)]);
+      }),
+    );
+  }
 
   site(slug: string) {
     return this.withSite(slug, async (site) => {
+      const cardPayments = site.salesEnabled && (await this.payments.tenantCardPaymentsEnabled());
       const posts = (await this.repo.all<DietPost>(C.posts))
         .filter((p) => p.published)
         .sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))
@@ -109,7 +122,9 @@ export class DietPublicService {
         slotMinutes: site.slotMinutes,
         channels: site.channels,
         maxDaysAhead: MAX_DAYS_AHEAD,
-        salesEnabled: site.salesEnabled && !!site.iban,
+        salesEnabled: site.salesEnabled && (!!site.iban || cardPayments),
+        bankTransfer: site.salesEnabled && !!site.iban,
+        cardPayments,
         services: site.services,
         posts,
       };
@@ -180,9 +195,13 @@ export class DietPublicService {
     });
   }
 
-  order(slug: string, dto: PublicDietOrderDto, clientIp: string) {
+  order(slug: string, dto: PublicDietOrderDto, clientIp: string, origin?: string) {
     return this.withSite(slug, async (site) => {
-      if (!site.salesEnabled || !site.iban) throw invalid('Bu klinik şu an online satış yapmıyor.');
+      const card = dto.payWith === 'card';
+      if (!site.salesEnabled) throw invalid('Bu klinik şu an online satış yapmıyor.');
+      if (card ? !(await this.payments.tenantCardPaymentsEnabled()) : !site.iban) {
+        throw invalid(card ? 'Bu klinik şu an kartla ödeme almıyor.' : 'Bu klinik şu an havale ile satış yapmıyor.');
+      }
       const ipHash = hash(`${clientIp}:${istanbulNow().date}`);
       const orders = await this.repo.all<DietOrder>(C.orders);
       if (orders.filter((o) => o.ipHash === ipHash).length >= MAX_ORDERS_PER_IP_PER_DAY) {
@@ -216,6 +235,24 @@ export class DietPublicService {
         paidAt: null,
         ipHash,
       });
+      if (card) {
+        void runInBackground(this.notify.orderReceived(site, order).catch(() => undefined));
+        const session = await this.payments.createDietOrderCheckout({
+          orderId: order.id,
+          buyer: { name: order.buyerName, phone: order.phone, email: order.email },
+          ip: clientIp,
+          origin,
+          returnPath: `/k/${site.slug}`,
+        });
+        return {
+          code: order.code,
+          title: order.title,
+          amountTl: order.amountTl,
+          status: order.status,
+          card: { sessionId: session.id, paymentPageUrl: session.paymentPageUrl },
+          message: 'Güvenli ödeme sayfasına yönlendiriliyorsunuz.',
+        };
+      }
       void runInBackground(
         Promise.all([this.notify.orderReceived(site, order), this.notify.orderInstructions(site, order)]).catch(() => undefined),
       );
@@ -226,6 +263,22 @@ export class DietPublicService {
         status: order.status,
         payment: { iban: site.iban, bankName: site.bankName, accountHolder: site.accountHolder, reference: order.code },
         message: 'Siparişiniz alındı. Havale/EFT açıklamasına sipariş kodunu yazın; ödeme onaylanınca size bilgi verilecek.',
+      };
+    });
+  }
+
+  /** Result of a website card payment, for the page the visitor returns to. */
+  payment(slug: string, sessionId: string) {
+    return this.withSite(slug, async () => {
+      const session = await this.payments.dietOrderSession(sessionId);
+      const order = await this.repo.find<DietOrder>(C.orders, session.orderId);
+      return {
+        status: session.status,
+        code: order?.code ?? null,
+        title: order?.title ?? null,
+        amountTl: order?.amountTl ?? session.amountKurus / 100,
+        orderStatus: order?.status ?? null,
+        voucherCode: order?.status === 'paid' ? (order.voucherCode ?? null) : null,
       };
     });
   }
