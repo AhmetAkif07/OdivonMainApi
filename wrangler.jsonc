@@ -121,7 +121,9 @@
     "SAAS_PAYMENT_PROVIDER": "paytr",
     "PAYTR_MODE": "sandbox",
     // Trafik Analizi (panel /traffic): Analytics Engine dataset + Worker GraphQL metrics.
-    // The read token is the CF_ANALYTICS_TOKEN secret ("Account Analytics: Read").
+    // The read token is the CF_ANALYTICS_TOKEN secret ("Account Analytics: Read"). The Cloudflare
+    // details tab (D1, R2, deploys) also wants Workers Scripts / Workers CI / D1 / R2 / Pages: Read;
+    // see src/modules/platform/traffic/cloudflare-usage.service.ts.
     "CF_ACCOUNT_ID": "3c85686b125d141ad80870db15cabded",
     "TRAFFIC_DATASET": "odivon_api_traffic",
     "CF_WORKER_SCRIPT": "odivon-main-api"

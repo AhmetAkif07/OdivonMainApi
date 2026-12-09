@@ -54,3 +54,14 @@ export async function changedSince<T extends { id?: string; updatedAt?: string; 
   const cursor = items.reduce((latest, item) => (String(item.updatedAt ?? '') > latest ? String(item.updatedAt) : latest), since);
   return { items, complete: snapshot.docs.length <= MAX_CHANGES, cursor };
 }
+
+/** `GET …/range?from=&to=`: an ISO instant range, `to` exclusive (the panel's local day bounds). */
+export class RangeQueryDto {
+  @ApiProperty({ description: 'Start (ISO time, inclusive).' })
+  @IsISO8601()
+  from!: string;
+
+  @ApiProperty({ description: 'End (ISO time, exclusive).' })
+  @IsISO8601()
+  to!: string;
+}

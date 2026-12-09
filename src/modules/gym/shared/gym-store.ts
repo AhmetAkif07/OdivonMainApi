@@ -28,9 +28,13 @@ const RECENT_PAGE_SLACK = 20;
 /** Firestore's document id as an orderBy field (same as FieldPath.documentId()). */
 const DOCUMENT_ID = '__name__';
 const FILTERED_BATCH = 300;
-/** How long a collection's "every document has createdAt" answer is trusted. */
-const CREATED_AT_CHECK_TTL_MS = 10 * 60_000;
-const createdAtChecks = new Map<string, { ok: boolean; at: number }>();
+/** How long a collection's "every document has field X" answer is trusted. */
+const FIELD_CHECK_TTL_MS = 10 * 60_000;
+const fieldChecks = new Map<string, { ok: boolean; at: number }>();
+
+export function resetGymStoreFieldChecks(): void {
+  fieldChecks.clear();
+}
 
 /**
  * True when every document of the collection stores `createdAt` as a string, so an ordered query
@@ -38,8 +42,9 @@ const createdAtChecks = new Map<string, { ok: boolean; at: number }>();
  * counts as false (the caller then reads the whole collection, as before).
  */
 export async function allHaveCreatedAt(collection: CollectionReference): Promise<boolean> {
-  const cached = createdAtChecks.get(collection.path);
-  if (cached && Date.now() - cached.at < CREATED_AT_CHECK_TTL_MS) return cached.ok;
+  const key = collection.path ? `${collection.path}|createdAt` : '';
+  const cached = key ? fieldChecks.get(key) : undefined;
+  if (cached && Date.now() - cached.at < FIELD_CHECK_TTL_MS) return cached.ok;
   let ok = false;
   try {
     const [all, dated] = await Promise.all([
@@ -50,7 +55,30 @@ export async function allHaveCreatedAt(collection: CollectionReference): Promise
   } catch {
     ok = false;
   }
-  createdAtChecks.set(collection.path, { ok, at: Date.now() });
+  if (key) fieldChecks.set(key, { ok, at: Date.now() });
+  return ok;
+}
+
+/**
+ * True when every document of the collection stores `field` as a string or Timestamp, so a range
+ * query on `field` alone sees every record and fallback fields (like `createdAt`) can be skipped.
+ */
+async function allHaveDateField(collection: CollectionReference, field: string): Promise<boolean> {
+  const key = collection.path ? `${collection.path}|date:${field}` : '';
+  const cached = key ? fieldChecks.get(key) : undefined;
+  if (cached && Date.now() - cached.at < FIELD_CHECK_TTL_MS) return cached.ok;
+  let ok = false;
+  try {
+    const [all, strings, stamps] = await Promise.all([
+      collection.count().get(),
+      collection.where(field, '>=', '').count().get(),
+      collection.where(field, '>=', Timestamp.fromMillis(0)).count().get(),
+    ]);
+    ok = all.data().count > 0 && all.data().count === strings.data().count + stamps.data().count;
+  } catch {
+    ok = false;
+  }
+  if (key) fieldChecks.set(key, { ok, at: Date.now() });
   return ok;
 }
 
@@ -247,11 +275,34 @@ export class GymStore {
   }
 
   /**
+   * Documents whose `field` is in [fromIso, toIso) for exact instants (the panel's local day
+   * boundaries). Like `listBetween`: one range query per stored type (ISO strings and the older
+   * Firestore Timestamps), served by the automatic single-field index, so it reads only the
+   * documents in the range and needs no composite index. Deleted documents are dropped.
+   */
+  async listBetweenInstants<T extends BaseDocument>(name: string, field: string, fromIso: string, toIso: string): Promise<T[]> {
+    const collection = this.collection(name);
+    const [strings, stamps] = await Promise.all([
+      collection.where(field, '>=', fromIso).where(field, '<', toIso).get(),
+      collection
+        .where(field, '>=', Timestamp.fromDate(new Date(fromIso)))
+        .where(field, '<', Timestamp.fromDate(new Date(toIso)))
+        .get(),
+    ]);
+    return [...strings.docs, ...stamps.docs]
+      .map((doc) => withDocId(doc.data() as T, doc.id))
+      .filter((item) => !isDeleted(item));
+  }
+
+  /**
    * Documents with any of `fields` in [fromDay, toDay), each once (e.g. accounting entries by
-   * `entryDate` or, for entries without one, `createdAt`). Callers still check the date they use.
+   * `entryDate` or, for entries without one, `createdAt`). When every document already stores the
+   * primary field, fallback fields are skipped so records are not read twice.
    */
   async listBetweenAny<T extends BaseDocument>(name: string, fields: string[], fromDay: string, toDay: string): Promise<T[]> {
-    const lists = await Promise.all(fields.map((field) => this.listBetween<T>(name, field, fromDay, toDay)));
+    const activeFields =
+      fields.length > 1 && (await allHaveDateField(this.collection(name), fields[0])) ? [fields[0]] : fields;
+    const lists = await Promise.all(activeFields.map((field) => this.listBetween<T>(name, field, fromDay, toDay)));
     const byId = new Map<string, T>();
     for (const item of lists.flat()) byId.set(item.id, item);
     return [...byId.values()];

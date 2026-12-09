@@ -14,6 +14,7 @@ import { ClientVersionTracker } from './releases/client-version-tracker.service'
 import { ClientVersionTrackingInterceptor } from './releases/client-version-tracking.interceptor';
 import { PlatformTrafficController } from './traffic/traffic.controller';
 import { PlatformTrafficService } from './traffic/traffic.service';
+import { PlatformCloudflareUsageService } from './traffic/cloudflare-usage.service';
 import { TrafficTagInterceptor } from './traffic/traffic-tag.interceptor';
 import { PlatformAdminGuard } from './platform-admin.guard';
 import { PlatformAuditService } from './audit/platform-audit.service';
@@ -125,6 +126,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     ClientVersionTracker,
     { provide: APP_INTERCEPTOR, useClass: ClientVersionTrackingInterceptor },
     PlatformTrafficService,
+    PlatformCloudflareUsageService,
     { provide: APP_INTERCEPTOR, useClass: TrafficTagInterceptor },
   ],
   exports: [

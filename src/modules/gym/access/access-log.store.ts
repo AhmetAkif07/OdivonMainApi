@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Firestore } from 'firebase-admin/firestore';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { OpsDatabase, opsDatabase, OpsValue } from '../../../shared/ops-db/ops-db';
-import { readTenantMarker, tenantMarker } from '../../../shared/ops-db/tenant-markers';
+import { moveOnce, readTenantMarker, tenantMarker } from '../../../shared/ops-db/tenant-markers';
 
 /** A gymAccessLogs record (see buildAccessLog, GymOpsService). */
 export type AccessLog = Record<string, unknown> & { id: string; createdAt: string };
@@ -12,6 +12,11 @@ const COLLECTION = TENANT_COLLECTION.gymAccessLogs;
 const MAX_ROWS = 20_000;
 /** Tenant marker: when this tenant's first event went to D1 (older re-sent events may be in Firestore). */
 const SINCE_MARKER = 'access_logs_since';
+/** Tenant marker: newest legacy Firestore access logs copied once into D1 so recent() stops re-reading Firestore. */
+const RECENT_ADOPTED_MARKER = 'access_logs_recent_adopted';
+const ALL_ADOPTED_MARKER = 'access_logs_all_adopted';
+const ADOPT_RECENT_LIMIT = 500;
+const ADOPT_BATCH_SIZE = 50;
 const text = (value: unknown): OpsValue => (typeof value === 'string' && value ? value : null);
 
 /**
@@ -65,12 +70,45 @@ export class AccessLogStore {
   }
 
   /**
+   * Copies the newest `ADOPT_RECENT_LIMIT` pre-cutover Firestore access logs into D1 once per
+   * tenant (`INSERT OR IGNORE`). Afterwards normal panel polls (`recent`) serve 100% from D1
+   * without re-reading 121 Firestore documents on every refresh.
+   */
+  private async adoptRecent(ops: OpsDatabase, tenantId: string): Promise<'all' | 'partial' | null> {
+    try {
+      await moveOnce(ops, tenantId, RECENT_ADOPTED_MARKER, async () => {
+        const snapshot = await this.legacy(tenantId).orderBy('createdAt', 'desc').limit(ADOPT_RECENT_LIMIT).get();
+        const docs = snapshot.docs.map((doc) => {
+          const data = (doc.data() ?? {}) as Record<string, unknown>;
+          return {
+            ...data,
+            id: typeof data['id'] === 'string' && data['id'] ? String(data['id']) : doc.id,
+            createdAt: String(data['createdAt'] ?? data['timestamp'] ?? ''),
+          } as AccessLog;
+        });
+        for (let i = 0; i < docs.length; i += ADOPT_BATCH_SIZE) {
+          await ops.batch(docs.slice(i, i + ADOPT_BATCH_SIZE).map((log) => insertStatement(ops, tenantId, log)));
+        }
+        if (docs.length < ADOPT_RECENT_LIMIT) {
+          await tenantMarker(ops, tenantId, ALL_ADOPTED_MARKER, new Date().toISOString());
+        }
+      });
+      return (await readTenantMarker(ops, tenantId, ALL_ADOPTED_MARKER)) ? 'all' : 'partial';
+    } catch (error) {
+      this.logger.warn(`Access log adoption failed for ${tenantId}, keeping Firestore merge: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
    * Newest first, created_at <= `upTo` (if given), at most `limit` rows from D1 followed by the
    * Firestore rows needed to fill them up (all of those are older).
    */
   async recent(tenantId: string, limit: number, upTo?: string): Promise<AccessLog[]> {
+    const ops = opsDatabase();
+    const adopted = ops ? await this.adoptRecent(ops, tenantId) : null;
     const fresh = await this.query(tenantId, { upTo, limit });
-    if (fresh && fresh.length >= limit) return fresh;
+    if (fresh && (fresh.length >= limit || adopted === 'all')) return fresh;
     let legacy = this.legacy(tenantId).orderBy('createdAt', 'desc');
     const oldest = fresh?.at(-1)?.createdAt;
     const below = oldest && (!upTo || oldest < upTo) ? oldest : upTo;

@@ -100,6 +100,21 @@ describe('GymStore range reads (daily close, expense analytics, closings)', () =
     expect(found.map((item) => item.id).sort()).toEqual(['a', 'b', 'c']);
   });
 
+  it('listBetweenAny skips the fallback field when every document already stores the primary field', async () => {
+    const { db, store } = setup();
+    db.docs.set('tenants/tPage/gymAccountingEntries/a', {
+      id: 'a',
+      deletedAt: null,
+      entryDate: '2026-12-05T09:00:00.000Z',
+      createdAt: '2026-12-05T09:00:00.000Z',
+    });
+    const listBetween = jest.spyOn(store, 'listBetween');
+    const found = await store.listBetweenAny<Doc>('gymAccountingEntries', ['entryDate', 'createdAt'], '2026-12-05', '2026-12-06');
+    expect(found.map((item) => item.id)).toEqual(['a']);
+    expect(listBetween).toHaveBeenCalledTimes(1);
+    expect(listBetween).toHaveBeenCalledWith('gymAccountingEntries', 'entryDate', '2026-12-05', '2026-12-06');
+  });
+
   it('listNewest returns the newest by the field, optionally before a value', async () => {
     const { db, store } = setup();
     for (const date of ['2026-12-01', '2026-12-03', '2026-12-05']) {

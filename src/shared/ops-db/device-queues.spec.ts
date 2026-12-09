@@ -44,6 +44,11 @@ describe('turnstile events in D1', () => {
     expect((await store.recent('t1', 2)).map((item) => item.id)).toEqual(['new2', 'new1']);
     expect((await store.recent('t1', 4)).map((item) => item.id)).toEqual(['new2', 'new1', 'old2', 'old1']);
     expect((await store.recent('t1', 10, '2026-12-01T08:00:00.000Z')).map((item) => item.id)).toEqual(['new1', 'old2', 'old1']);
+    // After one-time adoption into D1, subsequent recent() calls need zero Firestore reads.
+    const collectionSpy = jest.spyOn(db, 'collection');
+    expect((await store.recent('t1', 4)).map((item) => item.id)).toEqual(['new2', 'new1', 'old2', 'old1']);
+    expect(collectionSpy).not.toHaveBeenCalled();
+    collectionSpy.mockRestore();
     expect((await store.forUser('t1', 'm1')).map((item) => item.id)).toEqual(['new2', 'new1', 'old1']);
     expect((await store.forUser('t1', 'm1', 2)).map((item) => item.id)).toEqual(['new2', 'new1']);
     expect((await store.range('t1', '2026-11-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z')).map((item) => item.id)).toEqual([

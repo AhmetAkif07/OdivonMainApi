@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { TtlCache } from '../../../shared/cache/ttl-cache';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { BaseDocument } from '../../../shared/firestore/base-document';
+import { onDocumentsWritten } from '../../../shared/firestore/firestore-usage';
 import { AccessSyncService } from '../access/access-sync.service';
 import { MembersRepository } from '../members/members.repository';
 import { PackagesRepository } from '../packages/packages.repository';
@@ -11,6 +13,17 @@ import { applyPackage } from '../shared/membership';
 import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 
 type Doc = BaseDocument & Record<string, unknown>;
+
+/** Longest period one accounting range request may ask for (a year plus slack). */
+export const MAX_ACCOUNTING_RANGE_MS = 400 * 86_400_000;
+
+/** An entry's date as millis: ISO string or an older Firestore Timestamp. */
+export function entryMillis(item: Record<string, unknown>): number {
+  const raw = item['entryDate'] ?? item['createdAt'];
+  if (typeof raw === 'string') return Date.parse(raw) || 0;
+  if (raw && typeof (raw as { toMillis?: () => number }).toMillis === 'function') return (raw as { toMillis: () => number }).toMillis();
+  return 0;
+}
 
 const WALLET_TX_TYPES = ['deposit', 'debit', 'refund'] as const;
 type WalletTxType = (typeof WALLET_TX_TYPES)[number];
@@ -32,14 +45,42 @@ function requirePositiveAmount(value: unknown): number {
   return amount;
 }
 
+const EXPENSE_ANALYTICS_CACHE_MS = 5 * 60_000;
+
 @Injectable()
-export class GymCommerceService {
+export class GymCommerceService implements OnModuleDestroy {
+  private readonly expenseAnalyticsCache = new TtlCache<unknown>(EXPENSE_ANALYTICS_CACHE_MS, 200);
+  private readonly unsubscribeWrites: () => void;
+
   constructor(
     private readonly store: GymStore,
     private readonly members: MembersRepository,
     private readonly accessSync: AccessSyncService,
     private readonly packages: PackagesRepository,
-  ) {}
+  ) {
+    this.unsubscribeWrites = onDocumentsWritten((paths) => {
+      for (const path of paths) {
+        const parts = path.split('/');
+        if (
+          parts[0] === 'tenants' &&
+          parts[1] &&
+          (parts[2] === TENANT_COLLECTION.gymAccountingEntries || parts[2] === TENANT_COLLECTION.gymAccountingCategories)
+        ) {
+          this.invalidateExpenseAnalytics(parts[1]);
+        }
+      }
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribeWrites();
+  }
+
+  private invalidateExpenseAnalytics(tenantId?: string): void {
+    const tid = tenantId ?? (typeof this.store.tenantId === 'function' ? this.store.tenantId() : '');
+    if (tid) this.expenseAnalyticsCache.deleteWhere((key) => key.startsWith(`${tid}|`));
+    else this.expenseAnalyticsCache.clear();
+  }
 
   listDocuments(query: GymListQueryDto) {
     const userId = query.userId || query.memberId;
@@ -722,51 +763,86 @@ export class GymCommerceService {
     return this.store.page<Doc>(TENANT_COLLECTION.gymAccountingEntries, query);
   }
 
+  /**
+   * The entries dated in [from, to) (ISO instants), newest first: the ledger, overview and reports
+   * ask only for the period they show instead of every entry the gym ever wrote. Reads ≈ the
+   * entries in the range (single-field `entryDate` index; no composite index).
+   */
+  async listAccountingRange(from: string, to: string) {
+    const fromMs = Date.parse(from);
+    const toMs = Date.parse(to);
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Invalid accounting range');
+    }
+    if (toMs - fromMs > MAX_ACCOUNTING_RANGE_MS) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Accounting range is too long (max 400 days)');
+    }
+    const items = await this.store.listBetweenInstants<Doc>(
+      TENANT_COLLECTION.gymAccountingEntries,
+      'entryDate',
+      new Date(fromMs).toISOString(),
+      new Date(toMs).toISOString(),
+    );
+    const byId = new Map<string, Doc>();
+    for (const item of items) byId.set(item.id, item);
+    return [...byId.values()].sort((left, right) => entryMillis(right) - entryMillis(left) || String(right.id).localeCompare(String(left.id)));
+  }
+
   accountingChanges(since: string) {
     return this.store.changes<Doc>(TENANT_COLLECTION.gymAccountingEntries, since);
   }
 
-  createAccounting(dto: GymRecordDto) {
-    return this.store.create(TENANT_COLLECTION.gymAccountingEntries, {
+  async createAccounting(dto: GymRecordDto) {
+    const created = await this.store.create(TENANT_COLLECTION.gymAccountingEntries, {
       ...dto,
       entryDate: dto.entryDate || new Date().toISOString(),
     });
+    this.invalidateExpenseAnalytics();
+    return created;
   }
 
-  updateAccounting(id: string, dto: GymRecordDto) {
-    return this.store.update(
+  async updateAccounting(id: string, dto: GymRecordDto) {
+    const updated = await this.store.update(
       TENANT_COLLECTION.gymAccountingEntries,
       id,
       ErrorCode.GYM_ACCOUNTING_NOT_FOUND,
       'Entry not found',
       dto,
     );
+    this.invalidateExpenseAnalytics();
+    return updated;
   }
 
-  removeAccounting(id: string) {
-    return this.store.softDelete(
+  async removeAccounting(id: string) {
+    const removed = await this.store.softDelete(
       TENANT_COLLECTION.gymAccountingEntries,
       id,
       ErrorCode.GYM_ACCOUNTING_NOT_FOUND,
       'Entry not found',
     );
+    this.invalidateExpenseAnalytics();
+    return removed;
   }
 
   listAccountingCategories(query: GymListQueryDto) {
     return this.store.page<Doc>(TENANT_COLLECTION.gymAccountingCategories, query);
   }
 
-  createAccountingCategory(dto: GymRecordDto) {
-    return this.store.create(TENANT_COLLECTION.gymAccountingCategories, dto);
+  async createAccountingCategory(dto: GymRecordDto) {
+    const created = await this.store.create(TENANT_COLLECTION.gymAccountingCategories, dto);
+    this.invalidateExpenseAnalytics();
+    return created;
   }
 
-  removeAccountingCategory(id: string) {
-    return this.store.softDelete(
+  async removeAccountingCategory(id: string) {
+    const removed = await this.store.softDelete(
       TENANT_COLLECTION.gymAccountingCategories,
       id,
       ErrorCode.GYM_CATEGORY_NOT_FOUND,
       'Category not found',
     );
+    this.invalidateExpenseAnalytics();
+    return removed;
   }
 
 
@@ -774,7 +850,12 @@ export class GymCommerceService {
     const now = new Date();
     const startStr = query.startDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
     const endStr = query.endDate || now.toISOString().slice(0, 10);
+    const tenantId = typeof this.store.tenantId === 'function' ? this.store.tenantId() : '';
+    const cacheKey = `${tenantId}|${startStr}|${endStr}|${query.branchId ?? ''}`;
+    return this.expenseAnalyticsCache.get(cacheKey, () => this.computeExpenseAnalytics(now, startStr, endStr, query.branchId));
+  }
 
+  private async computeExpenseAnalytics(now: Date, startStr: string, endStr: string, branchId?: string) {
     // Only the entries the answer uses: the asked range and the 6-month trend (not every entry).
     const trendStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
     const trendFrom = `${trendStart.getFullYear()}-${String(trendStart.getMonth() + 1).padStart(2, '0')}-01`;
@@ -825,7 +906,7 @@ export class GymCommerceService {
     };
 
     for (const entry of entries) {
-      if (query.branchId && entry['branchId'] && entry['branchId'] !== query.branchId) continue;
+      if (branchId && entry['branchId'] && entry['branchId'] !== branchId) continue;
       const amount = Number(entry['amount'] ?? 0);
       if (isNaN(amount) || amount <= 0) continue;
 

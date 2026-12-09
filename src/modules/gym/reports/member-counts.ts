@@ -8,6 +8,12 @@ import { BranchTotals, emptyBranchTotals, UNASSIGNED } from './branch-report.mat
  */
 
 const DAY_MS = 86_400_000;
+const USABLE_CACHE_MS = 10 * 60_000;
+const usableCache = new Map<string, number>();
+
+export function resetMemberCountsCache(): void {
+  usableCache.clear();
+}
 
 async function count(query: Query): Promise<number> {
   const snapshot = await query.count().get();
@@ -25,6 +31,11 @@ const live = (members: CollectionReference) => members.where('deletedAt', '==', 
  * equality filters above see all of them. A stats rebuild fills the missing fields.
  */
 export async function memberCountsUsable(members: CollectionReference): Promise<boolean> {
+  const path = members.path;
+  if (path) {
+    const cachedAt = usableCache.get(path);
+    if (cachedAt && Date.now() - cachedAt < USABLE_CACHE_MS) return true;
+  }
   const [all, notDeleted, deleted, notArchived, archived] = await countAll([
     members,
     members.where('deletedAt', '==', null),
@@ -32,7 +43,9 @@ export async function memberCountsUsable(members: CollectionReference): Promise<
     members.where('isArchived', '==', false),
     members.where('isArchived', '==', true),
   ]);
-  return all === notDeleted + deleted && all === notArchived + archived;
+  const ok = all === notDeleted + deleted && all === notArchived + archived;
+  if (ok && path) usableCache.set(path, Date.now());
+  return ok;
 }
 
 /** Same result as dashboard-summary.math `memberStatus`, from six count queries. */

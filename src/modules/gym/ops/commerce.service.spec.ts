@@ -113,3 +113,33 @@ describe('GymCommerceService checkout receipt', () => {
     });
   });
 });
+
+describe('GymCommerceService accounting range', () => {
+  const store = { listBetweenInstants: jest.fn() };
+  const service = new GymCommerceService(store as never, {} as never, {} as never, {} as never);
+
+  beforeEach(() => store.listBetweenInstants.mockReset());
+
+  it('reads only the asked range by entryDate and sorts newest first, each entry once', async () => {
+    store.listBetweenInstants.mockResolvedValue([
+      { id: 'a', entryDate: '2026-12-01T09:00:00.000Z' },
+      { id: 'b', entryDate: { toMillis: () => Date.parse('2026-12-05T09:00:00.000Z') } },
+      { id: 'a', entryDate: '2026-12-01T09:00:00.000Z' },
+    ]);
+    const items = await service.listAccountingRange('2026-11-30T21:00:00.000Z', '2026-12-31T21:00:00.000Z');
+    expect(store.listBetweenInstants).toHaveBeenCalledWith(
+      'gymAccountingEntries',
+      'entryDate',
+      '2026-11-30T21:00:00.000Z',
+      '2026-12-31T21:00:00.000Z',
+    );
+    expect(items.map((item) => item.id)).toEqual(['b', 'a']);
+  });
+
+  it('rejects an empty, reversed or too long range', async () => {
+    await expect(service.listAccountingRange('2026-12-02T00:00:00Z', '2026-12-01T00:00:00Z')).rejects.toBeInstanceOf(AppException);
+    await expect(service.listAccountingRange('x', '2026-12-01T00:00:00Z')).rejects.toBeInstanceOf(AppException);
+    await expect(service.listAccountingRange('2024-01-01T00:00:00Z', '2026-12-01T00:00:00Z')).rejects.toBeInstanceOf(AppException);
+    expect(store.listBetweenInstants).not.toHaveBeenCalled();
+  });
+});

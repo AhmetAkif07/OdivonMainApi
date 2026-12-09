@@ -8,7 +8,7 @@ import { RoleGuard } from '../../../shared/authorization/role.guard';
 import { Roles } from '../../../shared/authorization/roles.decorator';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
-import { ChangesQueryDto } from '../shared/changes';
+import { ChangesQueryDto, RangeQueryDto } from '../shared/changes';
 import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 import { GymCommerceService } from './commerce.service';
 
@@ -290,6 +290,12 @@ export class GymAccountingController {
   @RequirePermission('accounting', 'view')
   changes(@Query() query: ChangesQueryDto) {
     return this.commerce.accountingChanges(query.since);
+  }
+
+  @Get('range')
+  @RequirePermission('accounting', 'view')
+  range(@Query() query: RangeQueryDto) {
+    return this.commerce.listAccountingRange(query.from, query.to);
   }
 
   @Post()
