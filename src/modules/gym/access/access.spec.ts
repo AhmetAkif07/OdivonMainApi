@@ -2,7 +2,7 @@ import { ErrorCode } from '../../../shared/errors/error-codes';
 import { setLiveHub } from '../../../shared/live/live-hub';
 import { FakeLiveHubNamespace } from '../../../shared/testing/fake-live-hub';
 import { TenantContext, TenantStore } from '../../../shared/tenancy/tenant.context';
-import { AccessAgentsService, gatePatch } from './access-agents.service';
+import { AccessAgentsService, clearAgentGatesCache, gatePatch } from './access-agents.service';
 import {
   computeDesiredState,
   istanbulYmd,
@@ -29,6 +29,7 @@ afterEach(() => openDatabases.splice(0).forEach((ops) => ops.close()));
 
 function setup() {
   clearAgentAuthCache();
+  clearAgentGatesCache();
   const db = new FakeFirestore();
   const ops = useD1 ? new SqliteOpsDatabase() : null;
   if (ops) openDatabases.push(ops);
@@ -426,6 +427,8 @@ const desiredStateSuite = () => {
     expect((await env.agents.work(agent, 50, NOW)).items).toEqual([]);
 
     env.db.docs.set('tenants/t1/gymTurnstileGates/zk', { ...env.db.docs.get('tenants/t1/gymTurnstileGates/zk')!, userSync: true });
+    // Written behind the SDK here, so the write hook that drops cached agent gates does not run.
+    clearAgentGatesCache();
     expect(await env.sync.syncMember('t1', member, NOW)).toBe(1);
     const work = await env.agents.work(agent, 50, NOW);
     expect(work.devices).toEqual([

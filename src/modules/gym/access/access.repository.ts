@@ -66,6 +66,14 @@ export class AccessRepository {
     return snapshot.docs.map((doc) => withId(doc.id, doc.data()));
   }
 
+  /** Only the named agents (one read each) instead of the whole agent collection. */
+  async getAgents(tenantId: string, agentIds: string[]): Promise<AccessDoc[]> {
+    const ids = [...new Set(agentIds.filter(Boolean))];
+    if (ids.length === 0) return [];
+    const snapshots = await this.db.getAll(...ids.map((id) => this.agents(tenantId).doc(id)));
+    return snapshots.filter((snapshot) => snapshot.exists).map((snapshot) => withId(snapshot.id, snapshot.data()));
+  }
+
   /** All member documents, soft-deleted ones included (they must be removed from devices). */
   async listAllMembers(tenantId: string): Promise<GymMember[]> {
     const snapshot = await this.members(tenantId).get();

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { runInBackground } from '../../../shared/http/background';
+import { TtlCache } from '../../../shared/cache/ttl-cache';
+import { onDocumentsWritten } from '../../../shared/firestore/firestore-usage';
 import { PresenceEntry, publishLive, readPresence, reportPresence, withPresence } from '../../../shared/live/live-hub';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AccessSignal } from '../signals/presence.rules';
@@ -45,6 +47,28 @@ const EVENT_WRITE_CHUNK = 50;
 const MAX_RAW_BYTES = 4096;
 
 type Rejection = { eventId: string; reason: string };
+
+/**
+ * An agent's gates, per isolate, for the polled work and event endpoints: every 30 s poll used to
+ * read each gate document again although gate settings rarely change. A gate edited through this
+ * API drops the tenant's entries in this isolate at once; other isolates see it within the TTL.
+ * The heartbeat fallback reads fresh gates, since it compares stored times before writing.
+ */
+export const AGENT_GATES_CACHE_MS = 60_000;
+const agentGatesCache = new TtlCache<AccessDoc[]>(AGENT_GATES_CACHE_MS, 1000);
+
+export function clearAgentGatesCache(): void {
+  agentGatesCache.clear();
+}
+
+onDocumentsWritten((paths) => {
+  for (const path of paths) {
+    const [root, tenantId, sub] = path.split('/');
+    if (root === 'tenants' && (sub === TENANT_COLLECTION.gymTurnstileGates || sub === TENANT_COLLECTION.gymAccessAgents)) {
+      agentGatesCache.deleteWhere((key) => key.startsWith(`${tenantId}|`));
+    }
+  }
+});
 
 @Injectable()
 export class AccessAgentsService {
@@ -131,10 +155,15 @@ export class AccessAgentsService {
     return { id: agentId, revokedAt: nowIso };
   }
 
-  /** Gate list with server-derived protocol fields and the read-time `online` flag. */
+  /**
+   * Gate list with server-derived protocol fields and the read-time `online` flag. Reads only the
+   * agents the gates point at: the agent collection keeps every revoked and re-paired agent, and
+   * the panel loads this list often, so reading all of it each time was the bulk of its reads.
+   */
   async decorateGates<T extends AccessDoc>(gates: T[], now = Date.now()) {
     const tenantId = this.tenantContext.getTenantId();
-    const [stored, presence] = await Promise.all([this.repo.listAgents(tenantId), readPresence(tenantId)]);
+    const agentIds = gates.map((gate) => String(gate['agentId'] ?? '')).filter(Boolean);
+    const [stored, presence] = await Promise.all([this.repo.getAgents(tenantId, agentIds), readPresence(tenantId)]);
     const agents = new Map(
       stored.map((agent) => [agent.id, withPresence(agent, presence?.[`gym-agent:${agent.id}`], AGENT_TIME_FIELDS)]),
     );
@@ -215,7 +244,7 @@ export class AccessAgentsService {
   // ─── Agent endpoints (AgentAuthGuard) ───────────────────────────────────────
 
   async work(agent: AgentPrincipal, limit = DEFAULT_WORK_LIMIT, now = new Date()) {
-    const devices = await this.agentGates(agent);
+    const devices = await this.cachedAgentGates(agent);
     const syncGateIds = devices.filter((gate) => gateCapabilities(gate['protocol'], gate).userSync).map((gate) => gate.id);
     const items = syncGateIds.length ? await this.leaseWork(agent.tenantId, syncGateIds, limit, now) : [];
     return {
@@ -305,7 +334,7 @@ export class AccessAgentsService {
   }
 
   async events(agent: AgentPrincipal, dto: AgentEventsBatchDto, now = new Date()) {
-    const gates = new Map((await this.agentGates(agent)).map((gate) => [gate.id, gate]));
+    const gates = new Map((await this.cachedAgentGates(agent)).map((gate) => [gate.id, gate]));
     const rejected: Rejection[] = [];
     const accepted: { docId: string; event: AgentEventDto; timestamp: string }[] = [];
     const inBatch = new Set<string>();
@@ -415,6 +444,11 @@ export class AccessAgentsService {
     }
     if (writes) await batch.commit();
     return { serverTime: nowIso };
+  }
+
+  private cachedAgentGates(agent: AgentPrincipal): Promise<AccessDoc[]> {
+    const key = `${agent.tenantId}|${agent.agentId}|${agent.gateIds.join(',')}`;
+    return agentGatesCache.get(key, () => this.agentGates(agent));
   }
 
   /** Live gates that are both listed on the agent and still point back at it. */
