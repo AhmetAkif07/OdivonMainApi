@@ -105,6 +105,8 @@ export class DietLoyaltyRulesDto {
 export class UpdateDietSiteDto {
   @IsOptional() @Matches(SLUG, { message: 'Adres 3-48 karakter; küçük harf, rakam ve tire olmalı.' }) slug?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
+  /** Hostname, e.g. www.klinikadi.com ('' removes it); normalized and checked in the service. */
+  @IsOptional() @IsString() @MaxLength(253) customDomain?: string;
   @IsOptional() @IsString() @MaxLength(120) title?: string;
   @IsOptional() @IsString() @MaxLength(200) tagline?: string;
   @IsOptional() @IsString() @MaxLength(4000) about?: string;

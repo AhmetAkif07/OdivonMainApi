@@ -242,6 +242,8 @@ export class PaymentsService {
     buyer: { name: string; phone: string; email: string };
     ip: string;
     origin?: string;
+    /** Already verified by the caller (the clinic's own domain); used as is. */
+    trustedReturnOrigin?: string;
     returnPath: string;
   }) {
     const tenantId = this.tenant.getTenantId();
@@ -267,7 +269,7 @@ export class PaymentsService {
     };
     return this.startCheckout({
       source: 'diet_order', sourceId: input.orderId, amountKurus, buyerId: `diet-order-${input.orderId}`, userId: null,
-      buyer, ip: input.ip, origin: input.origin, returnPath: input.returnPath,
+      buyer, ip: input.ip, origin: input.origin, trustedReturnOrigin: input.trustedReturnOrigin, returnPath: input.returnPath,
     });
   }
 
@@ -692,6 +694,7 @@ export class PaymentsService {
     buyer: Buyer;
     ip: string;
     origin?: string;
+    trustedReturnOrigin?: string;
     planId?: string;
     billingCycle?: string;
     returnPath?: string;
@@ -720,7 +723,7 @@ export class PaymentsService {
       id, tenantId, provider: selected, source: input.source, sourceId: input.sourceId,
       amountKurus: input.amountKurus, currency: 'TRY', status: 'initializing', token: null, paymentPageUrl: null,
       providerPaymentId: null, createdBy: this.tenant.getUserId(), createdAt: now.toISOString(), updatedAt: now.toISOString(),
-      userId: input.userId, returnOrigin: this.returnOrigin(input.origin, input.source), fulfilledAt: null,
+      userId: input.userId, returnOrigin: input.trustedReturnOrigin ?? this.returnOrigin(input.origin, input.source), fulfilledAt: null,
       ...(input.returnPath ? { returnPath: input.returnPath } : {}),
       credentialScope: platform ? 'platform' : 'tenant',
       mode: platform ? await this.platformMode(selected, product) : credentials!.mode,

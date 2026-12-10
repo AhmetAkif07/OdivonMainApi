@@ -9,7 +9,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { loadConfiguration } from './config/configuration';
-import { allowedCorsOrigins, isCorsOriginAllowed } from './config/cors';
+import { allowedCorsOrigins, CorsDecision, corsFor } from './config/cors';
 import { GymClassBookingService } from './modules/gym/ops/class-booking.service';
 import { GymRemindersService } from './modules/gym/reminders/reminders.service';
 import { HairJobsService } from './modules/hair/jobs/hair-jobs.service';
@@ -65,12 +65,15 @@ export async function bootstrap(
   if (startupLogs) app.useLogger(app.get(Logger));
   app.use(helmet());
   const allowedOrigins = allowedCorsOrigins(config.corsOrigin);
-  app.enableCors({
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) =>
-      callback(null, isCorsOriginAllowed(origin, allowedOrigins)),
-    credentials: true,
-    maxAge: 7200,
-  });
+  app.enableCors(
+    (
+      req: { url?: string; originalUrl?: string; headers?: Record<string, string | string[] | undefined> },
+      callback: (err: Error | null, options?: CorsDecision) => void,
+    ) => {
+      const origin = req.headers?.['origin'];
+      callback(null, corsFor(req.originalUrl ?? req.url, typeof origin === 'string' ? origin : undefined, allowedOrigins));
+    },
+  );
   app.setGlobalPrefix('api/v1', {
     exclude: [
       { path: 'health', method: RequestMethod.GET },

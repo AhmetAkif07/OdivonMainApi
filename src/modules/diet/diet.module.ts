@@ -11,10 +11,12 @@ import {
   DietPaymentSettingsController,
   DietPortalEngageController,
   DietPublicController,
+  DietPublicDomainController,
   DietPublicThrottlerGuard,
 } from './diet-engage.controller';
 import { DietDeskController } from './diet-desk.controller';
 import { DietDeskService } from './diet-desk.service';
+import { DietDomainService } from './diet-domain.service';
 import { DietEngageService } from './diet-engage.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietPortalController } from './diet-portal.controller';
@@ -27,13 +29,14 @@ import { DietService } from './diet.service';
 
 @Module({
   imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
-  controllers: [DietPublicController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
+  controllers: [DietPublicController, DietPublicDomainController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
   providers: [
     DietService,
     DietPortalService,
     DietStaffService,
     DietEngageService,
     DietDeskService,
+    DietDomainService,
     DietPublicService,
     DietNotifyService,
     DietPublicThrottlerGuard,

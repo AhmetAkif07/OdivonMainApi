@@ -1,5 +1,6 @@
 import { FakeFirestore } from '../../shared/testing/fake-firestore';
 import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
+import { DietDomainService } from './diet-domain.service';
 import { DietEngageService, isoToIstanbul, istanbulToIso } from './diet-engage.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietNotifyService } from './diet-notify.service';
@@ -42,7 +43,8 @@ function setup() {
   const diet = new DietService(repo, tenant, identity as never);
   const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never);
   const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
-  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify);
+  const domains = new DietDomainService({ db } as never, tenant);
+  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains);
   const payments = {
     hook: null as null | ((tenantId: string, orderId: string) => Promise<void>),
     onDietOrderPaid: jest.fn(function (this: { hook: unknown }, hook: never) {
@@ -316,5 +318,40 @@ describe('DietEngageService', () => {
     await ctx.payments.hook!('clinic-a', orderId);
     const to = ctx.mail.sendDietNotice.mock.calls.map(([addr]: [string]) => addr).sort();
     expect(to).toEqual(['can@ornek.test', 'klinik@arslan.test']);
+  });
+
+  it("clinic's own domain: claimed once, resolves to the site, card buyers return to it", async () => {
+    const ctx = setup();
+    ctx.payments.tenantCardPaymentsEnabled.mockResolvedValue(true);
+    await ctx.tenant.run(owner, async () => {
+      await expect(ctx.engage.updateSite({ customDomain: 'diet.odivon.com' })).rejects.toMatchObject({ code: 'DIET_RECORD_INVALID' });
+      await expect(ctx.engage.updateSite({ customDomain: 'not a domain' })).rejects.toMatchObject({ code: 'DIET_RECORD_INVALID' });
+      const site = await ctx.engage.updateSite({
+        slug: 'arslan-beslenme', enabled: true, title: 'Arslan', salesEnabled: true, customDomain: 'https://WWW.Arslan-Beslenme.com/',
+      });
+      expect(site.customDomain).toBe('www.arslan-beslenme.com');
+      expect(await ctx.engage.domainStatus()).toMatchObject({ domain: 'www.arslan-beslenme.com', managed: false, status: 'manual' });
+    });
+    await expect(ctx.publicSite.domain('www.arslan-beslenme.com')).resolves.toEqual({ slug: 'arslan-beslenme' });
+    await expect(ctx.publicSite.domain('www.baska.com')).rejects.toMatchObject({ code: 'DIET_RECORD_NOT_FOUND' });
+
+    const other = { ...owner, tenantId: 'clinic-b', userId: 'clinic-b-owner' };
+    await ctx.tenant.run(other, async () => {
+      await expect(ctx.engage.updateSite({ customDomain: 'www.arslan-beslenme.com' })).rejects.toMatchObject({ code: 'DIET_PORTAL_CONFLICT' });
+    });
+
+    await ctx.publicSite.order(
+      'arslan-beslenme',
+      { kind: 'voucher', amountTl: 500, buyerName: 'Can Ak', phone: '05321112233', terms: true, payWith: 'card' },
+      '1.1.1.1',
+      'https://www.arslan-beslenme.com',
+    );
+    expect(ctx.payments.createDietOrderCheckout).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trustedReturnOrigin: 'https://www.arslan-beslenme.com', returnPath: '/' }),
+    );
+
+    // Removing the domain frees it.
+    await ctx.tenant.run(owner, () => ctx.engage.updateSite({ customDomain: '' }));
+    await expect(ctx.publicSite.domain('www.arslan-beslenme.com')).rejects.toMatchObject({ code: 'DIET_RECORD_NOT_FOUND' });
   });
 });

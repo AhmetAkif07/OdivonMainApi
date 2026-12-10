@@ -101,6 +101,8 @@ export interface DietLoyaltyRules {
 export interface DietSite extends BaseDocument {
   slug: string;
   enabled: boolean;
+  /** The clinic's own domain (e.g. www.klinik.com), '' if none. */
+  customDomain: string;
   title: string;
   tagline: string;
   about: string;

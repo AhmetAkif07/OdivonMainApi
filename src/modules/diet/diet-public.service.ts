@@ -11,6 +11,7 @@ import { PublicDietBookingDto, PublicDietOrderDto } from './diet-engage.dto';
 import { DIET_PUBLIC_SITES, DietEngageService, isoToIstanbul, randomCode } from './diet-engage.service';
 import { DietBooking, DietOrder, DietPost, DietSite, DietVoucher } from './diet-engage.types';
 import { DIET_COLLECTIONS as C } from './diet.constants';
+import { DIET_PUBLIC_DOMAINS, normalizeDomain } from './diet-domain.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietRepository } from './diet.repository';
 import { DietConsultation } from './diet.types';
@@ -237,12 +238,16 @@ export class DietPublicService {
       });
       if (card) {
         void runInBackground(this.notify.orderReceived(site, order).catch(() => undefined));
+        // On the clinic's own domain the buyer comes back there, to the site's home page.
+        const ownOrigin = site.customDomain ? `https://${site.customDomain}` : null;
+        const onOwnDomain = !!ownOrigin && origin === ownOrigin;
         const session = await this.payments.createDietOrderCheckout({
           orderId: order.id,
           buyer: { name: order.buyerName, phone: order.phone, email: order.email },
           ip: clientIp,
           origin,
-          returnPath: `/k/${site.slug}`,
+          trustedReturnOrigin: onOwnDomain ? ownOrigin! : undefined,
+          returnPath: onOwnDomain ? '/' : `/k/${site.slug}`,
         });
         return {
           code: order.code,
@@ -342,6 +347,30 @@ export class DietPublicService {
       out.push(toTime(t));
     }
     return out;
+  }
+
+  /** The site slug behind a clinic's own domain (the web app on that domain renders it at `/`). */
+  async domain(host: string): Promise<{ slug: string }> {
+    let domain: string;
+    try {
+      domain = normalizeDomain(host);
+    } catch {
+      throw notFound();
+    }
+    if (!domain) throw notFound();
+    const mapping = await this.firebase.db.collection(DIET_PUBLIC_DOMAINS).doc(domain).get();
+    const tenantId = mapping.exists ? (mapping.data()?.['tenantId'] as string | undefined) : undefined;
+    if (!tenantId) throw notFound();
+    return this.tenantContext.run(
+      { tenantId, userId: PUBLIC_USER, role: 'user', modules: ['diet'], email: '' },
+      async () => {
+        const tenant = await this.tenants.getById(tenantId).catch(() => null);
+        if (!tenant || tenant.status === 'inactive' || !tenant.modules?.includes('diet')) throw notFound();
+        const site = await this.engage.site();
+        if (!site.enabled || !site.slug || site.customDomain !== domain) throw notFound();
+        return { slug: site.slug };
+      },
+    );
   }
 
   private async withSite<T>(slug: string, fn: (site: DietSite) => Promise<T>): Promise<T> {

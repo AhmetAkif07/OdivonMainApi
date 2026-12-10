@@ -1,4 +1,4 @@
-import { allowedCorsOrigins, isCorsOriginAllowed } from './cors';
+import { allowedCorsOrigins, corsFor, isCorsOriginAllowed } from './cors';
 
 describe('CORS origins', () => {
   const allowed = allowedCorsOrigins('https://extra.example.com/, *');
@@ -27,5 +27,12 @@ describe('CORS origins', () => {
     expect(isCorsOriginAllowed('http://localhost:4200', allowed, false)).toBe(false);
     expect(isCorsOriginAllowed('http://127.0.0.1:8080', allowed, false)).toBe(false);
     expect(isCorsOriginAllowed('https://gym.odivon.com', allowed, false)).toBe(true);
+  });
+
+  it('opens only the public clinic-site endpoints to any origin, without credentials', () => {
+    expect(corsFor('/api/v1/diet/public/site/arslan', 'https://www.klinik.com', allowed)).toEqual({ origin: true, credentials: false, maxAge: 7200 });
+    expect(corsFor('/api/v1/diet/site', 'https://www.klinik.com', allowed).origin).toBe(false);
+    expect(corsFor('/api/v1/diet/publicity', 'https://www.klinik.com', allowed).origin).toBe(false);
+    expect(corsFor('/api/v1/diet/site', 'https://diet.odivon.com', allowed)).toEqual({ origin: true, credentials: true, maxAge: 7200 });
   });
 });

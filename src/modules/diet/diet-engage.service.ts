@@ -5,6 +5,7 @@ import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { runInBackground } from '../../shared/http/background';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
+import { DietDomainService, normalizeDomain } from './diet-domain.service';
 import { DietNotifyService } from './diet-notify.service';
 import {
   AdjustDietLoyaltyDto,
@@ -87,6 +88,7 @@ export function defaultSite(name = ''): Omit<DietSite, 'id' | 'createdAt' | 'upd
   return {
     slug: '',
     enabled: false,
+    customDomain: '',
     title: name,
     tagline: 'Bilimsel, sürdürülebilir ve size özel beslenme danışmanlığı',
     about: '',
@@ -152,6 +154,7 @@ export class DietEngageService {
     private readonly tenant: TenantContext,
     private readonly firebase: FirebaseService,
     private readonly notify: DietNotifyService,
+    private readonly domains: DietDomainService,
   ) {}
 
   // ---------- meal diary ----------
@@ -416,6 +419,7 @@ export class DietEngageService {
   async updateSite(dto: UpdateDietSiteDto) {
     const current = await this.site();
     const next: DietSite = { ...current, ...(dto as Partial<DietSite>) };
+    next.customDomain = dto.customDomain === undefined ? (current.customDomain ?? '') : normalizeDomain(dto.customDomain);
     if (dto.consentText !== undefined && dto.consentText.trim() !== current.consentText.trim()) {
       next.consentVersion = String((Number(current.consentVersion) || 1) + 1);
     }
@@ -430,10 +434,17 @@ export class DietEngageService {
     }));
     if (next.slug !== current.slug) await this.moveSlug(current.slug, next.slug);
     else if (next.slug) await this.claimSlug(next.slug);
+    if (next.customDomain !== (current.customDomain ?? '')) await this.domains.move(current.customDomain ?? '', next.customDomain);
     const exists = await this.repo.find<DietSite>(C.site, SITE_ID);
     if (exists) return this.repo.save(C.site, next);
     const { id: _id, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, ...fields } = next;
     return this.repo.create<DietSite>(C.site, fields, { id: SITE_ID });
+  }
+
+  /** DNS / certificate state of the clinic's own domain. */
+  async domainStatus() {
+    const site = await this.site();
+    return this.domains.status(site.customDomain ?? '');
   }
 
   private slugRef(slug: string) {

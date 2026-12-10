@@ -55,3 +55,20 @@ export function isCorsOriginAllowed(
   if (!origin) return true;
   return (allowLocal && LOCAL_ORIGIN.test(origin)) || allowed.has(origin);
 }
+
+/**
+ * Unauthenticated endpoints that clinic websites call from their own domains (e.g. a diet
+ * clinic's www.klinik.com). Any origin may read them, without credentials.
+ */
+const PUBLIC_PATH = /^\/api\/v1\/diet\/public\//;
+
+export interface CorsDecision {
+  origin: boolean;
+  credentials: boolean;
+  maxAge: number;
+}
+
+export function corsFor(path: string | undefined, origin: string | undefined, allowed: Set<string>): CorsDecision {
+  if (PUBLIC_PATH.test(path ?? '')) return { origin: true, credentials: false, maxAge: 7200 };
+  return { origin: isCorsOriginAllowed(origin, allowed), credentials: true, maxAge: 7200 };
+}

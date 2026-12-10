@@ -156,6 +156,13 @@ export class DietEngageController {
     return this.engage.site();
   }
 
+  @Get('site/domain')
+  @RequirePermission('dietClients', 'view')
+  @ApiOperation({ summary: 'Kliniğe özel alan adının DNS / sertifika durumu' })
+  domainStatus() {
+    return this.engage.domainStatus();
+  }
+
   @Put('site')
   @RequirePermission('dietClients', 'update')
   @ApiOperation({ summary: 'Klinik web sitesi, online randevu, satış ve onam metni ayarları' })
@@ -285,6 +292,21 @@ export class DietPublicController {
   @Throttle({ default: { limit: 20, ttl: 600_000 } })
   voucher(@Param('slug') slug: string, @Param('code') code: string) {
     return this.site.voucher(slug, code);
+  }
+}
+
+/** Clinic's own domain → its site (the web app on that domain asks which clinic it is). */
+@ApiTags('diet-public')
+@UseGuards(DietPublicThrottlerGuard)
+@Throttle({ default: { limit: 60, ttl: 60_000 } })
+@Controller('diet/public/domains')
+export class DietPublicDomainController {
+  constructor(private readonly site: DietPublicService) {}
+
+  @Get(':host')
+  @ApiOperation({ summary: 'Alan adına bağlı klinik sitesinin adresi (slug)' })
+  domain(@Param('host') host: string) {
+    return this.site.domain(host);
   }
 }
 
