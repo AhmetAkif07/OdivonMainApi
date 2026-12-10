@@ -6,6 +6,7 @@ import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { runInBackground } from '../../shared/http/background';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { DietDomainService, normalizeDomain } from './diet-domain.service';
+import { DietMediaService } from './diet-media.service';
 import { DietNotifyService } from './diet-notify.service';
 import {
   AdjustDietLoyaltyDto,
@@ -155,6 +156,7 @@ export class DietEngageService {
     private readonly firebase: FirebaseService,
     private readonly notify: DietNotifyService,
     private readonly domains: DietDomainService,
+    private readonly media: DietMediaService,
   ) {}
 
   // ---------- meal diary ----------
@@ -176,7 +178,7 @@ export class DietEngageService {
         slot: dto.slot,
         time: dto.time ?? null,
         note,
-        photo: dto.photo ?? null,
+        photo: await this.media.store('meal-logs', dto.photo),
         rating: null,
         comment: '',
         reviewedAt: null,
@@ -190,7 +192,7 @@ export class DietEngageService {
       fullName(client),
       `📸 Öğün günlüğü: ${SLOT_LABELS[log.slot]}${log.time ? ` (${log.time})` : ''}${note ? ` · ${note}` : ''}`,
     );
-    return log;
+    return this.presentLog(log);
   }
 
   async staffMealLogs(query: ListDietMealLogsQueryDto) {
@@ -220,13 +222,23 @@ export class DietEngageService {
       user.displayName?.trim() || user.email,
       `🍽️ ${SLOT_LABELS[log.slot]} (${log.date}) öğününüz: ${RATING_LABELS[dto.rating]}${comment ? ` · "${comment}"` : ''}`,
     );
-    return saved;
+    return this.presentLog(saved);
   }
 
   private sortedLogs(items: DietMealLog[]) {
     return items
       .sort((a, b) => `${b.date}${b.time ?? ''}${b.createdAt}`.localeCompare(`${a.date}${a.time ?? ''}${a.createdAt}`))
-      .slice(0, MEAL_LOG_LIMIT);
+      .slice(0, MEAL_LOG_LIMIT)
+      .map((l) => this.presentLog(l));
+  }
+
+  private presentLog(log: DietMealLog): DietMealLog {
+    return { ...log, photo: this.media.url(log.photo) };
+  }
+
+  /** A post as clients get it: stored images become links. */
+  presentPost<T extends Pick<DietPost, 'image' | 'beforeImage' | 'afterImage'>>(post: T): T {
+    return { ...post, image: this.media.url(post.image), beforeImage: this.media.url(post.beforeImage), afterImage: this.media.url(post.afterImage) };
   }
 
   // ---------- surveys ----------
@@ -311,7 +323,7 @@ export class DietEngageService {
       formTitle: site.consentTitle,
       formText: site.consentText,
       formVersion: site.consentVersion,
-      signature: dto.signature,
+      signature: (await this.media.store('consents', dto.signature)) ?? dto.signature,
       signedAt,
       userAgent: userAgent?.slice(0, 300) ?? null,
     });
@@ -324,7 +336,7 @@ export class DietEngageService {
     const items = clientId
       ? await this.repo.where<DietConsentForm>(C.consentForms, 'clientId', clientId)
       : await this.repo.all<DietConsentForm>(C.consentForms);
-    return items.sort((a, b) => b.signedAt.localeCompare(a.signedAt));
+    return items.sort((a, b) => b.signedAt.localeCompare(a.signedAt)).map((f) => ({ ...f, signature: this.media.url(f.signature) ?? '' }));
   }
 
   private async latestConsent(clientId: string) {
@@ -473,32 +485,41 @@ export class DietEngageService {
 
   async posts() {
     const items = await this.repo.all<DietPost>(C.posts);
-    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((p) => this.presentPost(p));
   }
 
   async createPost(dto: CreateDietPostDto) {
     const published = dto.published ?? false;
-    return this.repo.create<DietPost>(C.posts, {
+    const [image, beforeImage, afterImage] = await Promise.all([
+      this.media.store('posts', dto.image),
+      this.media.store('posts', dto.beforeImage),
+      this.media.store('posts', dto.afterImage),
+    ]);
+    const post = await this.repo.create<DietPost>(C.posts, {
       type: dto.type,
       title: dto.title.trim(),
       summary: dto.summary?.trim() ?? '',
       body: dto.body ?? '',
-      image: dto.image ?? null,
-      beforeImage: dto.beforeImage ?? null,
-      afterImage: dto.afterImage ?? null,
+      image,
+      beforeImage,
+      afterImage,
       kcal: dto.kcal ?? null,
       prepMinutes: dto.prepMinutes ?? null,
       published,
       publishedAt: published ? new Date().toISOString() : null,
     });
+    return this.presentPost(post);
   }
 
   async updatePost(id: string, dto: UpdateDietPostDto) {
     const post = await this.repo.find<DietPost>(C.posts, id);
     if (!post) throw notFound('Yazı bulunamadı.');
     const next = { ...post, ...(dto as Partial<DietPost>) };
+    for (const field of ['image', 'beforeImage', 'afterImage'] as const) {
+      if (dto[field] !== undefined) next[field] = await this.media.store('posts', dto[field]);
+    }
     if (next.published && !post.published) next.publishedAt = new Date().toISOString();
-    return this.repo.save(C.posts, next);
+    return this.presentPost(await this.repo.save(C.posts, next));
   }
 
   async deletePost(id: string) {

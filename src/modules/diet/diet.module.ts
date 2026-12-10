@@ -17,6 +17,8 @@ import {
 import { DietDeskController } from './diet-desk.controller';
 import { DietDeskService } from './diet-desk.service';
 import { DietDomainService } from './diet-domain.service';
+import { DietMediaController } from './diet-media.controller';
+import { DietMediaService } from './diet-media.service';
 import { DietEngageService } from './diet-engage.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietPortalController } from './diet-portal.controller';
@@ -29,7 +31,7 @@ import { DietService } from './diet.service';
 
 @Module({
   imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
-  controllers: [DietPublicController, DietPublicDomainController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
+  controllers: [DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
   providers: [
     DietService,
     DietPortalService,
@@ -37,6 +39,7 @@ import { DietService } from './diet.service';
     DietEngageService,
     DietDeskService,
     DietDomainService,
+    DietMediaService,
     DietPublicService,
     DietNotifyService,
     DietPublicThrottlerGuard,

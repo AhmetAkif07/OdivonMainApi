@@ -296,7 +296,8 @@ export class DietPublicService {
     });
   }
 
-  private publicPost(p: DietPost) {
+  private publicPost(post: DietPost) {
+    const p = this.engage.presentPost(post);
     return {
       id: p.id,
       type: p.type,

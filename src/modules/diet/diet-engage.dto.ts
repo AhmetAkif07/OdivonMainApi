@@ -34,6 +34,8 @@ import { DIET_CHANNELS, DIET_PROGRAMS, DIET_SEXES } from './diet.types';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+/** A new image, or the link MainAPI gave for a stored one (sent back unchanged when editing). */
+const IMAGE_OR_LINK = /^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s]+\/api\/v1\/diet\/media\?[^\s]+)$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
 const PHONE = /^[+0-9 ()-]{7,20}$/;
 
@@ -146,9 +148,9 @@ export class CreateDietPostDto {
   @IsString() @Length(2, 160) title!: string;
   @IsOptional() @IsString() @MaxLength(400) summary?: string;
   @IsOptional() @IsString() @MaxLength(20000) body?: string;
-  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL) @Matches(IMAGE) image?: string | null;
-  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL / 2) @Matches(IMAGE) beforeImage?: string | null;
-  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL / 2) @Matches(IMAGE) afterImage?: string | null;
+  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL) @Matches(IMAGE_OR_LINK) image?: string | null;
+  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL / 2) @Matches(IMAGE_OR_LINK) beforeImage?: string | null;
+  @IsOptional() @IsString() @MaxLength(MAX_PHOTO_DATA_URL / 2) @Matches(IMAGE_OR_LINK) afterImage?: string | null;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(5000) kcal?: number | null;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1440) prepMinutes?: number | null;
   @IsOptional() @IsBoolean() published?: boolean;

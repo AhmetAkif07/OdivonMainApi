@@ -1,6 +1,8 @@
+import { setMediaBucket } from '../../shared/media/media-store';
 import { FakeFirestore } from '../../shared/testing/fake-firestore';
 import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
 import { DietDomainService } from './diet-domain.service';
+import { DietMediaService } from './diet-media.service';
 import { DietEngageService, isoToIstanbul, istanbulToIso } from './diet-engage.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietNotifyService } from './diet-notify.service';
@@ -44,7 +46,7 @@ function setup() {
   const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never);
   const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
   const domains = new DietDomainService({ db } as never, tenant);
-  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains);
+  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains, new DietMediaService(tenant));
   const payments = {
     hook: null as null | ((tenantId: string, orderId: string) => Promise<void>),
     onDietOrderPaid: jest.fn(function (this: { hook: unknown }, hook: never) {
@@ -114,6 +116,35 @@ describe('DietEngageService', () => {
     });
     const mine = await ctx.tenant.run(member, () => ctx.engage.memberMealLogs());
     expect(mine[0]).toMatchObject({ rating: 'attention' });
+  });
+
+  it('with R2, photos, post images and signatures are stored there and returned as links', async () => {
+    const objects = new Map<string, Uint8Array>();
+    setMediaBucket({
+      put: async (key: string, value: ArrayBuffer | Uint8Array) => void objects.set(key, new Uint8Array(value)),
+      get: async () => null,
+      delete: async () => undefined,
+    });
+    try {
+      const ctx = setup();
+      const { member } = await withMember(ctx);
+      const link = /^https:\/\/mainapi\.odivon\.com\/api\/v1\/diet\/media\?k=tenants%2Fclinic-a%2Fdiet%2F/;
+      const log = await ctx.tenant.run(member, () => ctx.engage.addMealLog({ date: '2026-12-01', slot: 'lunch', photo: PNG }));
+      expect(log.photo).toMatch(link);
+      const form = await ctx.tenant.run(member, () => ctx.engage.memberConsentForm());
+      await ctx.tenant.run(member, () => ctx.engage.signConsent({ fullName: 'Elif Kaya', signature: PNG, formVersion: form.version, accepted: true }, null));
+      await ctx.tenant.run(owner, async () => {
+        expect((await ctx.engage.staffMealLogs({}))[0].photo).toMatch(link);
+        expect((await ctx.engage.consentForms())[0].signature).toMatch(link);
+        const post = await ctx.engage.createPost({ type: 'gallery', title: 'Önce / sonra', beforeImage: PNG, afterImage: PNG, published: true });
+        expect(post.beforeImage).toMatch(link);
+        const edited = await ctx.engage.updatePost(post.id, { title: 'Önce ve sonra', beforeImage: post.beforeImage, afterImage: post.afterImage });
+        expect(edited.beforeImage).toMatch(link);
+      });
+      expect(objects.size).toBe(4);
+    } finally {
+      setMediaBucket(null);
+    }
   });
 
   it('survey offers the Google review link to happy clients and adds loyalty points', async () => {
