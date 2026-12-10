@@ -8,6 +8,7 @@ import { paginateInMemory } from '../../../shared/http/paginate-memory';
 import { PaginatedResult } from '../../../shared/http/paginated.result';
 import { MAX_PAGE_LIMIT, resolveLimit } from '../../../shared/http/paging.dto';
 import { GymReceivablesService, OpeningSaleInput } from '../ops/receivables.service';
+import { GymCommerceService } from '../ops/commerce.service';
 import {
   CancelMemberDto,
   CreateMemberDto,
@@ -96,18 +97,49 @@ export class MembersService {
     return { id };
   }
 
+  /**
+   * Staff renewal with a free-form package (member detail / Abonelikler screen). The price paid is
+   * booked as `membership` income in the ledger (kasa) with its payment method; a wallet payment is
+   * debited first, so an insufficient balance fails before the membership moves.
+   */
   async renew(id: string, dto: RenewMemberDto) {
-    const member = await this.members.getByIdOrThrow(id);
+    let member = await this.members.getByIdOrThrow(id);
+    const amount = Math.round(Number(dto.price ?? 0) * 100) / 100;
+    const method = dto.paymentMethod ?? 'cash';
+    const book = dto.recordAccounting !== false && amount > 0;
+    const commerce = book ? this.commerce() : null;
+    const description = `${dto.packageName} yenileme (${dto.durationDays} gün)`;
+    if (commerce && method === 'wallet') {
+      await commerce.adjustWallet({
+        userId: id,
+        walletType: 'debit',
+        amount,
+        description,
+        referenceType: 'membership',
+        paymentMethod: 'wallet',
+      });
+      member = await this.members.getByIdOrThrow(id);
+    }
     const base = membershipEndDate(member.membershipEndsAt);
     base.setDate(base.getDate() + dto.durationDays);
     const note = `[Abonelik Yenileme]: ${dto.packageName} (${dto.durationDays} gün)`;
-    return this.saveSynced({
+    const saved = await this.saveSynced({
       ...member,
       membershipStatus: 'active',
       packageLabel: dto.packageName,
+      ...(amount > 0 ? { packagePrice: amount } : {}),
       membershipEndsAt: base.toISOString(),
       notes: joinNotes(member.notes, dto.notes ? `${note} - ${dto.notes}` : note),
     });
+    if (commerce) {
+      await commerce.recordMembershipIncome({ userId: id, amount, paymentMethod: method, description, referenceId: id });
+    }
+    return saved;
+  }
+
+  /** Resolved lazily, like receivables: the ops module already depends on this module. */
+  private commerce(): GymCommerceService {
+    return this.moduleRef.get(GymCommerceService, { strict: false });
   }
 
   async freeze(id: string, dto: FreezeMemberDto) {

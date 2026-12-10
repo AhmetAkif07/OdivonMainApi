@@ -201,6 +201,21 @@ export class GymCommerceService implements OnModuleDestroy {
     return updated;
   }
 
+  /** Books a membership renewal's payment in the ledger (kasa) as `membership` income. */
+  recordMembershipIncome(input: { userId: string; amount: number; paymentMethod: string; description: string; referenceId?: string | null }) {
+    return this.store.create(TENANT_COLLECTION.gymAccountingEntries, {
+      type: 'income',
+      amount: input.amount,
+      category: 'membership',
+      userId: input.userId,
+      description: input.description,
+      referenceId: input.referenceId ?? null,
+      referenceType: 'membership',
+      paymentMethod: input.paymentMethod,
+      entryDate: new Date().toISOString(),
+    });
+  }
+
   listCategories(query: GymListQueryDto) {
     return this.store.page<Doc>(TENANT_COLLECTION.gymShopCategories, query);
   }

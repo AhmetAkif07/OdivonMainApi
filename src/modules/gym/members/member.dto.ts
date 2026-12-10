@@ -236,6 +236,9 @@ export class UpdateMemberDto extends PartialType(OmitType(CreateMemberDto, [
   isArchived?: boolean;
 }
 
+export const RENEW_PAYMENT_METHODS = ['cash', 'card', 'transfer', 'wallet'] as const;
+export type RenewPaymentMethod = (typeof RENEW_PAYMENT_METHODS)[number];
+
 export class RenewMemberDto {
   @ApiProperty()
   @IsString()
@@ -255,6 +258,18 @@ export class RenewMemberDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  /** How the renewal was paid; `wallet` debits the member's wallet. Default `cash`. */
+  @ApiPropertyOptional({ enum: RENEW_PAYMENT_METHODS })
+  @IsOptional()
+  @IsIn(RENEW_PAYMENT_METHODS)
+  paymentMethod?: RenewPaymentMethod;
+
+  /** `false` extends the membership without booking income (e.g. a free/compensation renewal). Default true. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  recordAccounting?: boolean;
 }
 
 export class FreezeMemberDto {

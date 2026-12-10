@@ -1174,6 +1174,11 @@ export class GymMobileService {
       category: 'membership',
       userId: member.uid,
       description: `${pkg.name} yenileme`,
+      referenceId: pkg.id,
+      referenceType: 'membership',
+      paymentMethod: 'wallet',
+      // The ledger reads by entryDate: without it this income never showed in the kasa period views.
+      entryDate: now.toISOString(),
     });
     return this.membership();
   }
