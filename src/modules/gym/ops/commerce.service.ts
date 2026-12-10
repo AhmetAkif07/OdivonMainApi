@@ -1,6 +1,8 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { TtlCache } from '../../../shared/cache/ttl-cache';
+import { FieldPath } from 'firebase-admin/firestore';
 import { AppException } from '../../../shared/errors/app.exception';
+import { STATS_META_ID, readCounters } from '../stats/gym-stats.math';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { BaseDocument } from '../../../shared/firestore/base-document';
@@ -786,6 +788,32 @@ export class GymCommerceService implements OnModuleDestroy {
     const byId = new Map<string, Doc>();
     for (const item of items) byId.set(item.id, item);
     return [...byId.values()].sort((left, right) => entryMillis(right) - entryMillis(left) || String(right.id).localeCompare(String(left.id)));
+  }
+
+  /**
+   * All-time income, expense and net without reading the entries: the sum of the monthly report
+   * counters (`gymStats/m-YYYY-MM`, kept up to date on every write), ≈ one read per month. Until
+   * the counters are first built (`ready: false`) the panel shows no total.
+   */
+  async accountingTotals() {
+    const stats = this.store.collection(TENANT_COLLECTION.gymStats);
+    const meta = (await stats.doc(STATS_META_ID).get()).data() as { status?: string; rebuiltAt?: string } | undefined;
+    if (!meta || (meta.status !== 'ready' && !meta.rebuiltAt)) {
+      return { ready: false, income: 0, expense: 0, net: 0, months: 0 };
+    }
+    const months = await stats
+      .where(FieldPath.documentId(), '>=', 'm-')
+      .where(FieldPath.documentId(), '<', 'm.')
+      .get();
+    let income = 0;
+    let expense = 0;
+    for (const doc of months.docs) {
+      const counters = readCounters(doc.data());
+      income += counters.income;
+      expense += counters.expense;
+    }
+    const round2 = (value: number) => Math.round(value * 100) / 100;
+    return { ready: true, income: round2(income), expense: round2(expense), net: round2(income - expense), months: months.size };
   }
 
   accountingChanges(since: string) {

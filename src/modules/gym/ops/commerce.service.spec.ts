@@ -143,3 +143,29 @@ describe('GymCommerceService accounting range', () => {
     expect(store.listBetweenInstants).not.toHaveBeenCalled();
   });
 });
+
+describe('GymCommerceService accounting totals', () => {
+  function serviceWith(meta: object | undefined, months: object[]) {
+    const where = jest.fn();
+    const query = { where, get: jest.fn().mockResolvedValue({ docs: months.map((m) => ({ data: () => m })), size: months.length }) };
+    where.mockReturnValue(query);
+    const collection = { doc: () => ({ get: async () => ({ data: () => meta }) }), where };
+    const store = { collection: jest.fn().mockReturnValue(collection) };
+    return { service: new GymCommerceService(store as never, {} as never, {} as never, {} as never), query };
+  }
+
+  it('sums the monthly counters instead of reading entries', async () => {
+    const { service, query } = serviceWith({ status: 'ready' }, [
+      { income: 1000.5, expense: 200 },
+      { income: 300, expense: 50.25 },
+    ]);
+    await expect(service.accountingTotals()).resolves.toEqual({ ready: true, income: 1300.5, expense: 250.25, net: 1050.25, months: 2 });
+    expect(query.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('says not ready before the counters exist', async () => {
+    const { service, query } = serviceWith(undefined, []);
+    await expect(service.accountingTotals()).resolves.toMatchObject({ ready: false });
+    expect(query.get).not.toHaveBeenCalled();
+  });
+});

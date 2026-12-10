@@ -292,6 +292,12 @@ export class GymAccountingController {
     return this.commerce.accountingChanges(query.since);
   }
 
+  @Get('totals')
+  @RequirePermission('accounting', 'view')
+  totals() {
+    return this.commerce.accountingTotals();
+  }
+
   @Get('range')
   @RequirePermission('accounting', 'view')
   range(@Query() query: RangeQueryDto) {
