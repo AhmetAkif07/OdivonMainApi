@@ -1,4 +1,6 @@
 import { PlatformTicketsService } from './tickets/tickets.service';
+import { PlatformSupportChatController, SupportChatController } from './support-chat/support-chat.controller';
+import { SupportChatService } from './support-chat/support-chat.service';
 import {
   PlatformTicketsController,
   SupportTicketsController,
@@ -69,6 +71,8 @@ import { PlatformContractsController, PublicContractsController } from './contra
   controllers: [
     SupportTicketsController,
     PlatformTicketsController,
+    SupportChatController,
+    PlatformSupportChatController,
     PlatformMeController,
     PlatformDashboardController,
     PlatformTenantsController,
@@ -97,6 +101,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
   providers: [
     PlatformBackendsService,
     PlatformTicketsService,
+    SupportChatService,
     PlatformAdminGuard,
     PlatformAuditService,
     PlatformDashboardService,
