@@ -23,6 +23,8 @@ import { DietEngageService } from './diet-engage.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietPortalController } from './diet-portal.controller';
 import { DietPublicService } from './diet-public.service';
+import { DietDemoRequestController, DietReferralController, DietSalesThrottlerGuard } from './diet-referral.controller';
+import { DietReferralService } from './diet-referral.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietStaffService } from './diet-staff.service';
 import { DietController } from './diet.controller';
@@ -31,7 +33,7 @@ import { DietService } from './diet.service';
 
 @Module({
   imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
-  controllers: [DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
+  controllers: [DietDemoRequestController, DietReferralController, DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
   providers: [
     DietService,
     DietPortalService,
@@ -42,6 +44,8 @@ import { DietService } from './diet.service';
     DietMediaService,
     DietPublicService,
     DietNotifyService,
+    DietReferralService,
+    DietSalesThrottlerGuard,
     DietPublicThrottlerGuard,
     DietRepository,
     FirebaseAppCheckGuard,

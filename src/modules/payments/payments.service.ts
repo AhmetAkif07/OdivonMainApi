@@ -99,6 +99,8 @@ export class PaymentsService {
   private readonly providers: Map<PaymentProviderId, PaymentProvider>;
   /** Set by the diet module: e-mails the buyer once a website order is paid by card. */
   private dietOrderPaidHook: ((tenantId: string, orderId: string) => Promise<void>) | null = null;
+  /** Called after a live SaaS payment activated a subscription (e.g. diet referral rewards). */
+  private readonly saasActivatedHooks: ((tenantId: string, product: string | null) => Promise<void>)[] = [];
 
   constructor(
     private readonly firebase: FirebaseService,
@@ -116,6 +118,10 @@ export class PaymentsService {
 
   onDietOrderPaid(hook: (tenantId: string, orderId: string) => Promise<void>) {
     this.dietOrderPaidHook = hook;
+  }
+
+  onSaasActivated(hook: (tenantId: string, product: string | null) => Promise<void>) {
+    this.saasActivatedHooks.push(hook);
   }
 
   private settings(tenantId: string) {
@@ -634,6 +640,13 @@ export class PaymentsService {
     if (applied) await this.logResult(id, session, verified, saasOutcome, providerResult);
     const paidOrder = dietPaid as { tenantId: string; orderId: string } | null;
     if (paidOrder && this.dietOrderPaidHook) await this.dietOrderPaidHook(paidOrder.tenantId, paidOrder.orderId).catch(() => undefined);
+    const activated = saasOutcome as { activated: boolean } | null;
+    if (applied && activated?.activated) {
+      for (const hook of this.saasActivatedHooks) {
+        await hook(session.tenantId, session.product ?? null).catch((error: unknown) =>
+          this.logger.warn(`SaaS activation hook failed for ${session.tenantId}: ${(error as Error).message}`));
+      }
+    }
     return { status: verified.status };
   }
 

@@ -92,6 +92,17 @@ describe('PaymentsService PayTR notification', () => {
     expect(documents.has(`${tenantCollectionPath('tenant-a', TENANT_COLLECTION.farmSubscription)}/tenant-a`)).toBe(false);
   });
 
+  it('tells activation hooks once, and not for sandbox payments that do not activate', async () => {
+    const calls: [string, string | null][] = [];
+    service.onSaasActivated(async (tenantId, product) => { calls.push([tenantId, product]); });
+    const session = documents.get(`paymentSessions/${SESSION_ID}`)!;
+    documents.set(`paymentSessions/${SESSION_ID}`, { ...session, product: 'diet' });
+    await notify('success', '12550');
+    await notify('success', '12550');
+    expect(calls).toEqual([['tenant-a', 'diet']]);
+    (service as unknown as { saasActivatedHooks: unknown[] }).saasActivatedHooks.length = 0;
+  });
+
   it('keeps a sandbox success from activating unless allowed', async () => {
     delete process.env.SAAS_ACTIVATE_ON_SANDBOX;
     await notify('success', '12550');
