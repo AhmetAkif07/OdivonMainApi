@@ -53,7 +53,7 @@ export const TICKET_TTL_MS = 60_000;
 export const PERSIST_EVERY_MS = 10 * 60_000;
 /** Topics a socket may follow: known prefixes only, at most MAX_TOPICS (DO tag limit is 10). */
 export const TOPIC_PATTERN =
-  /^(gym\.(access|devices)|vet\.pages|diet\.messages(:[\w-]{1,128})?|parking\.ops|support\.chat(:[\w-]{1,128})?|support\.inbox)$/;
+  /^(gym\.(access|devices)|vet\.pages|diet\.messages(:[\w-]{1,128})?|parking\.ops|support\.chat(:[\w-]{1,128})?|support\.inbox|support\.visitor:[\w-]{1,128})$/;
 const MAX_TOPICS = 8;
 const PRESENCE_KEY = 'presence';
 

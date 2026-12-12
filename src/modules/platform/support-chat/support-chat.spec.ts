@@ -5,7 +5,8 @@ import { SqliteOpsDatabase } from '../../../shared/ops-db/sqlite-ops-db';
 import { FakeFirestore } from '../../../shared/testing/fake-firestore';
 import { FakeLiveHubNamespace } from '../../../shared/testing/fake-live-hub';
 import { TenantStore } from '../../../shared/tenancy/tenant.context';
-import { PLATFORM_LIVE_HUB, SupportChatService } from './support-chat.service';
+import { corsFor } from '../../../config/cors';
+import { PLATFORM_LIVE_HUB, SupportChatService, VISITOR_LIVE_HUB } from './support-chat.service';
 
 const user = (over: Partial<TenantStore> = {}): TenantStore =>
   ({ tenantId: 't1', userId: 'u1', role: 'owner', modules: ['gym'], email: 'u1@x.com', displayName: 'Ali', accountType: 'staff', ...over }) as TenantStore;
@@ -121,5 +122,56 @@ describe('SupportChatService', () => {
       'support.chat:abc',
     ]);
     expect(allowedLiveTopics(user({ accountType: 'gym_member' }), ['support.chat'])).toEqual([]);
+  });
+
+  it('lets a landing-page visitor chat with a secret token, grouped by product in the panel', async () => {
+    const panel = hub.follow(PLATFORM_LIVE_HUB, ['support.inbox']);
+    const started = await chat.startVisitor({
+      product: 'cyber-ready',
+      message: 'Fiyat alabilir miyim?',
+      name: 'Ayşe',
+      email: 'AYSE@x.com',
+      pageUrl: 'https://cyber.odivon.com/fiyat?utm_source=ads#top',
+    });
+    const { id } = started.conversation;
+    expect(started.token).toMatch(/^[0-9a-f]{48}$/);
+    expect(started.conversation).toEqual(expect.objectContaining({ name: 'Ayşe', email: 'ayse@x.com', productLabel: 'Siber Hazırlık' }));
+    expect(started.conversation).not.toHaveProperty('tenantId');
+    await settle();
+    expect(panel.messages().at(-1)).toMatchObject({ topic: 'support.inbox', data: { conversationId: id, product: 'cyber-ready' } });
+
+    // Wrong or missing token: as if it did not exist. App users cannot reach it either.
+    await expect(chat.visitorMessages(id, 'nope')).rejects.toThrow('bulunamadı');
+    await expect(chat.visitorMessages(id, '')).rejects.toThrow('eksik');
+    await expect(chat.userMessages(user(), id)).rejects.toThrow('erişiminiz yok');
+
+    const visitorSocket = hub.follow(VISITOR_LIVE_HUB, [`support.visitor:${id}`]);
+    await chat.agentReply(id, agent, 'Merhaba Ayşe');
+    await settle();
+    expect(visitorSocket.messages().map((m) => m.topic)).toEqual([`support.visitor:${id}`]);
+    expect((await chat.visitorConversation(id, started.token)).conversation.unreadUser).toBe(1);
+    await chat.visitorRead(id, started.token);
+    await chat.visitorMessage(id, started.token, 'Teşekkürler');
+    await chat.visitorContact(id, started.token, { email: 'yeni@x.com' });
+
+    const list = await chat.list({ product: 'cyber-ready' });
+    expect(list.conversations[0]).toMatchObject({
+      channel: 'web',
+      pageUrl: 'https://cyber.odivon.com/fiyat',
+      userEmail: 'yeni@x.com',
+      tenantName: 'Tanıtım sayfası ziyaretçisi',
+      unreadAgent: 1,
+      unreadUser: 0,
+    });
+    expect(list.groups.products).toEqual([expect.objectContaining({ key: 'cyber-ready', label: 'Siber Hazırlık', total: 1 })]);
+    expect((await chat.visitorMessages(id, started.token)).map((m) => m.author)).toEqual(['user', 'agent', 'user']);
+
+    await expect(chat.startVisitor({ product: 'Bad Code!', message: 'x' })).rejects.toThrow('ürün kodu');
+  });
+
+  it('opens the visitor endpoints to any origin without credentials', () => {
+    const allowed = new Set(['https://admin.odivon.com']);
+    expect(corsFor('/api/v1/support/chat/public/conversations', 'https://www.example.com', allowed)).toMatchObject({ origin: true, credentials: false });
+    expect(corsFor('/api/v1/platform/support-chat', 'https://www.example.com', allowed)).toMatchObject({ origin: false });
   });
 });

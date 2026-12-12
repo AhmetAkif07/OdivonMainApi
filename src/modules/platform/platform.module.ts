@@ -1,5 +1,10 @@
 import { PlatformTicketsService } from './tickets/tickets.service';
-import { PlatformSupportChatController, SupportChatController } from './support-chat/support-chat.controller';
+import {
+  PlatformSupportChatController,
+  SupportChatController,
+  SupportVisitorChatController,
+  SupportVisitorThrottlerGuard,
+} from './support-chat/support-chat.controller';
 import { SupportChatService } from './support-chat/support-chat.service';
 import {
   PlatformTicketsController,
@@ -73,6 +78,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     PlatformTicketsController,
     SupportChatController,
     PlatformSupportChatController,
+    SupportVisitorChatController,
     PlatformMeController,
     PlatformDashboardController,
     PlatformTenantsController,
@@ -102,6 +108,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     PlatformBackendsService,
     PlatformTicketsService,
     SupportChatService,
+    SupportVisitorThrottlerGuard,
     PlatformAdminGuard,
     PlatformAuditService,
     PlatformDashboardService,

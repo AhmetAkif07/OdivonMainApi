@@ -58,9 +58,9 @@ export function isCorsOriginAllowed(
 
 /**
  * Unauthenticated endpoints that clinic websites call from their own domains (e.g. a diet
- * clinic's www.klinik.com). Any origin may read them, without credentials.
+ * clinic's www.klinik.com), and the landing-page live chat widget (support/chat/public). Any origin may read them, without credentials.
  */
-const PUBLIC_PATH = /^\/api\/v1\/diet\/public\//;
+const PUBLIC_PATH = /^\/api\/v1\/(diet\/public|support\/chat\/public)\//;
 
 export interface CorsDecision {
   origin: boolean;

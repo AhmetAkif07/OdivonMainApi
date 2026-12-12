@@ -1,8 +1,15 @@
-import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ProductModule } from '../../../shared/authorization/constants';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
-import { publishLive } from '../../../shared/live/live-hub';
+import { issueLiveTicket, liveHubAvailable, publishLive } from '../../../shared/live/live-hub';
 import { OpsDatabase, opsDatabase, opsId, OpsValue } from '../../../shared/ops-db/ops-db';
 import { TenantStore } from '../../../shared/tenancy/tenant.context';
 import { PRODUCT_LABELS, resolveTicketProduct, UNKNOWN_GROUP } from '../tickets/ticket-grouping';
@@ -15,21 +22,32 @@ import { SupportChatStatus } from './dto';
  * conversation starts. Each new message sends a live signal (ids only), and the screens refetch:
  *   - to the panel: hub `__platform__`, topic `support.inbox`
  *   - to the user:  their tenant hub, topics `support.chat` and `support.chat:{conversationId}`
+ *   - to a landing-page visitor (channel 'web'): hub `__visitors__`, topic `support.visitor:{id}`
  */
 export const PLATFORM_LIVE_HUB = '__platform__';
 export const SUPPORT_INBOX_TOPIC = 'support.inbox';
+export const VISITOR_LIVE_HUB = '__visitors__';
+/** tenant_id of landing-page visitor conversations (they belong to no tenant). */
+export const VISITOR_TENANT = '__visitor__';
+export const VISITOR_TENANT_NAME = 'Tanıtım sayfası ziyaretçisi';
+/** Product codes a landing page may send: every Odivon product, not only MainAPI's modules. */
+export const PRODUCT_CODE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 const PREVIEW_LENGTH = 160;
 const LIST_LIMIT = 500;
 const MESSAGE_PAGE = 200;
 
 export type SupportAuthor = 'user' | 'agent' | 'system';
+export type SupportChannel = 'app' | 'web';
 
 export interface SupportConversation {
   id: string;
   tenantId: string;
   tenantName: string | null;
-  product: ProductModule | null;
+  product: string | null;
   productLabel: string | null;
+  /** app: a signed-in product user; web: a visitor of the product's landing page. */
+  channel: SupportChannel;
+  pageUrl: string | null;
   userId: string;
   userName: string | null;
   userEmail: string | null;
@@ -70,13 +88,15 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 const num = (value: unknown): number => (typeof value === 'number' ? value : Number(value ?? 0) || 0);
 
 function toConversation(row: Row): SupportConversation {
-  const product = text(row['product']) as ProductModule | null;
+  const product = text(row['product']);
   return {
     id: String(row['id']),
     tenantId: String(row['tenant_id']),
     tenantName: text(row['tenant_name']),
     product,
-    productLabel: product ? (PRODUCT_LABELS[product] ?? product) : null,
+    productLabel: product ? productLabel(product) : null,
+    channel: row['channel'] === 'web' ? 'web' : 'app',
+    pageUrl: text(row['page_url']),
     userId: String(row['user_id']),
     userName: text(row['user_name']),
     userEmail: text(row['user_email']),
@@ -120,6 +140,43 @@ function nextMessageId(now = Date.now()): string {
   return `${time.toString(36).padStart(9, '0')}${idSeq.toString(36).padStart(4, '0')}${random}`;
 }
 
+/** Landing-page product codes that are not MainAPI modules (odivon.com /urunler). */
+const EXTRA_PRODUCT_LABELS: Record<string, string> = {
+  odivon: 'Odivon (genel)',
+  erp: 'Odivon ERP',
+  'fatura-pro': 'Fatura Pro',
+  school: 'Okul',
+  api: 'Odivon API',
+  'samo-int': 'Samo International',
+  ikimiz: 'İkimiz',
+};
+
+export function productLabel(code: string): string {
+  return PRODUCT_LABELS[code as ProductModule] ?? EXTRA_PRODUCT_LABELS[code] ?? code;
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function sameHash(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** Only http(s) pages, without query or fragment (no tracking ids or tokens in the panel). */
+function cleanPageUrl(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return `${url.origin}${url.pathname}`.slice(0, 300);
+  } catch {
+    return null;
+  }
+}
+
 function preview(body: string): string {
   const flat = body.replace(/\s+/g, ' ').trim();
   return flat.length > PREVIEW_LENGTH ? `${flat.slice(0, PREVIEW_LENGTH - 1)}…` : flat;
@@ -130,6 +187,31 @@ function staffOnly(user: TenantStore): void {
   if (user.accountType === 'gym_member' || user.accountType === 'diet_member') {
     throw new ForbiddenException('Canlı destek yalnızca işletme kullanıcıları içindir.');
   }
+}
+
+/** What a visitor may see of their own conversation (no internal ids, notes or assignee). */
+export interface VisitorConversation {
+  id: string;
+  product: string | null;
+  productLabel: string | null;
+  status: SupportChatStatus;
+  unreadUser: number;
+  name: string | null;
+  email: string | null;
+  createdAt: string;
+}
+
+function toVisitorView(c: SupportConversation): VisitorConversation {
+  return {
+    id: c.id,
+    product: c.product,
+    productLabel: c.productLabel,
+    status: c.status,
+    unreadUser: c.unreadUser,
+    name: c.userName,
+    email: c.userEmail,
+    createdAt: c.createdAt,
+  };
 }
 
 @Injectable()
@@ -307,8 +389,8 @@ export class SupportChatService {
       groups: {
         products: sortGroups(
           products.results.map((row) => {
-            const key = text(row['key']) as ProductModule | null;
-            return group(row, key ? (PRODUCT_LABELS[key] ?? key) : 'Ürün belirtilmemiş');
+            const key = text(row['key']);
+            return group(row, key ? productLabel(key) : 'Ürün belirtilmemiş');
           }),
         ),
         tenants: sortGroups(tenants.results.map((row) => group(row, text(row['label']) ?? String(row['key'])))),
@@ -390,6 +472,126 @@ export class SupportChatService {
     return updated;
   }
 
+  // ─── Landing-page visitors (no sign-in) ───────────────────────────────────
+
+  /**
+   * A visitor starts a chat from a product's landing page. The answer carries a secret token the
+   * widget keeps in localStorage; every later call must send it (X-Visitor-Token).
+   */
+  async startVisitor(input: {
+    product: string;
+    message: string;
+    name?: string;
+    email?: string;
+    pageUrl?: string;
+  }): Promise<{ conversation: VisitorConversation; messages: SupportMessage[]; token: string }> {
+    const db = this.db();
+    const product = input.product.trim().toLowerCase();
+    if (!PRODUCT_CODE.test(product)) throw new ForbiddenException('Geçersiz ürün kodu.');
+    const now = new Date().toISOString();
+    const id = opsId();
+    const visitorId = `v_${randomBytes(9).toString('hex')}`;
+    const token = randomBytes(24).toString('hex');
+    const body = input.message.trim();
+    const name = input.name?.trim() || null;
+    const email = input.email?.trim().toLowerCase() || null;
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO support_conversations (id, tenant_id, tenant_name, product, user_id, user_name, user_email, subject,
+           status, unread_agent, unread_user, message_count, last_message_at, last_message_preview, last_author, created_at,
+           channel, visitor_token_hash, page_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'open', 1, 0, 1, ?, ?, 'user', ?, 'web', ?, ?)`,
+        )
+        .bind(
+          id,
+          VISITOR_TENANT,
+          VISITOR_TENANT_NAME,
+          product,
+          visitorId,
+          name,
+          email,
+          now,
+          preview(body),
+          now,
+          hashToken(token),
+          cleanPageUrl(input.pageUrl),
+        ),
+      this.insertMessage(db, id, 'user', visitorId, name, body, now),
+    ]);
+    this.signalPanel(id, VISITOR_TENANT, product);
+    return { conversation: toVisitorView(await this.mustGet(id)), messages: await this.messages(id), token };
+  }
+
+  async visitorConversation(id: string, token: string): Promise<{ conversation: VisitorConversation; messages: SupportMessage[] }> {
+    const conversation = await this.visitor(id, token);
+    return { conversation: toVisitorView(conversation), messages: await this.messages(id) };
+  }
+
+  async visitorMessages(id: string, token: string, after?: string): Promise<SupportMessage[]> {
+    await this.visitor(id, token);
+    return this.messages(id, after);
+  }
+
+  async visitorMessage(id: string, token: string, body: string): Promise<SupportMessage> {
+    const conversation = await this.visitor(id, token);
+    const db = this.db();
+    const now = new Date().toISOString();
+    const clean = body.trim();
+    await db.batch([
+      this.insertMessage(db, id, 'user', conversation.userId, conversation.userName, clean, now),
+      db
+        .prepare(
+          `UPDATE support_conversations SET status = 'open', closed_at = NULL, unread_agent = unread_agent + 1,
+           message_count = message_count + 1, last_message_at = ?, last_message_preview = ?, last_author = 'user' WHERE id = ?`,
+        )
+        .bind(now, preview(clean), id),
+    ]);
+    this.signalPanel(id, VISITOR_TENANT, conversation.product);
+    return (await this.messages(id)).at(-1)!;
+  }
+
+  /** The visitor leaves (or corrects) a name / e-mail so the team can answer later by mail. */
+  async visitorContact(id: string, token: string, contact: { name?: string; email?: string }): Promise<VisitorConversation> {
+    await this.visitor(id, token);
+    await this.db()
+      .prepare('UPDATE support_conversations SET user_name = COALESCE(?, user_name), user_email = COALESCE(?, user_email) WHERE id = ?')
+      .bind(contact.name?.trim() || null, contact.email?.trim().toLowerCase() || null, id)
+      .run();
+    const updated = await this.mustGet(id);
+    this.signalPanel(id, VISITOR_TENANT, updated.product);
+    return toVisitorView(updated);
+  }
+
+  async visitorRead(id: string, token: string): Promise<{ ok: true }> {
+    await this.visitor(id, token);
+    await this.db().prepare('UPDATE support_conversations SET unread_user = 0 WHERE id = ?').bind(id).run();
+    return { ok: true };
+  }
+
+  /** A 60-second socket ticket for the visitor's own conversation (hub `__visitors__`). */
+  async visitorLiveTicket(id: string, token: string): Promise<{ ticket: string; expiresAt: string; path: string }> {
+    await this.visitor(id, token);
+    if (!liveHubAvailable()) throw new ServiceUnavailableException('Canlı kanal kapalı; yoklama ile devam edin.');
+    const issued = await issueLiveTicket(VISITOR_LIVE_HUB, id, [`support.visitor:${id}`]);
+    return {
+      ticket: issued.ticket,
+      expiresAt: issued.expiresAt,
+      path: `/api/v1/live/socket?ticket=${encodeURIComponent(issued.ticket)}`,
+    };
+  }
+
+  private async visitor(id: string, token: string | undefined): Promise<SupportConversation> {
+    if (!token) throw new UnauthorizedException('Ziyaretçi anahtarı eksik.');
+    const row = await this.db()
+      .prepare("SELECT * FROM support_conversations WHERE id = ? AND channel = 'web'")
+      .bind(id)
+      .first<Row>();
+    const hash = text(row?.['visitor_token_hash']);
+    if (!row || !hash || !sameHash(hash, hashToken(token))) throw new NotFoundException('Görüşme bulunamadı.');
+    return toConversation(row);
+  }
+
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
   private insertMessage(
@@ -458,6 +660,10 @@ export class SupportChatService {
   }
 
   private signalUser(conversation: SupportConversation): void {
+    if (conversation.channel === 'web') {
+      publishLive(VISITOR_LIVE_HUB, [`support.visitor:${conversation.id}`], { conversationId: conversation.id });
+      return;
+    }
     publishLive(conversation.tenantId, ['support.chat', `support.chat:${conversation.id}`], {
       conversationId: conversation.id,
       userId: conversation.userId,
