@@ -78,6 +78,11 @@ export interface DietClient extends BaseDocument {
   clinicalNotes: string;
   /** Member portal account (set when the dietitian invites the client). */
   portal?: DietClientPortal | null;
+  /** Clinic service package agreed with the client (web panel). */
+  packageId?: string;
+  packageTitle?: string;
+  packagePriceTl?: number | null;
+  packageSessions?: number | null;
 }
 
 export const DIET_PORTAL_STATUSES = ['invited', 'active', 'disabled'] as const;
@@ -106,6 +111,12 @@ export interface DietMeasurement extends BaseDocument {
   metabolicAge: number | null;
   note: string;
   source: 'dietitian' | 'member';
+  /** Extended BIA / circumference values entered on the web panel. */
+  ecwTbwRatio?: number | null;
+  phaseAngleDeg?: number | null;
+  neckCm?: number | null;
+  armCm?: number | null;
+  thighCm?: number | null;
 }
 
 export interface DietMeal {

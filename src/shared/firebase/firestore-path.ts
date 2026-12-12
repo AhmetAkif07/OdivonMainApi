@@ -300,6 +300,13 @@ export const TENANT_COLLECTION = {
   dietVouchers: 'dietVouchers',
   dietWaitlist: 'dietWaitlist',
   dietBranches: 'dietBranches',
+  dietLabs: 'dietLabs',
+  dietMedications: 'dietMedications',
+  dietSupplements: 'dietSupplements',
+  dietGlp1Profiles: 'dietGlp1Profiles',
+  dietFoods: 'dietFoods',
+  dietActivity: 'dietActivity',
+  dietWorkspaceMeta: 'dietWorkspaceMeta',
 } as const;
 
 export const ROOT_COLLECTION = {

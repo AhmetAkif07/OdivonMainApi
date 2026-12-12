@@ -28,12 +28,14 @@ import { DietReferralService } from './diet-referral.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietStaffService } from './diet-staff.service';
 import { DietController } from './diet.controller';
+import { DietWorkspaceController } from './diet-workspace.controller';
+import { DietWorkspaceService } from './diet-workspace.service';
 import { DietRepository } from './diet.repository';
 import { DietService } from './diet.service';
 
 @Module({
   imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
-  controllers: [DietDemoRequestController, DietReferralController, DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietController],
+  controllers: [DietDemoRequestController, DietReferralController, DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietWorkspaceController, DietController],
   providers: [
     DietService,
     DietPortalService,
@@ -45,6 +47,7 @@ import { DietService } from './diet.service';
     DietPublicService,
     DietNotifyService,
     DietReferralService,
+    DietWorkspaceService,
     DietSalesThrottlerGuard,
     DietPublicThrottlerGuard,
     DietRepository,

@@ -23,6 +23,13 @@ export const DIET_COLLECTIONS = {
   vouchers: TENANT_COLLECTION.dietVouchers,
   waitlist: TENANT_COLLECTION.dietWaitlist,
   branches: TENANT_COLLECTION.dietBranches,
+  labs: TENANT_COLLECTION.dietLabs,
+  medications: TENANT_COLLECTION.dietMedications,
+  supplements: TENANT_COLLECTION.dietSupplements,
+  glp1Profiles: TENANT_COLLECTION.dietGlp1Profiles,
+  foods: TENANT_COLLECTION.dietFoods,
+  activity: TENANT_COLLECTION.dietActivity,
+  workspaceMeta: TENANT_COLLECTION.dietWorkspaceMeta,
 } as const;
 
 export type DietCollection = (typeof DIET_COLLECTIONS)[keyof typeof DIET_COLLECTIONS];

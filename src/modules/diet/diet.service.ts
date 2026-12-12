@@ -473,7 +473,7 @@ export class DietService {
     author: DietMessage['author'],
     authorName: string,
     body: string,
-    extra: { attachments?: DietMessage['attachments']; taskId?: string; requestId?: string } = {},
+    extra: { attachments?: DietMessage['attachments']; taskId?: string; requestId?: string; id?: string } = {},
   ): Promise<DietMessage> {
     const at = new Date().toISOString();
     const message = await this.repo.createMessage<DietMessage>(
@@ -487,6 +487,7 @@ export class DietService {
         taskId: extra.taskId ?? null,
         requestId: extra.requestId ?? null,
       },
+      extra.id,
     );
     const conversation = await this.conversation(clientId);
     await this.repo.save(

@@ -51,9 +51,9 @@ export class DietRepository {
     return rows.filter((item) => !isDeleted(item));
   }
 
-  async createMessage<T extends BaseDocument>(fields: Omit<T, keyof BaseDocument>): Promise<T> {
-    if (!this.messageRecords.ops) return this.create<T>('dietMessages' as DietCollection, fields, { audit: false });
-    const item = { ...createBaseFields(this.collection('dietMessages' as DietCollection).doc().id, this.userId()), ...fields } as T;
+  async createMessage<T extends BaseDocument>(fields: Omit<T, keyof BaseDocument>, id?: string): Promise<T> {
+    if (!this.messageRecords.ops) return this.create<T>('dietMessages' as DietCollection, fields, { id, audit: false });
+    const item = { ...createBaseFields(id ?? this.collection('dietMessages' as DietCollection).doc().id, this.userId()), ...fields } as T;
     await this.messageRecords.put(this.tenant.getTenantId(), item);
     return item;
   }
