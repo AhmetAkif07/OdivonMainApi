@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
-import { deleteMedia, getBase64, mediaKey, putBase64 } from '../../shared/media/media-store';
+import { deleteMedia, getBase64, mediaBucket, mediaKey, putBase64 } from '../../shared/media/media-store';
 import { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
@@ -10,22 +10,30 @@ import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { PaginatedResult } from '../../shared/http/paginated.result';
 import { MailService } from '../../shared/mail/mail.service';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
+import { DrivingSchoolMediaService } from './driving-school-media.service';
+import { DrivingSchoolSmsService } from './driving-school-sms.service';
 import {
   AddExamCandidateDto,
+  BulkImportStudentsDto,
   CreateAccountDto,
   CreateDemoRequestDto,
   CreateExamDto,
   CreateInstructorDto,
+  CreateLeadDto,
   CreateLessonDto,
   CreateStudentDto,
   CreateTermDto,
   CreateTransactionDto,
   CreateVehicleDto,
+  CreateVehicleExpenseDto,
   ListDrivingSchoolQueryDto,
+  PublicPreRegisterDto,
   SendReminderDto,
   UpdateExamCandidateDto,
   UpdateExamDto,
+  UpdateInstallmentMetaDto,
   UpdateInstructorDto,
+  UpdateLeadDto,
   UpdateLessonDto,
   UpdateSchoolSettingsDto,
   UpdateStudentDto,
@@ -42,6 +50,7 @@ import {
   DrivingSchoolExamCandidate,
   DrivingSchoolInstallment,
   DrivingSchoolInstructor,
+  DrivingSchoolLead,
   DrivingSchoolLesson,
   DrivingSchoolPaymentMethod,
   DrivingSchoolReminderCandidate,
@@ -53,6 +62,7 @@ import {
   DrivingSchoolTerm,
   DrivingSchoolTransaction,
   DrivingSchoolVehicle,
+  DrivingSchoolVehicleExpense,
   MEB_DOC_KEYS,
   MebDocKey,
 } from './driving-school.types';
@@ -62,17 +72,20 @@ type SchoolCollection =
   | 'drivingSchoolStudents'
   | 'drivingSchoolInstructors'
   | 'drivingSchoolVehicles'
+  | 'drivingSchoolVehicleExpenses'
   | 'drivingSchoolLessons'
   | 'drivingSchoolTerms'
   | 'drivingSchoolExams'
   | 'drivingSchoolAccounts'
   | 'drivingSchoolTransactions'
+  | 'drivingSchoolLeads'
   | 'drivingSchoolSettings'
   | 'drivingSchoolStudentDocs'
   | 'drivingSchoolReminders'
   | 'drivingSchoolAuditLogs';
 
-const MAX_DOC_BYTES = 700 * 1024;
+const MAX_FIRESTORE_DOC_BYTES = 700 * 1024;
+const MAX_R2_DOC_BYTES = 10 * 1024 * 1024;
 const REMINDER_CATEGORY_LABELS: Record<DrivingSchoolReminderCategory, string> = {
   lesson: 'Direksiyon Dersi Hatırlatması',
   installment: 'Ödeme / Taksit Hatırlatması',
@@ -87,6 +100,8 @@ export class DrivingSchoolService {
     private readonly firebase: FirebaseService,
     private readonly tenant: TenantContext,
     @Optional() private readonly mail?: MailService,
+    @Optional() private readonly media?: DrivingSchoolMediaService,
+    @Optional() private readonly sms?: DrivingSchoolSmsService,
   ) {}
 
   me() {
@@ -194,6 +209,7 @@ export class DrivingSchoolService {
         tenantId: this.tenant.getTenantId(),
         ...dto,
         ...linked,
+        lessonType: dto.lessonType ?? 'traffic',
         status: 'scheduled',
         notes: dto.notes ?? '',
       } as DrivingSchoolLesson;
@@ -218,8 +234,16 @@ export class DrivingSchoolService {
     });
   }
 
-  setLessonStatus(id: string, status: DrivingSchoolLesson['status']) {
-    return this.update<DrivingSchoolLesson>('drivingSchoolLessons', id, { status });
+  setLessonStatus(id: string, status: DrivingSchoolLesson['status'], studentSignatureDataUrl?: string) {
+    const cleanSig =
+      studentSignatureDataUrl && studentSignatureDataUrl.startsWith('data:image/png;base64,') && studentSignatureDataUrl.length < 180_000
+        ? studentSignatureDataUrl
+        : undefined;
+    return this.update<DrivingSchoolLesson>('drivingSchoolLessons', id, {
+      status,
+      ...(status === 'completed' ? { completedAt: new Date().toISOString() } : {}),
+      ...(cleanSig ? { studentSignatureDataUrl: cleanSig } : {}),
+    });
   }
 
   // --- MEB Terms ---
@@ -322,6 +346,8 @@ export class DrivingSchoolService {
     const remainder = remaining > 0 ? remaining - baseAmount * count : 0;
     const baseDate = new Date(dto.firstDueDate || new Date().toISOString().slice(0, 10));
 
+    const yearPrefix = new Date().getFullYear();
+    const seriesCode = Math.floor(1000 + Math.random() * 9000);
     const installments: DrivingSchoolInstallment[] =
       remaining > 0
         ? Array.from({ length: count }, (_, idx) => {
@@ -333,6 +359,10 @@ export class DrivingSchoolService {
               dueDate,
               amount: idx === count - 1 ? baseAmount + remainder : baseAmount,
               status: 'pending',
+              noteNo: `SNT-${yearPrefix}-${seriesCode}-${String(idx + 1).padStart(2, '0')}`,
+              noteStatus: 'portfolio',
+              invoiceStatus: 'pending',
+              vatRate: 10,
             };
           })
         : [];
@@ -343,6 +373,12 @@ export class DrivingSchoolService {
       licenseClass: dto.licenseClass,
       totalAmount: dto.totalAmount,
       downPayment: dto.downPayment,
+      ...(dto.debtorTcNo ? { debtorTcNo: dto.debtorTcNo } : {}),
+      ...(dto.debtorAddress ? { debtorAddress: dto.debtorAddress } : {}),
+      ...(dto.guarantorName ? { guarantorName: dto.guarantorName } : {}),
+      ...(dto.guarantorTcNo ? { guarantorTcNo: dto.guarantorTcNo } : {}),
+      ...(dto.guarantorPhone ? { guarantorPhone: dto.guarantorPhone } : {}),
+      ...(dto.guarantorAddress ? { guarantorAddress: dto.guarantorAddress } : {}),
       installments,
     });
 
@@ -368,7 +404,7 @@ export class DrivingSchoolService {
 
     const paidAt = new Date().toISOString().slice(0, 10);
     const updatedInstallments = account.installments.map((i) =>
-      i.id === installmentId ? { ...i, status: 'paid' as const, paidAt, method } : i,
+      i.id === installmentId ? { ...i, status: 'paid' as const, paidAt, method, noteStatus: 'collected' as const } : i,
     );
     const updated = await this.update<DrivingSchoolAccount>('drivingSchoolAccounts', accountId, {
       installments: updatedInstallments,
@@ -385,6 +421,14 @@ export class DrivingSchoolService {
     });
 
     return updated;
+  }
+
+  async updateInstallmentMeta(accountId: string, installmentId: string, dto: UpdateInstallmentMetaDto) {
+    const account = await this.get<DrivingSchoolAccount>('drivingSchoolAccounts', accountId);
+    const exists = (account.installments ?? []).some((i) => i.id === installmentId);
+    if (!exists) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Taksit / senet bulunamadı.');
+    const next = account.installments.map((i) => (i.id === installmentId ? { ...i, ...omitUndefined(dto) } : i));
+    return this.update<DrivingSchoolAccount>('drivingSchoolAccounts', accountId, { installments: next });
   }
 
   transactions(query: ListDrivingSchoolQueryDto) {
@@ -475,8 +519,12 @@ export class DrivingSchoolService {
       throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'Geçersiz dosya içeriği (base64).');
     }
     const sizeBytes = Buffer.byteLength(cleanBase64, 'base64');
-    if (sizeBytes <= 0 || sizeBytes > MAX_DOC_BYTES) {
-      throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'Dosya boyutu en fazla 700 KB olabilir.');
+    const maxBytes = mediaBucket() ? MAX_R2_DOC_BYTES : MAX_FIRESTORE_DOC_BYTES;
+    if (sizeBytes <= 0 || sizeBytes > maxBytes) {
+      throw new AppException(
+        ErrorCode.DRIVING_SCHOOL_INVALID,
+        mediaBucket() ? 'Dosya boyutu en fazla 10 MB olabilir.' : 'Dosya boyutu en fazla 700 KB olabilir.',
+      );
     }
 
     const now = new Date().toISOString();
@@ -502,6 +550,7 @@ export class DrivingSchoolService {
       mimeType: stored.mimeType,
       sizeBytes: stored.sizeBytes,
       uploadedAt: stored.uploadedAt,
+      ...(objectKey && this.media ? { mediaUrl: this.media.signedUrl(objectKey) } : {}),
     };
     const nextDocs: Partial<Record<MebDocKey, boolean>> = { ...(student.docs ?? {}), [key]: true };
     const nextFiles: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>> = { ...(student.docFiles ?? {}), [key]: fileMeta };
@@ -526,9 +575,58 @@ export class DrivingSchoolService {
     if (data.mediaKey && !data.dataBase64) {
       const bytes = await getBase64(data.mediaKey);
       if (bytes === null) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Yüklenmiş evrak dosyası bulunamadı.');
-      return { ...data, dataBase64: bytes };
+      return { ...data, dataBase64: bytes, mediaUrl: this.media?.signedUrl(data.mediaKey) ?? null };
     }
     return data;
+  }
+
+  // --- Bulk Student CSV/Excel Import ---
+  async bulkImportStudents(dto: BulkImportStudentsDto) {
+    const rows = (dto.students ?? []).slice(0, 200);
+    if (!rows.length) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'İçe aktarılacak en az 1 kursiyer satırı gereklidir.');
+    }
+    const existing = await this.list<DrivingSchoolStudent>('drivingSchoolStudents', { limit: 100 });
+    const existingEmails = new Set(existing.items.map((s) => s.email.toLocaleLowerCase('tr')).filter(Boolean));
+    const existingTc = new Set(existing.items.map((s) => (s.tcNo ?? '').trim()).filter(Boolean));
+
+    const created: DrivingSchoolStudent[] = [];
+    const skipped: Array<{ row: number; fullName: string; reason: string }> = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const fullName = (r.fullName ?? '').trim();
+      const email = (r.email ?? '').trim().toLowerCase() || `aday${Date.now()}${i}@kurs.local`;
+      const phone = (r.phone ?? '').trim() || '05000000000';
+      const tcNo = (r.tcNo ?? '').replace(/\D/g, '').slice(0, 11);
+
+      if (fullName.length < 2) {
+        skipped.push({ row: i + 1, fullName: fullName || '-', reason: 'Ad soyad geçersiz' });
+        continue;
+      }
+      if ((r.email && existingEmails.has(email)) || (tcNo && existingTc.has(tcNo))) {
+        skipped.push({ row: i + 1, fullName, reason: 'Mükerrer e-posta veya T.C. Kimlik No' });
+        continue;
+      }
+
+      const item = await this.createStudent({
+        fullName,
+        email,
+        phone,
+        licenseClass: (r.licenseClass ?? 'B').trim() || 'B',
+        tcNo: tcNo || undefined,
+        termId: r.termId?.trim() || undefined,
+        transmission: r.transmission === 'auto' ? 'auto' : 'manual',
+        bloodGroup: r.bloodGroup?.trim() || undefined,
+        contractAmount: typeof r.contractAmount === 'number' && r.contractAmount >= 0 ? r.contractAmount : undefined,
+        notes: r.notes?.trim() || undefined,
+      });
+      existingEmails.add(email);
+      if (tcNo) existingTc.add(tcNo);
+      created.push(item);
+    }
+
+    return { createdCount: created.length, skippedCount: skipped.length, skipped, items: created };
   }
 
   async deleteStudentDocument(studentId: string, docKey: string, uncheck = false) {
@@ -731,6 +829,20 @@ export class DrivingSchoolService {
           })
         : false;
       status = ok ? 'sent' : 'failed';
+    } else if (dto.channel === 'sms') {
+      const phone = dto.recipientPhone?.trim();
+      if (!phone) {
+        throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'SMS göndermek için geçerli cep telefonu gereklidir.');
+      }
+      const res = this.sms
+        ? await this.sms.send({
+            phone,
+            message: dto.message.trim(),
+            provider: settings.smsProvider,
+            header: settings.smsHeader,
+          })
+        : { sent: false };
+      status = res.sent ? 'sent' : 'failed';
     }
 
     const ref = this.collection('drivingSchoolReminders').doc();
@@ -751,6 +863,233 @@ export class DrivingSchoolService {
     };
     await ref.set(record);
     return record;
+  }
+
+  // --- Fleet Fuel & Maintenance Expenses + Instructor Monthly Payroll ---
+  vehicleExpenses(query: ListDrivingSchoolQueryDto) {
+    return this.list<DrivingSchoolVehicleExpense>('drivingSchoolVehicleExpenses', query);
+  }
+
+  async createVehicleExpense(dto: CreateVehicleExpenseDto) {
+    const vehicle = await this.get<DrivingSchoolVehicle>('drivingSchoolVehicles', dto.vehicleId);
+    const expense = await this.create<DrivingSchoolVehicleExpense>('drivingSchoolVehicleExpenses', {
+      vehicleId: vehicle.id,
+      vehiclePlate: vehicle.plate,
+      type: dto.type,
+      amount: dto.amount,
+      liters: dto.liters,
+      odometerKm: dto.odometerKm,
+      date: dto.date,
+      notes: dto.notes ?? '',
+    });
+
+    if (typeof dto.odometerKm === 'number' && dto.odometerKm > (vehicle.odometerKm ?? 0)) {
+      await this.update<DrivingSchoolVehicle>('drivingSchoolVehicles', vehicle.id, { odometerKm: dto.odometerKm });
+    }
+
+    const catMap: Record<CreateVehicleExpenseDto['type'], string> = {
+      fuel: 'Araç Yakıt',
+      maintenance: 'Araç Bakım / Onarım',
+      insurance: 'Trafik Sigortası / Kasko',
+      inspection: 'TÜVTÜRK Muayene',
+      other: 'Diğer Filo Gideri',
+    };
+    await this.createTransaction({
+      type: 'expense',
+      category: catMap[dto.type],
+      description: `${vehicle.plate} (${vehicle.brand} ${vehicle.model})${dto.liters ? ` · ${dto.liters} L` : ''}${dto.notes ? ` — ${dto.notes}` : ''}`,
+      amount: dto.amount,
+      method: 'card',
+      date: dto.date,
+    });
+    return expense;
+  }
+
+  async monthlyPayroll(month?: string) {
+    const targetMonth = month && /^\d{4}-\d{2}$/.test(month) ? month : new Date().toISOString().slice(0, 7);
+    const [instructorsRes, lessonsRes, vehiclesRes, expensesRes, settings] = await Promise.all([
+      this.list<DrivingSchoolInstructor>('drivingSchoolInstructors', { limit: 100 }),
+      this.list<DrivingSchoolLesson>('drivingSchoolLessons', { limit: 100 }),
+      this.list<DrivingSchoolVehicle>('drivingSchoolVehicles', { limit: 100 }),
+      this.list<DrivingSchoolVehicleExpense>('drivingSchoolVehicleExpenses', { limit: 100 }),
+      this.getSettings(),
+    ]);
+
+    const unitMinutes = Math.max(30, settings.lessonDurationMinutes || 50);
+    const monthLessons = lessonsRes.items.filter((l) => (l.startsAt || '').slice(0, 7) === targetMonth);
+    const monthExpenses = expensesRes.items.filter((e) => (e.date || '').slice(0, 7) === targetMonth);
+
+    const instructors = instructorsRes.items.map((inst) => {
+      const own = monthLessons.filter((l) => l.instructorId === inst.id && l.status === 'completed');
+      let totalMinutes = 0;
+      let simulatorLessons = 0;
+      let trafficLessons = 0;
+      for (const l of own) {
+        const diff = Math.max(unitMinutes, Math.round((Date.parse(l.endsAt) - Date.parse(l.startsAt)) / 60_000) || unitMinutes);
+        totalMinutes += diff;
+        if (l.lessonType === 'simulator') simulatorLessons += 1;
+        else trafficLessons += 1;
+      }
+      const lessonUnits = Math.round((totalMinutes / unitMinutes) * 10) / 10;
+      const hourlyRate = inst.hourlyRate ?? 350;
+      const totalEarned = Math.round(lessonUnits * hourlyRate);
+      const maxMonthlyUnits = (inst.maxWeeklyHours ?? 40) * 4;
+      return {
+        instructorId: inst.id,
+        fullName: inst.fullName,
+        certificateNumber: inst.certificateNumber,
+        status: inst.status,
+        completedLessons: own.length,
+        simulatorLessons,
+        trafficLessons,
+        lessonUnits,
+        hourlyRate,
+        totalEarned,
+        utilizationPct: maxMonthlyUnits > 0 ? Math.min(100, Math.round((lessonUnits / maxMonthlyUnits) * 100)) : 0,
+      };
+    });
+
+    const fleet = vehiclesRes.items.map((v) => {
+      const vExp = monthExpenses.filter((e) => e.vehicleId === v.id);
+      const fuelCost = vExp.filter((e) => e.type === 'fuel').reduce((s, e) => s + e.amount, 0);
+      const maintenanceCost = vExp.filter((e) => e.type !== 'fuel').reduce((s, e) => s + e.amount, 0);
+      const totalLiters = vExp.reduce((s, e) => s + (e.liters ?? 0), 0);
+      const lessonCount = monthLessons.filter((l) => l.vehicleId === v.id && l.status === 'completed').length;
+      return {
+        vehicleId: v.id,
+        plate: v.plate,
+        model: `${v.brand} ${v.model}`,
+        odometerKm: v.odometerKm ?? 0,
+        lessonCount,
+        fuelCost,
+        maintenanceCost,
+        totalCost: fuelCost + maintenanceCost,
+        totalLiters: Math.round(totalLiters * 10) / 10,
+      };
+    });
+
+    return {
+      month: targetMonth,
+      totalPayroll: instructors.reduce((s, i) => s + i.totalEarned, 0),
+      totalFleetCost: fleet.reduce((s, f) => s + f.totalCost, 0),
+      instructors,
+      fleet,
+      expenses: monthExpenses,
+    };
+  }
+
+  // --- Lead CRM & Public Online Pre-Registration ---
+  leads(query: ListDrivingSchoolQueryDto) {
+    return this.list<DrivingSchoolLead>('drivingSchoolLeads', query);
+  }
+
+  createLead(dto: CreateLeadDto) {
+    return this.create<DrivingSchoolLead>('drivingSchoolLeads', {
+      fullName: dto.fullName.trim(),
+      phone: dto.phone.trim(),
+      email: dto.email?.trim().toLowerCase() ?? '',
+      licenseClass: dto.licenseClass?.trim() || 'B',
+      transmission: dto.transmission ?? 'manual',
+      preferredTerm: dto.preferredTerm?.trim() ?? '',
+      source: dto.source?.trim() || 'manual',
+      status: 'new',
+      notes: dto.notes?.trim() ?? '',
+    });
+  }
+
+  updateLead(id: string, dto: UpdateLeadDto) {
+    return this.update<DrivingSchoolLead>('drivingSchoolLeads', id, dto);
+  }
+
+  async convertLeadToStudent(id: string) {
+    const lead = await this.get<DrivingSchoolLead>('drivingSchoolLeads', id);
+    if (lead.status === 'converted' && lead.convertedStudentId) {
+      return { lead, student: await this.get<DrivingSchoolStudent>('drivingSchoolStudents', lead.convertedStudentId) };
+    }
+    const student = await this.createStudent({
+      fullName: lead.fullName,
+      email: lead.email || `aday-${lead.id.slice(0, 6)}@kurs.local`,
+      phone: lead.phone,
+      licenseClass: lead.licenseClass || 'B',
+      transmission: lead.transmission,
+      notes: lead.notes,
+    });
+    const updatedLead = await this.update<DrivingSchoolLead>('drivingSchoolLeads', id, {
+      status: 'converted',
+      convertedStudentId: student.id,
+    });
+    return { lead: updatedLead, student };
+  }
+
+  async resolvePublicSchool(rawCode: string) {
+    const code = (rawCode ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    if (!code) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Geçersiz kurum başvuru kodu.');
+    const codeSnap = await this.firebase.db.collection('drivingSchoolReferralCodes').doc(code).get();
+    const entry = codeSnap.data() as { tenantId: string } | undefined;
+    if (!codeSnap.exists || !entry?.tenantId) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Sürücü kursu bulunamadı.');
+    }
+    const settingsSnap = await this.firebase.db
+      .collection(tenantCollectionPath(entry.tenantId, 'drivingSchoolSettings'))
+      .doc('default')
+      .get();
+    const settings = (settingsSnap.data() as Partial<DrivingSchoolSettings> | undefined) ?? {};
+    return {
+      code,
+      schoolName: settings.schoolName || 'Odivon Sürücü Kursu',
+      city: settings.city || '',
+      district: settings.district || '',
+      phone: settings.phone || '',
+      address: settings.address || '',
+    };
+  }
+
+  async submitPublicPreRegister(dto: PublicPreRegisterDto) {
+    const code = (dto.schoolCode ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    const codeSnap = await this.firebase.db.collection('drivingSchoolReferralCodes').doc(code).get();
+    const entry = codeSnap.data() as { tenantId: string } | undefined;
+    if (!codeSnap.exists || !entry?.tenantId) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Sürücü kursu başvuru kodu geçersiz.');
+    }
+    const tenantId = entry.tenantId;
+    const col = this.firebase.db.collection(tenantCollectionPath(tenantId, 'drivingSchoolLeads'));
+    const ref = col.doc();
+    const now = new Date().toISOString();
+    const lead: DrivingSchoolLead = {
+      ...createBaseFields(ref.id, 'public:pre-register', now),
+      id: ref.id,
+      tenantId,
+      fullName: dto.fullName.trim(),
+      phone: dto.phone.trim(),
+      email: dto.email?.trim().toLowerCase() ?? '',
+      licenseClass: dto.licenseClass?.trim() || 'B',
+      transmission: dto.transmission ?? 'manual',
+      preferredTerm: dto.preferredTerm?.trim() ?? '',
+      source: 'online-form',
+      status: 'new',
+      notes: dto.notes?.trim() ?? '',
+    };
+    await ref.set(lead);
+
+    const settingsSnap = await this.firebase.db
+      .collection(tenantCollectionPath(tenantId, 'drivingSchoolSettings'))
+      .doc('default')
+      .get();
+    const settings = (settingsSnap.data() as Partial<DrivingSchoolSettings> | undefined) ?? {};
+    if (this.mail && settings.email) {
+      await this.mail
+        .sendDrivingSchoolReminderEmail({
+          to: settings.email,
+          recipientName: settings.schoolName || 'Kurum Yöneticisi',
+          schoolName: settings.schoolName || 'Odivon Driving School',
+          subject: `Yeni Online Ön Kayıt: ${lead.fullName} (${lead.licenseClass})`,
+          categoryLabel: 'Online Ön Kayıt Başvurusu',
+          message: `Ad Soyad: ${lead.fullName}\nTelefon: ${lead.phone}\nEhliyet Sınıfı: ${lead.licenseClass} (${lead.transmission === 'auto' ? 'Otomatik' : 'Manuel'})\nNot: ${lead.notes || '—'}\n\nPaneldeki Ön Kayıt / CRM ekranından tek tıkla kesin kayda dönüştürebilirsiniz.`,
+        })
+        .catch(() => undefined);
+    }
+
+    return { id: lead.id, received: true };
   }
 
   remove(collection: Exclude<SchoolCollection, 'drivingSchoolAuditLogs' | 'drivingSchoolSettings' | 'drivingSchoolStudentDocs' | 'drivingSchoolReminders'>, id: string) {

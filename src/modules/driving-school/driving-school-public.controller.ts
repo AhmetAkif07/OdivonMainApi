@@ -1,6 +1,6 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { CreateDemoRequestDto } from './driving-school.dto';
+import { CreateDemoRequestDto, PublicPreRegisterDto } from './driving-school.dto';
 import { DrivingSchoolService } from './driving-school.service';
 
 @ApiTags('driving-school-public')
@@ -11,5 +11,15 @@ export class DrivingSchoolPublicController {
   @Post('demo-request')
   submitDemo(@Body() dto: CreateDemoRequestDto) {
     return this.service.submitDemoRequest(dto);
+  }
+
+  @Get('school/:code')
+  resolveSchool(@Param('code') code: string) {
+    return this.service.resolvePublicSchool(code);
+  }
+
+  @Post('pre-register')
+  preRegister(@Body() dto: PublicPreRegisterDto) {
+    return this.service.submitPublicPreRegister(dto);
   }
 }

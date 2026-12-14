@@ -24,6 +24,7 @@ export interface DrivingSchoolDocFileMeta {
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
+  mediaUrl?: string | null;
 }
 
 export interface DrivingSchoolStoredDocument extends DrivingSchoolDocFileMeta {
@@ -35,6 +36,16 @@ export interface DrivingSchoolStoredDocument extends DrivingSchoolDocFileMeta {
   dataBase64: string;
   mediaKey?: string | null;
   uploadedBy: string;
+}
+
+export interface DrivingSchoolPracticeAttempt {
+  id: string;
+  takenAt: string;
+  score: number;
+  correctCount: number;
+  totalCount: number;
+  passed: boolean;
+  categoryBreakdown?: Record<string, { correct: number; total: number }>;
 }
 
 export interface DrivingSchoolStudent extends DrivingSchoolDocument {
@@ -50,6 +61,7 @@ export interface DrivingSchoolStudent extends DrivingSchoolDocument {
   bloodGroup?: string;
   docs?: Partial<Record<MebDocKey, boolean>>;
   docFiles?: Partial<Record<MebDocKey, DrivingSchoolDocFileMeta>>;
+  practiceScores?: DrivingSchoolPracticeAttempt[];
   theoryCompletedHours?: number;
   practicalCompletedHours?: number;
   eExamAttempts?: number;
@@ -89,6 +101,8 @@ export interface DrivingSchoolVehicle extends DrivingSchoolDocument {
   lastMaintenanceDate?: string;
 }
 
+export type DrivingSchoolLessonType = 'traffic' | 'simulator' | 'track';
+
 export interface DrivingSchoolLesson extends DrivingSchoolDocument {
   studentId: string;
   studentName: string;
@@ -99,6 +113,9 @@ export interface DrivingSchoolLesson extends DrivingSchoolDocument {
   startsAt: string;
   endsAt: string;
   status: 'scheduled' | 'completed' | 'cancelled' | 'postponed';
+  lessonType?: DrivingSchoolLessonType;
+  studentSignatureDataUrl?: string;
+  completedAt?: string;
   notes: string;
 }
 
@@ -142,6 +159,7 @@ export interface DrivingSchoolExam extends DrivingSchoolDocument {
 }
 
 export type DrivingSchoolPaymentMethod = 'cash' | 'card' | 'transfer' | 'paytr';
+export type DrivingSchoolNoteStatus = 'portfolio' | 'bank' | 'collected' | 'protest' | 'lawyer';
 
 export interface DrivingSchoolInstallment {
   id: string;
@@ -151,6 +169,11 @@ export interface DrivingSchoolInstallment {
   status: 'pending' | 'paid' | 'overdue';
   paidAt?: string;
   method?: DrivingSchoolPaymentMethod;
+  noteNo?: string;
+  noteStatus?: DrivingSchoolNoteStatus;
+  invoiceStatus?: 'pending' | 'issued';
+  invoiceNo?: string;
+  vatRate?: number;
 }
 
 export interface DrivingSchoolAccount extends DrivingSchoolDocument {
@@ -159,7 +182,41 @@ export interface DrivingSchoolAccount extends DrivingSchoolDocument {
   licenseClass: string;
   totalAmount: number;
   downPayment: number;
+  debtorTcNo?: string;
+  debtorAddress?: string;
+  guarantorName?: string;
+  guarantorTcNo?: string;
+  guarantorPhone?: string;
+  guarantorAddress?: string;
   installments: DrivingSchoolInstallment[];
+}
+
+export type DrivingSchoolVehicleExpenseType = 'fuel' | 'maintenance' | 'insurance' | 'inspection' | 'other';
+
+export interface DrivingSchoolVehicleExpense extends DrivingSchoolDocument {
+  vehicleId: string;
+  vehiclePlate: string;
+  type: DrivingSchoolVehicleExpenseType;
+  amount: number;
+  liters?: number;
+  odometerKm?: number;
+  date: string;
+  notes: string;
+}
+
+export type DrivingSchoolLeadStatus = 'new' | 'contacted' | 'followup' | 'converted' | 'lost';
+
+export interface DrivingSchoolLead extends DrivingSchoolDocument {
+  fullName: string;
+  phone: string;
+  email: string;
+  licenseClass: string;
+  transmission: 'manual' | 'auto';
+  preferredTerm: string;
+  source: string;
+  status: DrivingSchoolLeadStatus;
+  notes: string;
+  convertedStudentId?: string;
 }
 
 export interface DrivingSchoolTransaction extends DrivingSchoolDocument {
@@ -194,6 +251,10 @@ export interface DrivingSchoolSettings {
   defaultRetakeTrainingFee: number;
   defaultCourseFeeB: number;
   staff: DrivingSchoolStaffMember[];
+  autoRemindersEnabled?: boolean;
+  autoReminderChannels?: ('email' | 'sms')[];
+  smsProvider?: 'none' | 'netgsm' | 'iletimerkezi';
+  smsHeader?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -211,7 +272,7 @@ export interface DrivingSchoolDemoRequest {
 }
 
 export type DrivingSchoolReminderCategory = 'lesson' | 'installment' | 'exam' | 'missing_docs' | 'vehicle_due';
-export type DrivingSchoolReminderChannel = 'email' | 'whatsapp';
+export type DrivingSchoolReminderChannel = 'email' | 'whatsapp' | 'sms';
 
 export interface DrivingSchoolReminderCandidate {
   id: string;
