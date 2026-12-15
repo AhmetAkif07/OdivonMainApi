@@ -495,12 +495,105 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
       'Destek talepleri panel içi talep formu ve {{satici_eposta}} üzerinden alınır. Hizmeti tamamen durduran sorunlara iş saatlerinde 4 saat, diğer taleplere 2 iş günü içinde ilk yanıt verilmesi hedeflenir.',
   },
 
+  // ---- Partnerlik (iş ortaklığı) programı ---------------------------------------------------
+  // Oran ve süreler modules/partners varsayılanlarıyla aynıdır; panelden değiştirilirse burada da güncelleyin.
+  {
+    id: 'ptr:taraflar',
+    title: 'Taraflar',
+    category: 'parties',
+    kinds: ['partner'],
+    body:
+      'İşbu sözleşme; {{satici_adres}} adresinde mukim, {{satici_vergi_dairesi}} Vergi Dairesi {{satici_vergi_no}} vergi numaralı {{satici_unvan}} ("{{satici_kisa_ad}}") ile ' +
+      'Odivon Partnerlik Programı başvurusu onaylanan {{alici_unvan}} ({{alici_vergi_no}}, {{alici_adres}}) ("Partner") arasında kurulmuştur.',
+  },
+  {
+    id: 'ptr:konu',
+    title: 'Konu ve Bağımsızlık',
+    category: 'subject',
+    kinds: ['partner'],
+    body:
+      'Partner, {{satici_kisa_ad}} ürünlerini kendi çevresine tanıtır ve kendisine verilen partner kodu veya bağlantısıyla gelen işletmelerin aboneliklerinden pay alır. ' +
+      'Partner, {{satici_kisa_ad}}’un çalışanı, temsilcisi, acentesi veya bayisi değildir; {{satici_kisa_ad}} adına sözleşme yapamaz, ödeme kabul edemez ve fiyat, indirim veya özellik taahhüdünde bulunamaz.',
+  },
+  {
+    id: 'ptr:atfetme',
+    title: 'Müşterinin Partnere Bağlanması',
+    category: 'subject',
+    kinds: ['partner'],
+    body:
+      'Bir işletme, kaydından sonraki 14 gün içinde partner koduyla eşleşirse Partner’e bağlanır; ilk geçerli kod esas alınır ve sonradan değiştirilemez. ' +
+      'Program başlamadan önce kayıtlı işletmeler, Partner’in kendi veya yönettiği işletmeleri, başka bir tavsiye programıyla gelen işletmeler ve {{satici_kisa_ad}} satış ekibinin son 30 günde aktif görüşme kaydı bulunan işletmeler Partner’e bağlanmaz.',
+  },
+  {
+    id: 'ptr:pay',
+    title: 'Pay Oranı ve Hesaplama',
+    category: 'payment',
+    kinds: ['partner'],
+    body:
+      'Partner, kendisine bağlı işletmenin abone kaldığı süre boyunca yaptığı her abonelik ödemesinin net tutarının %25’i oranında pay alır. Net tutar, KDV hariç ve iade veya ters ibraz düşülmüş tahsilattır. ' +
+      'Deneme süreleri, test ödemeleri ve {{satici_kisa_ad}}’un manuel tanımladığı abonelikler pay doğurmaz.',
+  },
+  {
+    id: 'ptr:hakedis',
+    title: 'Hak Etme, Hakediş ve Ödeme',
+    category: 'payment',
+    kinds: ['partner'],
+    body:
+      'Her pay, ilgili ödemeden 30 gün sonra hak edilir. Hak edilen paylar her ay toplanır ve izleyen ayın 15’ine kadar Partner’in bildirdiği hesaba ödenir; 500 TL’nin altındaki tutarlar sonraki aya devreder. ' +
+      'Hak edildikten sonra iade edilen bir ödemenin payı sonraki hakedişten mahsup edilir.',
+  },
+  {
+    id: 'ptr:vergi',
+    title: 'Vergi ve Belgeler',
+    category: 'payment',
+    kinds: ['partner'],
+    body:
+      'Kurumsal Partner, hakediş tutarı için fatura düzenler. Bireysel Partner’e yapılan ödemelerde mevzuat gereği yapılması gereken vergi kesintileri {{satici_kisa_ad}} tarafından yapılır ve ilgili belge düzenlenir. ' +
+      'Partner, ödeme için gereken kimlik, vergi ve banka bilgilerini doğru ve güncel tutmakla yükümlüdür.',
+  },
+  {
+    id: 'ptr:pazarlama',
+    title: 'Pazarlama Kuralları ve Marka Kullanımı',
+    category: 'customer_obligations',
+    kinds: ['partner'],
+    body:
+      'Partner; izinsiz toplu ileti göndermez, {{satici_kisa_ad}} markasını veya ürün adlarını arama motoru reklamlarında anahtar kelime olarak kullanmaz, yanıltıcı vaatte bulunmaz ve kendini {{satici_kisa_ad}} olarak tanıtmaz. ' +
+      'Partner, {{satici_kisa_ad}} logo ve materyallerini yalnızca partner panelinde sunulan biçimde ve marka kılavuzuna uygun olarak kullanabilir.',
+  },
+  {
+    id: 'ptr:kvkk',
+    title: 'Gizlilik ve Kişisel Veriler',
+    category: 'data_protection',
+    kinds: ['partner'],
+    body:
+      'Partner, tanıtım sırasında öğrendiği bilgileri yalnızca bu amaçla kullanır ve üçüncü kişilerle paylaşmaz. Partner panelinde bağlı işletmelerin yalnızca adı, ürünü, paketi ve abonelik durumu gösterilir. ' +
+      '{{satici_kisa_ad}}, Partner’in kişisel verilerini partnerlik ilişkisinin yürütülmesi ve yasal yükümlülükleri amacıyla, aydınlatma metnine uygun olarak işler.',
+  },
+  {
+    id: 'ptr:fesih',
+    title: 'Süre ve Fesih',
+    category: 'termination',
+    kinds: ['partner'],
+    body:
+      'Sözleşme belirsiz sürelidir; taraflardan her biri 30 gün önceden yazılı bildirimle feshedebilir. Bu durumda Partner’e bağlı işletmelerin fesihten sonraki 6 ay içinde yaptığı ödemelerden pay ödenmeye devam eder. ' +
+      'Partner’in bu sözleşmeye aykırı davranması halinde {{satici_kisa_ad}} sözleşmeyi derhal feshedebilir; bu durumda henüz hak edilmemiş paylar iptal edilir ve fesihten sonra pay doğmaz.',
+  },
+  {
+    id: 'ptr:degisiklik',
+    title: 'Program Değişiklikleri',
+    category: 'general',
+    kinds: ['partner'],
+    body:
+      '{{satici_kisa_ad}}, pay oranı ve program kurallarındaki değişiklikleri yürürlükten en az 30 gün önce Partner’e e-posta ve partner paneli üzerinden bildirir. Değişiklikler, Partner’e önceden bağlanmış işletmelerin pay oranını geriye dönük olarak düşürmez. ' +
+      'Partner, sözleşmenin {{surum}} sürümünü partner panelinde elektronik olarak onaylayarak kabul eder.',
+  },
+
   // ---- Mücbir sebep / uyuşmazlık / genel ----------------------------------------------------
   {
     id: 'gen:mucbir',
     title: 'Mücbir Sebep',
     category: 'force_majeure',
-    kinds: ['sales', 'sla', 'terms_of_use'],
+    kinds: ['sales', 'sla', 'terms_of_use', 'partner'],
     body:
       'Doğal afet, salgın, savaş, terör, grev, siber saldırı, enerji ve iletişim altyapısındaki yaygın kesintiler ile kamu otoritesi kararları gibi tarafların kontrolü dışındaki olaylar süresince tarafların yükümlülükleri askıya alınır. Mücbir sebep 30 günü aşarsa taraflar sözleşmeyi tazminatsız feshedebilir.',
   },
@@ -508,7 +601,7 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     id: 'gen:uyusmazlik-ticari',
     title: 'Uyuşmazlıkların Çözümü',
     category: 'dispute',
-    kinds: ['sales', 'terms_of_use', 'data_processing', 'sla'],
+    kinds: ['sales', 'terms_of_use', 'data_processing', 'sla', 'partner'],
     body:
       'Bu sözleşme Türk hukukuna tabidir. Ticari uyuşmazlıklarda dava açılmadan önce 6102 sayılı TTK md. 5/A uyarınca arabuluculuğa başvurulur; arabuluculukta anlaşma sağlanamazsa {{yetkili_mahkeme}} mahkemeleri ve icra daireleri yetkilidir. ' +
       '{{satici_kisa_ad}}’un elektronik kayıtları HMK md. 193 kapsamında delil sözleşmesi niteliğindedir.',

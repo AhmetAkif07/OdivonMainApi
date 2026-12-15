@@ -88,3 +88,15 @@ export interface PaymentSession {
   /** Why the checkout could not be created at the provider. */
   errorMessage?: string | null;
 }
+
+/** What SaaS activation hooks learn about the payment that activated the subscription. */
+export interface SaasActivatedPayment {
+  sessionId: string;
+  amountKurus: number;
+  planId: string | null;
+  billingCycle: string | null;
+  mode: 'sandbox' | 'live';
+  paidAt: string;
+}
+
+export type SaasActivatedHook = (tenantId: string, product: string | null, payment: SaasActivatedPayment) => Promise<void>;

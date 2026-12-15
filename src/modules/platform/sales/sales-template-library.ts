@@ -2,12 +2,12 @@ import { SalesChannel, SalesOfferKind } from './sales.config';
 import { SalesBodyFormat } from './sales-templates';
 
 /**
- * Hazır satış şablonları: 5 ana ürün (GYM, Vet, Kuaför, Güzellik, Diyet) için broşür tarzı HTML
- * e-postalar ve WhatsApp / SMS mesajları. Kodda durur (id `lib:<ürün>:<tür>`); panelden doğrudan
- * kullanılabilir ya da "Kopyala" ile düzenlenebilir bir şablona (`salesTemplates`) dönüştürülür.
+ * Hazır satış şablonları: 5 ana ürün (GYM, Vet, Kuaför, Güzellik, Diyet) için fiyat bilgisi
+ * içermeyen modern HTML broşür e-postaları ve WhatsApp / SMS mesajları. Kodda durur
+ * (id `lib:<ürün>:<tür>`); panelden doğrudan kullanılabilir ya da "Kopyala ve düzenle" ile
+ * özelleştirilebilir.
  *
- * Yer tutucular gönderimde lead'e göre dolar: {{isletme}}, {{ad}}, {{ilce}}, {{urun}}, {{fiyat}},
- * {{indirim}}, {{gecerlilik}}.
+ * Yer tutucular gönderimde lead'e göre dolar: {{isletme}}, {{ad}}, {{ilce}}, {{urun}}, {{demo_linki}}.
  */
 
 export const LIBRARY_PREFIX = 'lib:';
@@ -28,30 +28,22 @@ export interface LibraryTemplate {
   ctaUrl: string | null;
   ctaLabel: string | null;
   price: { amount: number; currency: string; period: 'monthly' | 'yearly' | 'once'; discountPercent?: number } | null;
-  /** Gönderimde geçerlilik tarihi verilmezse bugünden bu kadar gün sonrası kullanılır. */
   validDays: number | null;
-  /**
-   * Fiyat, gönderim anında Abonelik Fiyatları'ndan (platformSettings/saasPricing) bu paket ve ürün
-   * için okunur; `price.amount` sadece fiyat bulunamazsa kullanılır.
-   */
   pricePlan: { planId: string; cycle: 'monthly' | 'yearly' } | null;
   whatsappTemplate: null;
   active: true;
 }
 
 interface Feature {
-  icon: string;
+  tag: string;
   title: string;
   text: string;
 }
 
 interface ProductPitch {
   key: LibraryProduct;
-  /** Marka adı (ör. Odivon GYM). */
   brand: string;
-  /** Hedef kitle, cümle içinde: "spor salonları". */
   audience: string;
-  emoji: string;
   color: string;
   colorDark: string;
   soft: string;
@@ -60,8 +52,8 @@ interface ProductPitch {
   pain: string;
   features: Feature[];
   benefits: string[];
-  /** Kampanya e-postasının başlığı. */
   adHeadline: string;
+  adSubline: string;
   waOffer: string;
   waFollowUp: string;
   smsAd: string;
@@ -74,301 +66,329 @@ const PITCHES: ProductPitch[] = [
     key: 'gym',
     brand: 'Odivon GYM',
     audience: 'spor salonları ve stüdyolar',
-    emoji: '🏋️',
-    color: '#059669',
+    color: '#10b981',
     colorDark: '#047857',
     soft: '#ecfdf5',
-    headline: 'Salonunuzu tek panelden yönetin',
-    subline: 'Üyelik, paket, ders programı, giriş kontrolü ve tahsilat bir arada.',
+    headline: 'Salon operasyonunuzu tek modern panelden yönetin',
+    subline: 'Üyelik, paket, grup dersi, turnike geçişi, tahsilat ve üye mobil uygulaması tek platformda.',
     pain:
-      'Üyelik bitişlerini defterden ya da Excel\'den takip etmek, tahsilatı WhatsApp\'tan hatırlatmak ve ders doluluğunu tahmin etmek hem zaman alıyor hem de üye kaybettiriyor.',
+      'Üyelik bitişlerini defterden veya Excel’den takip etmek, tahsilatları elle hatırlatmak ve ders doluluğunu öngörememek hem ekibe zaman kaybettirir hem de üye yenileme oranını düşürür.',
     features: [
-      { icon: '👥', title: 'Üye ve paket yönetimi', text: 'Üyelik, dondurma, paket ve seans hakları otomatik düşer; bitişler önceden uyarır.' },
-      { icon: '📅', title: 'Ders programı', text: 'Grup dersleri, PT seansları ve eğitmen takvimi; üyeler uygulamadan yer ayırır.' },
-      { icon: '📱', title: 'Üye mobil uygulaması', text: 'Üyeleriniz programını, paketini ve ödemelerini telefonundan görür.' },
-      { icon: '🔔', title: 'Otomatik hatırlatmalar', text: 'Üyelik bitişi, ödeme ve ders hatırlatmaları kendiliğinden gider.' },
-      { icon: '💳', title: 'Tahsilat ve kasa', text: 'Taksit, borç ve günlük kasa takibi; kim ne ödedi tek ekranda.' },
-      { icon: '📊', title: 'Raporlar', text: 'Aktif üye, kayıp üye, gelir ve doluluk raporlarıyla doğru karar.' },
+      { tag: '01', title: 'Üye & Paket Yönetimi', text: 'Üyelik, dondurma, paket ve seans hakları otomatik düşer; yenileme zamanı önceden uyarır.' },
+      { tag: '02', title: 'Ders & PT Takvimi', text: 'Grup dersleri, birebir PT seansları ve eğitmen planlaması; üyeler uygulamadan yer ayırır.' },
+      { tag: '03', title: 'Üye Mobil Uygulaması', text: 'Üyeleriniz antrenman programını, paket kalanını ve ölçümlerini telefonundan izler.' },
+      { tag: '04', title: 'Otomatik Hatırlatmalar', text: 'Üyelik bitişi, ders saati ve ödeme hatırlatmaları ekibiniz uğraşmadan otomatik gider.' },
+      { tag: '05', title: 'Tahsilat & Kasa', text: 'Taksit, alacak, POS ve günlük kasa akışı tek ekranda şeffaf şekilde takip edilir.' },
+      { tag: '06', title: 'Canlı Raporlama', text: 'Aktif üye, yenileme oranı, gelir ve ders doluluk raporlarıyla veriye dayalı karar alın.' },
     ],
-    benefits: ['Kurulum ve veri aktarımında birebir destek', 'Şube ve personel yetkilendirmesi', 'Bulut tabanlı: her cihazdan erişim'],
-    adHeadline: 'Yeni sezon üye kaydında Odivon GYM ile hazır olun',
+    benefits: [
+      'Kurulum ve mevcut üye verilerinin aktarımında birebir destek',
+      'Çoklu şube ve rol bazlı personel yetkilendirmesi',
+      'Bulut tabanlı mimari: web ve mobilden anlık erişim',
+    ],
+    adHeadline: 'Yeni dönemde daha düzenli operasyon, daha yüksek üye sadakati',
+    adSubline: 'Odivon GYM ile üyelik takibi, ders planlama ve mobil deneyim tek çatı altında.',
     waOffer:
-      'Merhaba {{ad}} 👋 Ben Odivon\'dan yazıyorum. {{isletme}} için üyelik, ders programı ve tahsilatı tek panelden yöneten Odivon GYM\'i tanıtmak istiyorum. Üyeleriniz mobil uygulamadan ders ayırabiliyor, üyelik bitişleri otomatik hatırlatılıyor.\n\nSize özel fiyat: {{fiyat}}\n\n10 dakikalık kısa bir demo için uygun olduğunuz bir saat var mı?',
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için üyelik, ders programı, tahsilat ve üye mobil uygulamasını tek panelde birleştiren Odivon GYM’i kısaca göstermek isterim.\n\n10 dakikalık canlı bir demo için uygun olduğunuz bir saat var mı?',
     waFollowUp:
-      'Merhaba {{ad}}, geçen gün Odivon GYM hakkında yazmıştım. Üyelik takibi ve tahsilat tarafında en çok zaman alan konu sizde hangisi? Size o kısmı 10 dakikada gösterebilirim 🙂',
-    smsAd: '{{isletme}}: Üyelik, ders ve tahsilatı tek panelden yönetin. Odivon GYM {{fiyat}}. Demo: odivon.com',
-    smsFollowUp: 'Merhaba {{ad}}, Odivon GYM teklifimiz {{gecerlilik}} tarihine kadar geçerli. Sorularınız için bize yazabilirsiniz. odivon.com',
+      'Merhaba {{ad}}, geçen gün Odivon GYM hakkında yazmıştım. Üyelik yenileme takibi veya ders/tahsilat tarafında en çok zaman alan süreç hangisi? Sadece o kısmı 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Üyelik, ders takvimi, tahsilat ve üye mobil uygulaması tek panelde. Odivon GYM canlı demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon GYM canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
     followUpEmail:
-      'Merhaba {{ad}},\n\nGeçen hafta {{isletme}} için gönderdiğimiz Odivon GYM teklifini görme fırsatınız oldu mu?\n\nKısaca hatırlatmak isterim: üyelik bitişlerini otomatik takip etmek, dersleri uygulamadan doldurmak ve tahsilatı tek ekrandan görmek salonların her hafta saatlerce zaman kazanmasını sağlıyor.\n\nSize özel {{fiyat}} teklifimiz {{gecerlilik}} tarihine kadar geçerli. Uygun olduğunuz bir zamanı yazarsanız 15 dakikalık bir demo ayarlayalım.\n\nSevgiler,\nOdivon Ekibi',
+      'Merhaba {{ad}},\n\nGeçen hafta {{isletme}} için paylaştığımız Odivon GYM tanıtımını inceleme fırsatınız oldu mu?\n\nKısaca özetlemek gerekirse; üyelik bitişlerini otomatik takip etmek, ders rezervasyonlarını mobil uygulamaya taşımak ve tahsilatı tek ekrandan görmek salon ekiplerine her hafta ciddi zaman kazandırıyor.\n\nUygun olduğunuz 15 dakikalık bir zaman dilimini paylaşırsanız sistemi {{isletme}} akışına göre canlı gösterebiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
   {
     key: 'vet',
     brand: 'Odivon Vet',
-    audience: 'veteriner klinikleri',
-    emoji: '🐾',
-    color: '#0284c7',
+    audience: 'veteriner klinikleri ve hayvan hastaneleri',
+    color: '#0ea5e9',
     colorDark: '#0369a1',
     soft: '#f0f9ff',
-    headline: 'Kliniğinizin tüm iş akışı tek ekranda',
-    subline: 'Hasta kartı, muayene, aşı takvimi, stok, pet otel ve kasa bir arada.',
+    headline: 'Kliniğinizin tüm medikal ve idari akışı tek ekranda',
+    subline: 'Hasta kartı, muayene, aşı takvimi, stok, pet otel/kuaför ve kasa yönetimi bir arada.',
     pain:
-      'Aşı tarihlerini kaçırmak, hasta geçmişini kağıt dosyalarda aramak ve stok bitince fark etmek hem hastaya hem de kliniğe zaman kaybettiriyor.',
+      'Aşı tarihlerini kaçırmak, hasta geçmişini farklı dosyalarda aramak ve ilaç stoğunu geç fark etmek hem hasta takibini zorlaştırır hem de kliniğin günlük temposunu yavaşlatır.',
     features: [
-      { icon: '📋', title: 'Hasta ve sahip kartı', text: 'Tür, ırk, kilo, alerji ve tüm muayene geçmişi tek dosyada.' },
-      { icon: '💉', title: 'Aşı ve kontrol takvimi', text: 'Yaklaşan aşı ve kontroller için sahiplere otomatik hatırlatma.' },
-      { icon: '🩺', title: 'Muayene ve tedavi', text: 'Muayene, reçete, ameliyat ve yatan hasta kayıtları hızlıca girilir.' },
-      { icon: '🏨', title: 'Pet otel ve bakım', text: 'Konaklama, günlük bakım notları ve tıraş randevuları.' },
-      { icon: '📦', title: 'Stok ve satın alma', text: 'İlaç ve mama stoğu, son kullanma ve kritik seviye uyarıları.' },
-      { icon: '💰', title: 'Kasa ve cari', text: 'Tahsilat, borç takibi ve günlük gelir raporları.' },
+      { tag: '01', title: 'Hasta & Sahip Kartı', text: 'Tür, ırk, kilo, alerji, tahlil ve tüm muayene geçmişi tek dijital dosyada.' },
+      { tag: '02', title: 'Aşı & Kontrol Takvimi', text: 'Yaklaşan aşı ve kontroller için hasta sahiplerine otomatik hatırlatma gider.' },
+      { tag: '03', title: 'Muayene & Yatış', text: 'Muayene, reçete, ameliyat ve yatan hasta süreçleri eksiksiz kayıt altına alınır.' },
+      { tag: '04', title: 'Pet Otel & Kuaför', text: 'Konaklama, günlük bakım notları ve pet kuaför randevuları aynı takvimde.' },
+      { tag: '05', title: 'İlaç & Mama Stoğu', text: 'Kritik stok ve son kullanma tarihi uyarılarıyla fire ve eksikleri önleyin.' },
+      { tag: '06', title: 'Kasa & Cari Takip', text: 'Tahsilat, veresiye/cari bakiye ve günlük klinik gelir raporları anlık hazır.' },
     ],
-    benefits: ['Mevcut hasta listenizi aktarmada destek', 'Çok şubeli klinik ve personel yetkileri', 'Randevu ve hatırlatmalarla daha az kaçan kontrol'],
-    adHeadline: 'Aşı ve kontrol hatırlatmalarını Odivon Vet\'e bırakın',
+    benefits: [
+      'Mevcut hasta ve sahip kayıtlarınızı aktarmada birebir kurulum desteği',
+      'Çoklu şube ve hekim/personel yetkilendirme yapısı',
+      'Otomatik aşı hatırlatmalarıyla düzenli hasta dönüşü',
+    ],
+    adHeadline: 'Aşı takibini ve klinik operasyonunu Odivon Vet’e bırakın',
+    adSubline: 'Hekimler hastaya odaklanırken randevu, stok ve cari süreçler düzenli ilerlesin.',
     waOffer:
-      'Merhaba {{ad}} 👋 Ben Odivon\'dan yazıyorum. {{isletme}} için hasta kartı, aşı takvimi, stok ve kasayı tek panelde toplayan Odivon Vet\'i tanıtmak istiyorum. Yaklaşan aşılar için sahiplere otomatik hatırlatma gidiyor.\n\nSize özel fiyat: {{fiyat}}\n\nKısa bir demo için uygun bir zamanınız var mı?',
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için hasta kartı, otomatik aşı hatırlatma, ilaç stoğu ve kasa takibini tek panelde toplayan Odivon Vet’i kısaca tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
     waFollowUp:
-      'Merhaba {{ad}}, Odivon Vet hakkında yazmıştım. Klinikte en çok zaman alan iş aşı takibi mi, stok mu, yoksa kasa mı? O kısmı size 10 dakikada gösterebilirim 🐾',
-    smsAd: '{{isletme}}: Hasta kartı, aşı takvimi, stok ve kasa tek panelde. Odivon Vet {{fiyat}}. Demo: odivon.com',
-    smsFollowUp: 'Merhaba {{ad}}, Odivon Vet teklifimiz {{gecerlilik}} tarihine kadar geçerli. Demo için bize yazabilirsiniz. odivon.com',
+      'Merhaba {{ad}}, Odivon Vet hakkında yazmıştım. Klinikte en çok zaman alan kısım aşı hatırlatmaları mı, stok mu yoksa cari takip mi? İsterseniz sadece o ekranları 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Hasta kartı, otomatik aşı takvimi, stok ve kasa tek panelde. Odivon Vet canlı demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon Vet canlı demo talep etmek isterseniz bu mesaja yanıt verebilirsiniz. odivon.com',
     followUpEmail:
-      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Vet teklifine göz atabildiniz mi?\n\nKliniklerin en çok faydalandığı kısım genelde aşı ve kontrol hatırlatmaları oluyor: sahipler zamanında geliyor, kaçan randevu azalıyor. Hasta geçmişi, stok ve kasa da aynı ekranda.\n\n{{fiyat}} teklifimiz {{gecerlilik}} tarihine kadar geçerli. Size uygun bir saat yazarsanız kısa bir demo yapalım.\n\nSevgiler,\nOdivon Ekibi',
+      'Merhaba {{ad}},\n\n{{isletme}} için paylaştığımız Odivon Vet tanıtımına göz atma fırsatınız oldu mu?\n\nKliniklerin en hızlı fayda gördüğü alanların başında otomatik aşı ve kontrol hatırlatmaları ile tek ekranda hasta geçmişi geliyor; stok ve kasa da aynı sistemde ilerliyor.\n\nSize uygun kısa bir zaman aralığı paylaşırsanız 15 dakikalık canlı bir demo planlayabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
   {
     key: 'hair',
-    brand: 'Odivon Kuaför',
+    brand: 'Odivon ProHair',
     audience: 'kuaför ve berber salonları',
-    emoji: '✂️',
-    color: '#7c3aed',
+    color: '#8b5cf6',
     colorDark: '#6d28d9',
     soft: '#f5f3ff',
-    headline: 'Randevularınız dolsun, telefonunuz sussun',
-    subline: 'Online randevu, SMS hatırlatma, kasa, paket ve stok takibi.',
+    headline: 'Koltuklarınız dolsun, randevu trafiği kendiliğinden aksın',
+    subline: 'Online randevu, otomatik hatırlatma, müşteri formülleri, personel primi ve kasa tek yerde.',
     pain:
-      'Gün boyu telefonla randevu almak, gelmeyen müşteriler ve unutulan boya formülleri hem koltukları boş bırakıyor hem de ekibi yoruyor.',
+      'Gün boyu telefon ve mesaj trafiğiyle randevu ayarlamak, habersiz gelmeyen müşteriler ve kaybolan işlem/boya notları hem koltuk verimini düşürür hem de ekibi yorar.',
     features: [
-      { icon: '🗓️', title: '7/24 online randevu', text: 'Müşterileriniz size özel sayfadan uygun saati kendisi seçer.' },
-      { icon: '💬', title: 'SMS hatırlatma', text: 'Randevu onayı ve hatırlatması otomatik gider, gelmeme azalır.' },
-      { icon: '🎨', title: 'Müşteri kartı ve formüller', text: 'Boya formülü, tercih ve geçmiş işlemler her müşteride kayıtlı.' },
-      { icon: '💈', title: 'Personel takvimi ve prim', text: 'Her uzmanın takvimi ayrı; prim ve performans raporu hazır.' },
-      { icon: '🧾', title: 'Kasa ve paket satışı', text: 'Hizmet, ürün ve paket satışları; seans hakları otomatik düşer.' },
-      { icon: '⏳', title: 'Bekleme listesi', text: 'İptal olan saatler bekleme listesindeki müşterilere teklif edilir.' },
+      { tag: '01', title: '7/24 Online Randevu', text: 'Müşterileriniz salonunuza özel sayfadan uzman ve uygun saati kendisi seçer.' },
+      { tag: '02', title: 'Otomatik Hatırlatma', text: 'Randevu onayı ve hatırlatmaları otomatik gider, gelmeme (no-show) oranı düşer.' },
+      { tag: '03', title: 'Müşteri Kartı & Formül', text: 'Boya formülleri, işlem geçmişi ve müşteri tercihleri her ziyarette elinizin altında.' },
+      { tag: '04', title: 'Personel Takvimi & Prim', text: 'Her uzmanın takvimi ayrı yönetilir; personel prim ve performans raporu otomatik çıkar.' },
+      { tag: '05', title: 'Kasa & Paket Satışı', text: 'Hizmet, ürün ve seans paketi satışları; kalan haklar otomatik takip edilir.' },
+      { tag: '06', title: 'Bekleme Listesi', text: 'İptal olan saatler bekleme listesindeki müşterilerle hızla doldurulur.' },
     ],
-    benefits: ['Salonunuza özel randevu bağlantısı', 'Ürün stoğu ve kritik seviye uyarısı', 'Kurulumda birebir destek'],
-    adHeadline: 'Boş koltuk kalmasın: Odivon Kuaför ile online randevu',
+    benefits: [
+      'Salonunuza özel online randevu sayfası kurulumu',
+      'Ürün stoğu ve kritik seviye bildirimleri',
+      'Kurulum ve ekip adaptasyonunda birebir destek',
+    ],
+    adHeadline: 'Boş koltuk kalmasın: Odivon ProHair ile modern salon yönetimi',
+    adSubline: '7/24 online randevu, otomatik hatırlatma ve düzenli kasa takibi tek panelde.',
     waOffer:
-      'Merhaba {{ad}} 👋 Ben Odivon\'dan yazıyorum. {{isletme}} için online randevu sayfası, SMS hatırlatma, kasa ve müşteri kartlarını bir araya getiren Odivon Kuaför\'ü tanıtmak istiyorum. Müşterileriniz 7/24 randevu alabiliyor, gelmeme oranı düşüyor.\n\nSize özel fiyat: {{fiyat}}\n\nKısa bir demo için uygun bir zamanınız var mı?',
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için 7/24 online randevu sayfası, otomatik hatırlatma, müşteri işlem geçmişi ve kasa/prim yönetimini tek panelde sunan Odivon ProHair’i tanıtmak isterim.\n\n10 dakikalık kısa bir demo için uygun bir zamanınız var mı?',
     waFollowUp:
-      'Merhaba {{ad}}, Odivon Kuaför hakkında yazmıştım. Telefonla randevu almak sizde günde ne kadar sürüyor? Online randevu sayfanızı 10 dakikada birlikte kurabiliriz ✂️',
-    smsAd: '{{isletme}}: Online randevu + SMS hatırlatma ile boş koltuk kalmasın. Odivon Kuaför {{fiyat}}. odivon.com',
-    smsFollowUp: 'Merhaba {{ad}}, Odivon Kuaför teklifimiz {{gecerlilik}} tarihine kadar geçerli. Demo için bize yazın. odivon.com',
+      'Merhaba {{ad}}, Odivon ProHair hakkında yazmıştım. Telefon ve mesajla randevu organize etmek günde ciddi vakit alabiliyor; dilerseniz {{isletme}} için online randevu akışını 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: 7/24 online randevu, otomatik hatırlatma, kasa ve prim takibi tek panelde. Odivon ProHair demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon ProHair canlı demo planlamak isterseniz bize yazabilirsiniz. odivon.com',
     followUpEmail:
-      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Kuaför teklifini inceleme fırsatınız oldu mu?\n\nSalonların en çok sevdiği iki şey: müşterilerin 7/24 online randevu alabilmesi ve SMS hatırlatmalarla gelmeyen müşterinin azalması. Boya formülleri ve müşteri geçmişi de hep elinizin altında.\n\n{{fiyat}} teklifimiz {{gecerlilik}} tarihine kadar geçerli. Uygun bir saat yazarsanız randevu sayfanızı birlikte kuralım.\n\nSevgiler,\nOdivon Ekibi',
+      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon ProHair tanıtımını inceleme fırsatınız oldu mu?\n\nSalon ekiplerinin en çok rahatladığı iki nokta; müşterilerin 7/24 online randevu alabilmesi ve otomatik hatırlatmalarla boş kalan saatlerin azalması. Boya formülleri, personel primi ve kasa da aynı ekranda toplanıyor.\n\nUygun olduğunuz bir saati yazarsanız 15 dakikalık canlı bir demo ayarlayalım.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
   {
     key: 'beauty',
-    brand: 'Odivon Güzellik',
-    audience: 'güzellik merkezleri',
-    emoji: '💅',
-    color: '#db2777',
+    brand: 'Odivon ProBeauty',
+    audience: 'güzellik merkezleri ve estetik stüdyoları',
+    color: '#ec4899',
     colorDark: '#be185d',
     soft: '#fdf2f8',
-    headline: 'WhatsApp\'tan randevu alan yapay zekâ asistanı',
-    subline: 'AI randevu asistanı, online rezervasyon, seans paketleri ve müşteri takibi.',
+    headline: 'Mesai dışında bile randevu alan akıllı merkez yönetimi',
+    subline: 'AI WhatsApp randevu asistanı, seans paketleri, cihaz/uzman takvimi ve müşteri takibi.',
     pain:
-      'Mesai dışında gelen WhatsApp mesajlarına geç dönmek, seans paketlerini elle takip etmek ve unutulan randevular müşteri kaybına yol açıyor.',
+      'Akşam ve hafta sonu gelen mesajlara geç dönmek, lazer/cilt bakımı seans paketlerini elle takip etmek ve cihaz çakışmaları yaşamak potansiyel müşteri kaybına neden olur.',
     features: [
-      { icon: '🤖', title: 'AI randevu asistanı', text: 'WhatsApp\'tan yazan müşteriye 7/24 cevap verir, uygun saate randevu oluşturur.' },
-      { icon: '🗓️', title: 'Online rezervasyon', text: 'Hizmet, uzman ve saat seçerek müşteri kendi randevusunu alır.' },
-      { icon: '🎟️', title: 'Seans paketleri', text: 'Lazer, cilt bakımı gibi paketlerde kalan seanslar otomatik düşer.' },
-      { icon: '👩‍⚕️', title: 'Uzman takvimi', text: 'Her uzmanın ve cihazın takvimi ayrı, çakışma olmaz.' },
-      { icon: '📇', title: 'Müşteri kartı', text: 'Uygulama geçmişi, notlar ve onam formları tek yerde.' },
-      { icon: '📈', title: 'Gelir ve satış raporu', text: 'Hizmet, paket ve uzman bazında gelir takibi.' },
+      { tag: '01', title: 'AI Randevu Asistanı', text: 'WhatsApp’tan yazan müşterilere 7/24 yanıt verir, uygun saate randevu oluşturur.' },
+      { tag: '02', title: 'Online Rezervasyon', text: 'Müşteriler hizmet, uzman ve saat seçerek saniyeler içinde randevu alır.' },
+      { tag: '03', title: 'Seans & Paket Takibi', text: 'Lazer, cilt bakımı ve bölgesel işlemlerde kalan seanslar otomatik düşer.' },
+      { tag: '04', title: 'Uzman & Cihaz Takvimi', text: 'Oda, cihaz ve uzman planlaması tek takvimde yönetilir; çakışma yaşanmaz.' },
+      { tag: '05', title: 'Müşteri Kartı & Onam', text: 'Uygulama geçmişi, notlar ve onam formları her müşteri kartında düzenli durur.' },
+      { tag: '06', title: 'Gelir & Prim Raporları', text: 'Hizmet, paket ve uzman bazında kasa, taksit ve performans takibi.' },
     ],
-    benefits: ['Mesai dışında da randevu kaçmaz', 'Müşteri mobil erişimi', 'Kurulum ve WhatsApp bağlantısında destek'],
-    adHeadline: 'Mesai bitse de randevu almaya devam edin',
+    benefits: [
+      'Mesai dışı gelen hiçbir randevu talebi kaçmaz',
+      'Müşteri mobil erişimi ve otomatik seans hatırlatmaları',
+      'Kurulum ve WhatsApp entegrasyonunda birebir destek',
+    ],
+    adHeadline: 'Mesai bitse de randevu almaya devam eden güzellik merkezi',
+    adSubline: 'Odivon ProBeauty ile AI randevu asistanı, seans paketleri ve cihaz takvimi tek yerde.',
     waOffer:
-      'Merhaba {{ad}} 👋 Ben Odivon\'dan yazıyorum. {{isletme}} için WhatsApp\'tan gelen mesajlara 7/24 cevap verip randevu oluşturan yapay zekâ asistanını ve seans paketi takibini tanıtmak istiyorum.\n\nSize özel fiyat: {{fiyat}}\n\nAsistanı canlı denemek için 10 dakikalık bir demo ayarlayalım mı?',
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için WhatsApp’tan 7/24 randevu oluşturan yapay zekâ asistanını, seans paketi ve cihaz/uzman takibini birleştiren Odivon ProBeauty’yi tanıtmak isterim.\n\nAsistanı canlı görmek için 10 dakikalık bir demo ayarlayalım mı?',
     waFollowUp:
-      'Merhaba {{ad}}, Odivon Güzellik\'in AI randevu asistanından bahsetmiştim. Akşamları ve hafta sonu gelen mesajlara dönmek sizde sorun oluyor mu? Asistanı size canlı gösterebilirim 💅',
-    smsAd: '{{isletme}}: WhatsApp\'tan 7/24 randevu alan AI asistan + seans paketi takibi. Odivon Güzellik {{fiyat}}. odivon.com',
-    smsFollowUp: 'Merhaba {{ad}}, Odivon Güzellik teklifimiz {{gecerlilik}} tarihine kadar geçerli. Canlı demo için bize yazın. odivon.com',
+      'Merhaba {{ad}}, Odivon ProBeauty’nin AI randevu asistanı ve seans takibinden bahsetmiştim. Akşamları gelen mesajlara dönüş veya seans takibi tarafında nasıl ilerlediğini 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: 7/24 AI randevu asistanı, seans paketi ve cihaz takvimi tek panelde. Odivon ProBeauty demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon ProBeauty canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
     followUpEmail:
-      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Güzellik teklifine göz atabildiniz mi?\n\nGüzellik merkezlerinin en çok ilgisini çeken özellik, WhatsApp\'tan gelen mesajlara 7/24 cevap veren ve randevuyu kendisi oluşturan yapay zekâ asistanı. Seans paketleri ve uzman takvimi de aynı panelde.\n\n{{fiyat}} teklifimiz {{gecerlilik}} tarihine kadar geçerli. Asistanı canlı görmek için uygun bir saat yazmanız yeterli.\n\nSevgiler,\nOdivon Ekibi',
+      'Merhaba {{ad}},\n\n{{isletme}} için paylaştığımız Odivon ProBeauty tanıtımına göz atabildiniz mi?\n\nGüzellik merkezlerinin en çok ilgisini çeken özellik, mesai dışında bile gelen randevu taleplerini karşılayan yapay zekâ asistanı ve kalan seansları otomatik takip eden paket yapısı.\n\nUygun olduğunuz kısa bir zaman dilimini paylaşırsanız sistemi canlı olarak gösterebiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
   {
     key: 'diet',
-    brand: 'Odivon Diyet',
-    audience: 'diyetisyen ve beslenme danışmanları',
-    emoji: '🥗',
+    brand: 'Odivon Diet',
+    audience: 'diyetisyenler ve beslenme klinikleri',
     color: '#16a34a',
     colorDark: '#15803d',
     soft: '#f0fdf4',
-    headline: 'Danışanlarınızı tek panelden takip edin',
-    subline: 'Danışan kartı, ölçüm takibi, beslenme planı, randevu ve tahsilat.',
+    headline: 'Danışan takibini modern, düzenli ve ölçülebilir hale getirin',
+    subline: 'Danışan kartı, ölçüm grafikleri, kişiye özel beslenme planları, randevu ve mobil erişim.',
     pain:
-      'Ölçümleri Excel\'de, diyet listelerini Word\'de, randevuları telefonda tutmak hem zaman alıyor hem de danışanın ilerlemesini görmeyi zorlaştırıyor.',
+      'Ölçümleri Excel’de, listeleri Word/PDF’te, randevuları telefon rehberinde tutmak hem vakit alır hem de danışana profesyonel bir takip deneyimi sunmayı zorlaştırır.',
     features: [
-      { icon: '📇', title: 'Danışan kartı', text: 'Sağlık geçmişi, alışkanlıklar, hedefler ve notlar tek dosyada.' },
-      { icon: '📏', title: 'Ölçüm ve ilerleme', text: 'Kilo, yağ oranı ve çevre ölçümleri grafiklerle izlenir.' },
-      { icon: '🍽️', title: 'Beslenme planları', text: 'Hazır şablonlardan hızlıca kişiye özel plan hazırlayın.' },
-      { icon: '🗓️', title: 'Randevu ve online görüşme', text: 'Yüz yüze ve online seanslar tek takvimde, hatırlatmalar otomatik.' },
-      { icon: '📲', title: 'Danışan erişimi', text: 'Danışan planını ve ilerlemesini telefonundan görür.' },
-      { icon: '💳', title: 'Paket ve tahsilat', text: 'Seans paketleri, ödemeler ve kalan haklar otomatik takip edilir.' },
+      { tag: '01', title: 'Danışan Dosyası', text: 'Sağlık geçmişi, alışkanlıklar, hedefler ve görüşme notları tek dijital kartta.' },
+      { tag: '02', title: 'Ölçüm & İlerleme', text: 'Kilo, yağ/kas oranı ve çevre ölçümleri anlaşılır grafiklerle takip edilir.' },
+      { tag: '03', title: 'Beslenme Planları', text: 'Hazır şablonlar ve öğün kütüphanesiyle dakikalar içinde kişiye özel plan oluşturun.' },
+      { tag: '04', title: 'Randevu & Hatırlatma', text: 'Yüz yüze ve online görüşmeler tek takvimde; kontrol hatırlatmaları otomatik.' },
+      { tag: '05', title: 'Danışan Mobil Erişimi', text: 'Danışanlarınız güncel listesini ve ilerleme grafiklerini telefonundan görür.' },
+      { tag: '06', title: 'Paket & Tahsilat', text: 'Seans paketleri, ödemeler ve kalan görüşme hakları eksiksiz takip edilir.' },
     ],
-    benefits: ['Mevcut danışan listenizi aktarmada destek', 'Klinik ve online danışmanlık için uygun', 'Bulut tabanlı: her cihazdan erişim'],
-    adHeadline: 'Danışan takibini Excel\'den kurtarın',
+    benefits: [
+      'Mevcut danışan kayıtlarınızı aktarmada birebir destek',
+      'Hem yüz yüze klinik hem online diyet danışmanlığına uygun',
+      'Bulut tabanlı: bilgisayar, tablet ve mobilden erişim',
+    ],
+    adHeadline: 'Danışan takibini Excel ve dağınık dosyalardan kurtarın',
+    adSubline: 'Odivon Diet ile ölçüm grafikleri, beslenme planları ve randevular tek platformda.',
     waOffer:
-      'Merhaba {{ad}} 👋 Ben Odivon\'dan yazıyorum. {{isletme}} için danışan kartı, ölçüm takibi, beslenme planı ve randevuları tek panelde toplayan Odivon Diyet\'i tanıtmak istiyorum.\n\nSize özel fiyat: {{fiyat}}\n\nKısa bir demo için uygun bir zamanınız var mı?',
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için danışan kartı, ölçüm grafikleri, beslenme planı ve randevu takibini tek panelde sunan Odivon Diet’i kısaca tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
     waFollowUp:
-      'Merhaba {{ad}}, Odivon Diyet hakkında yazmıştım. Danışan ölçümlerini ve planları şu an nasıl takip ediyorsunuz? Size 10 dakikada nasıl kolaylaştığını gösterebilirim 🥗',
-    smsAd: '{{isletme}}: Danışan, ölçüm, beslenme planı ve randevu tek panelde. Odivon Diyet {{fiyat}}. odivon.com',
-    smsFollowUp: 'Merhaba {{ad}}, Odivon Diyet teklifimiz {{gecerlilik}} tarihine kadar geçerli. Demo için bize yazın. odivon.com',
+      'Merhaba {{ad}}, Odivon Diet hakkında yazmıştım. Danışan ölçümlerini ve diyet listelerini şu an nasıl takip ediyorsunuz? Size 10 dakikada nasıl hızlandığını canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Danışan kartı, ölçüm grafikleri, diyet planı ve randevu tek panelde. Odivon Diet demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon Diet canlı demo ayarlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
     followUpEmail:
-      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Diyet teklifini inceleyebildiniz mi?\n\nDiyetisyenlerin en çok zaman kazandığı yer ölçüm ve ilerleme takibi oluyor: danışanın tüm ölçümleri grafikte, planı ve randevusu aynı kartta.\n\n{{fiyat}} teklifimiz {{gecerlilik}} tarihine kadar geçerli. Uygun bir saat yazarsanız 15 dakikalık bir demo yapalım.\n\nSevgiler,\nOdivon Ekibi',
+      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Diet tanıtımını inceleme fırsatınız oldu mu?\n\nDiyetisyenlerin en çok zaman kazandığı alan; tüm ölçüm geçmişinin grafiklerle tek kartta durması ve kişiye özel beslenme planlarının şablonlarla dakikalar içinde hazırlanması.\n\nUygun bir zaman paylaşırsanız 15 dakikalık canlı bir demo planlayabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
 ];
 
-// ------------------------------------------------------------------ HTML broşür
+// ------------------------------------------------------------------ Modern HTML Broşür
 
-function featureCell(f: Feature, soft: string): string {
-  return `<td width="50%" valign="top" style="padding:6px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${soft};border-radius:12px"><tr><td style="padding:14px 16px">
-<div style="font-size:22px;line-height:1">${f.icon}</div>
-<div style="font-weight:700;font-size:14px;margin:8px 0 4px;color:#0f172a">${f.title}</div>
-<div style="font-size:13px;line-height:1.5;color:#475569">${f.text}</div>
+function heroBlock(p: ProductPitch, badge: string, title: string, subtitle: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0f172a;border-radius:14px;overflow:hidden;margin:0 0 22px">
+<tr><td style="height:4px;background:${p.color};font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td style="padding:26px 24px 24px">
+<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,0.1);color:#e2e8f0;font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase">${badge}</span>
+<div style="font-size:23px;line-height:1.25;font-weight:800;color:#ffffff;margin:12px 0 8px;letter-spacing:-0.3px">${title}</div>
+<div style="font-size:14px;line-height:1.55;color:#cbd5e1">${subtitle}</div>
+</td></tr></table>`;
+}
+
+function painCallout(p: ProductPitch): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-left:3px solid ${p.color};border-radius:10px;margin:0 0 22px">
+<tr><td style="padding:14px 16px;font-size:13px;line-height:1.6;color:#475569">${p.pain}</td></tr>
+</table>`;
+}
+
+function featureCell(f: Feature, p: ProductPitch): string {
+  return `<td width="50%" valign="top" style="padding:5px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px">
+<tr><td style="padding:14px 15px">
+<span style="display:inline-block;padding:2px 8px;border-radius:6px;background:${p.soft};color:${p.colorDark};font-size:11px;font-weight:800;letter-spacing:.5px">${f.tag}</span>
+<div style="font-weight:700;font-size:13.5px;margin:9px 0 4px;color:#0f172a;letter-spacing:-0.1px">${f.title}</div>
+<div style="font-size:12.5px;line-height:1.5;color:#64748b">${f.text}</div>
 </td></tr></table></td>`;
 }
 
 function featureGrid(p: ProductPitch): string {
   const rows: string[] = [];
   for (let i = 0; i < p.features.length; i += 2) {
-    rows.push(`<tr>${featureCell(p.features[i], p.soft)}${p.features[i + 1] ? featureCell(p.features[i + 1], p.soft) : '<td></td>'}</tr>`);
+    rows.push(`<tr>${featureCell(p.features[i], p)}${p.features[i + 1] ? featureCell(p.features[i + 1], p) : '<td></td>'}</tr>`);
   }
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px -6px">${rows.join('')}</table>`;
-}
-
-function hero(p: ProductPitch, title: string, subtitle: string): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${p.color};background:linear-gradient(135deg,${p.color},${p.colorDark});border-radius:14px;margin:0 0 20px">
-<tr><td style="padding:26px 24px;color:#ffffff">
-<div style="font-size:13px;font-weight:700;letter-spacing:.5px;opacity:.9">${p.emoji} ${p.brand}</div>
-<div style="font-size:24px;line-height:1.25;font-weight:800;margin:8px 0 6px">${title}</div>
-<div style="font-size:14px;line-height:1.5;opacity:.92">${subtitle}</div>
-</td></tr></table>`;
-}
-
-function priceBox(p: ProductPitch, ad: boolean): string {
-  const title = ad ? 'Kampanya fiyatı' : '{{isletme}} için özel teklif';
-  const discount = ad ? `<div style="display:inline-block;background:#fef3c7;color:#92400e;font-weight:700;font-size:12px;padding:4px 10px;border-radius:999px;margin-bottom:8px">{{indirim}} indirim</div>` : '';
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid ${p.color};border-radius:14px;margin:20px 0">
-<tr><td style="padding:18px 20px;text-align:center">
-${discount}
-<div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#64748b">${title}</div>
-${ad ? `<div style="font-size:15px;color:#94a3b8;text-decoration:line-through;margin-top:6px">{{fiyat}}</div>` : ''}
-<div style="font-size:30px;font-weight:800;color:${p.colorDark};margin:6px 0">${ad ? '{{indirimli_fiyat}}' : '{{fiyat}}'}</div>
-<div style="font-size:12px;color:#64748b">Teklif {{gecerlilik}} tarihine kadar geçerlidir.</div>
-</td></tr></table>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px -5px 10px">${rows.join('')}</table>`;
 }
 
 function benefitList(p: ProductPitch): string {
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 4px">${p.benefits
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 4px">${p.benefits
     .map(
-      (b) => `<tr><td width="26" valign="top" style="color:${p.color};font-weight:800;font-size:15px;padding:3px 0">✓</td><td style="font-size:14px;color:#334155;padding:3px 0">${b}</td></tr>`,
+      (b) => `<tr><td width="26" valign="top" style="padding:4px 0"><span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:999px;background:${p.soft};color:${p.colorDark};font-size:11px;font-weight:800">&#10003;</span></td><td style="font-size:13.5px;line-height:1.5;color:#334155;padding:4px 0">${b}</td></tr>`,
     )
     .join('')}</table>`;
 }
 
+function demoCallout(p: ProductPitch, heading: string, detail: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${p.soft};border:1px solid #e2e8f0;border-radius:14px;margin:20px 0 18px">
+<tr><td style="padding:18px 20px">
+<div style="font-size:11px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:${p.colorDark}">${heading}</div>
+<div style="font-size:15px;font-weight:700;color:#0f172a;margin:6px 0 4px">{{isletme}} için 15 dakikalık birebir canlı demo</div>
+<div style="font-size:13px;line-height:1.55;color:#475569">${detail}</div>
+</td></tr></table>`;
+}
+
 function brochureOffer(p: ProductPitch): string {
   return [
-    hero(p, p.headline, p.subline),
-    `<p style="margin:0 0 14px">Merhaba {{ad}},</p>`,
-    `<p style="margin:0 0 14px">${p.audience.charAt(0).toLocaleUpperCase('tr-TR') + p.audience.slice(1)} için geliştirdiğimiz ${p.brand} ile ilgili {{isletme}} için kısa bir tanıtım hazırladık.</p>`,
-    `<p style="margin:0 0 18px;color:#475569">${p.pain}</p>`,
-    `<div style="font-size:13px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:${p.colorDark};margin:4px 0 6px">Neler yapabilirsiniz?</div>`,
+    heroBlock(p, p.brand, p.headline, p.subline),
+    `<p style="margin:0 0 12px;font-size:14.5px;color:#0f172a;font-weight:600">Merhaba {{ad}},</p>`,
+    `<p style="margin:0 0 14px">${p.audience.charAt(0).toLocaleUpperCase('tr-TR') + p.audience.slice(1)} için geliştirdiğimiz <strong>${p.brand}</strong> platformunu {{isletme}} özelinde kısaca paylaşmak istedik.</p>`,
+    painCallout(p),
+    `<div style="font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#64748b;margin:4px 0 6px">Öne Çıkan Modüller</div>`,
     featureGrid(p),
-    `<div style="font-size:13px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:${p.colorDark};margin:18px 0 6px">Neden Odivon?</div>`,
+    `<div style="font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#64748b;margin:18px 0 6px">Geçiş ve Destek</div>`,
     benefitList(p),
-    priceBox(p, false),
-    `<p style="margin:0 0 6px">15 dakikalık ücretsiz bir demo ile sistemi {{isletme}} üzerinden birlikte gösterelim. Bu e-postayı yanıtlamanız yeterli.</p>`,
-    `<p style="margin:16px 0 0">Sevgiler,<br>Odivon Satış Ekibi</p>`,
+    demoCallout(
+      p,
+      'Ücretsiz Canlı Demo',
+      'Mevcut iş akışınıza göre sistemi birlikte inceleyelim; kurulum ve veri aktarımı adımlarını netleştirelim. Bu e-postayı yanıtlamanız yeterli.',
+    ),
+    `<p style="margin:12px 0 0;color:#475569">İyi çalışmalar,<br><strong style="color:#0f172a">Odivon Ekibi</strong></p>`,
   ].join('\n');
 }
 
 function brochureAd(p: ProductPitch): string {
   const top = p.features.slice(0, 4);
   return [
-    hero(p, p.adHeadline, `${p.brand} ile ${p.audience} için kampanya`),
-    `<p style="margin:0 0 14px">Merhaba {{ad}},</p>`,
-    `<p style="margin:0 0 16px">Bu ay ${p.brand} kullanmaya başlayan işletmelere özel indirim uyguluyoruz. {{isletme}} için öne çıkan özellikler:</p>`,
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${top
+    heroBlock(p, `${p.brand} · Tanıtım`, p.adHeadline, p.adSubline),
+    `<p style="margin:0 0 12px;font-size:14.5px;color:#0f172a;font-weight:600">Merhaba {{ad}},</p>`,
+    `<p style="margin:0 0 16px">{{isletme}} operasyonunu hızlandırmak ve tüm süreçleri tek ekranda toplamak için ${p.brand}’in öne çıkan özelliklerini derledik:</p>`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px">${top
       .map(
-        (f) => `<tr><td width="40" valign="top" style="font-size:22px;padding:6px 0">${f.icon}</td><td style="padding:6px 0"><div style="font-weight:700;font-size:14px">${f.title}</div><div style="font-size:13px;color:#475569">${f.text}</div></td></tr>`,
+        (f) =>
+          `<tr><td width="44" valign="top" style="padding:7px 0"><span style="display:inline-block;padding:4px 9px;border-radius:8px;background:${p.soft};color:${p.colorDark};font-size:11px;font-weight:800">${f.tag}</span></td><td style="padding:6px 0;border-bottom:1px solid #f1f5f9"><div style="font-weight:700;font-size:14px;color:#0f172a">${f.title}</div><div style="font-size:13px;line-height:1.5;color:#64748b;margin-top:2px">${f.text}</div></td></tr>`,
       )
       .join('')}</table>`,
-    priceBox(p, true),
-    `<p style="margin:0">Kampanyadan yararlanmak ya da demo istemek için bu e-postayı yanıtlayın.</p>`,
-    `<p style="margin:16px 0 0">Sevgiler,<br>Odivon Satış Ekibi</p>`,
+    demoCallout(
+      p,
+      'Kişiselleştirilmiş Sunum',
+      'İhtiyaçlarınıza uygun modülleri birlikte seçelim. Kısa bir demo planlamak için aşağıdaki butona tıklamanız veya bu e-postayı yanıtlamanız yeterli.',
+    ),
+    `<p style="margin:12px 0 0;color:#475569">İyi çalışmalar,<br><strong style="color:#0f172a">Odivon Ekibi</strong></p>`,
   ].join('\n');
 }
 
-// ------------------------------------------------------------------ katalog
-
-const DEFAULT_PRICE = { amount: 1490, currency: 'TRY', period: 'monthly' as const };
+// ------------------------------------------------------------------ Katalog (fiyat bilgisiz)
 
 function build(p: ProductPitch): LibraryTemplate[] {
-  const base = { builtIn: true as const, product: p.key, whatsappTemplate: null, active: true as const };
+  const base = {
+    builtIn: true as const,
+    product: p.key,
+    price: null,
+    pricePlan: null,
+    validDays: null,
+    whatsappTemplate: null,
+    active: true as const,
+  };
   return [
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:email-brochure`,
-      name: `${p.brand} · Broşür teklif e-postası`,
-      description: 'Ürün tanıtımı, 6 özellik kartı, fiyat kutusu ve demo çağrısı (HTML).',
+      name: `${p.brand} · Modern Tanıtım Broşürü`,
+      description: 'Fiyat bilgisiz modern ürün tanıtımı, 6 modül kartı ve canlı demo çağrısı (HTML).',
       channel: 'email',
       kind: 'offer',
-      subject: '{{isletme}} için ' + p.brand + ' teklifi',
+      subject: `{{isletme}} için ${p.brand} tanıtımı`,
       body: brochureOffer(p),
       bodyFormat: 'html',
       ctaUrl: '{{demo_linki}}',
-      ctaLabel: 'Ücretsiz demo isteyin',
-      price: { ...DEFAULT_PRICE },
-      pricePlan: { planId: 'starter', cycle: 'monthly' },
-      validDays: 14,
+      ctaLabel: 'Ücretsiz Demo Planla',
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:email-campaign`,
-      name: `${p.brand} · Kampanya / reklam e-postası`,
-      description: 'İndirim vurgulu kısa broşür (HTML).',
+      name: `${p.brand} · Öne Çıkan Özellikler (Kısa Broşür)`,
+      description: 'Fiyat bilgisiz, hızlı okunan 4 özellikli tanıtım bülteni (HTML).',
       channel: 'email',
       kind: 'ad',
-      subject: `${p.emoji} {{indirim}} indirim: ${p.brand} {{isletme}} için`,
+      subject: `${p.brand}: {{isletme}} için daha düzenli operasyon`,
       body: brochureAd(p),
       bodyFormat: 'html',
       ctaUrl: '{{demo_linki}}',
-      ctaLabel: 'Kampanyadan yararlan',
-      price: { ...DEFAULT_PRICE, discountPercent: 20 },
-      pricePlan: { planId: 'starter', cycle: 'monthly' },
-      validDays: 10,
+      ctaLabel: 'Canlı Demo İste',
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:email-followup`,
-      name: `${p.brand} · Takip e-postası`,
-      description: 'Teklif gönderildikten 3-5 gün sonra kısa hatırlatma.',
+      name: `${p.brand} · Takip E-postası`,
+      description: 'İlk tanıtımdan 3-5 gün sonra fiyat baskısı olmadan nazik hatırlatma.',
       channel: 'email',
       kind: 'followup',
-      subject: 'Re: {{isletme}} için ' + p.brand + ' teklifi',
+      subject: `Re: {{isletme}} için ${p.brand} tanıtımı`,
       body: p.followUpEmail,
       bodyFormat: 'text',
-      ctaUrl: null,
-      ctaLabel: null,
-      price: { ...DEFAULT_PRICE },
-      pricePlan: { planId: 'starter', cycle: 'monthly' },
-      validDays: 7,
+      ctaUrl: '{{demo_linki}}',
+      ctaLabel: 'Uygun Saati Seç',
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:whatsapp-offer`,
-      name: `${p.brand} · WhatsApp ilk teklif`,
-      description: 'Kısa tanıtım + fiyat + demo sorusu.',
+      name: `${p.brand} · WhatsApp İlk Tanıtım`,
+      description: 'Fiyat bilgisiz, kısa ve samimi tanıtım + 10 dk demo daveti.',
       channel: 'whatsapp',
       kind: 'offer',
       subject: '',
@@ -376,15 +396,12 @@ function build(p: ProductPitch): LibraryTemplate[] {
       bodyFormat: 'text',
       ctaUrl: null,
       ctaLabel: null,
-      price: { ...DEFAULT_PRICE },
-      pricePlan: { planId: 'starter', cycle: 'monthly' },
-      validDays: 14,
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:whatsapp-followup`,
-      name: `${p.brand} · WhatsApp takip`,
-      description: 'Cevap gelmeyen lead için ihtiyaç sorusu.',
+      name: `${p.brand} · WhatsApp Takip`,
+      description: 'Cevap gelmeyen işletme için ihtiyaç odaklı kısa soru.',
       channel: 'whatsapp',
       kind: 'followup',
       subject: '',
@@ -392,15 +409,12 @@ function build(p: ProductPitch): LibraryTemplate[] {
       bodyFormat: 'text',
       ctaUrl: null,
       ctaLabel: null,
-      price: null,
-      pricePlan: null,
-      validDays: null,
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:sms-campaign`,
-      name: `${p.brand} · SMS kampanya`,
-      description: 'Kısa reklam mesajı (Türkçe karakterli SMS, ~2 parça).',
+      name: `${p.brand} · SMS Tanıtım`,
+      description: 'Fiyat bilgisiz kısa tanıtım ve demo linki (~2 SMS parça).',
       channel: 'sms',
       kind: 'ad',
       subject: '',
@@ -408,15 +422,12 @@ function build(p: ProductPitch): LibraryTemplate[] {
       bodyFormat: 'text',
       ctaUrl: null,
       ctaLabel: null,
-      price: { ...DEFAULT_PRICE },
-      pricePlan: { planId: 'starter', cycle: 'monthly' },
-      validDays: 10,
     },
     {
       ...base,
       id: `${LIBRARY_PREFIX}${p.key}:sms-followup`,
-      name: `${p.brand} · SMS teklif hatırlatma`,
-      description: 'Teklifin geçerlilik tarihini hatırlatır.',
+      name: `${p.brand} · SMS Demo Hatırlatma`,
+      description: 'Kısa ve sade demo hatırlatma mesajı.',
       channel: 'sms',
       kind: 'followup',
       subject: '',
@@ -424,9 +435,6 @@ function build(p: ProductPitch): LibraryTemplate[] {
       bodyFormat: 'text',
       ctaUrl: null,
       ctaLabel: null,
-      price: null,
-      pricePlan: null,
-      validDays: 7,
     },
   ];
 }

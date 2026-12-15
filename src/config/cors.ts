@@ -34,6 +34,10 @@ export const DEFAULT_CORS_ORIGINS: readonly string[] = [
   'https://diet.odivon.com',
   'https://kids.odivon.com',
   'https://driving.odivon.com',
+  // odivon.com: partnerlik başvuru formu ve canlı fiyatlar; partner.odivon.com: partner paneli.
+  'https://odivon.com',
+  'https://www.odivon.com',
+  'https://partner.odivon.com',
 ];
 
 /** Local dev servers (`ng serve` on :4200 and friends) on any port. */

@@ -144,7 +144,7 @@ describe('sales template library', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('sends a brochure with the live product price and a default validity date', async () => {
+  it('sends a price-free modern brochure with escaped lead placeholders', async () => {
     const db = new FakeFirestore();
     db.docs.set('aiLeads/v1', { id: 'v1', name: 'Pati <Klinik>', district: 'Kepez', email: 'info@pati.com' });
     const sendEmail = jest.fn(async () => ({ ok: true }));
@@ -157,13 +157,13 @@ describe('sales template library', () => {
     const service = new PlatformSalesService({ db } as never, channels as never, { record: async () => undefined } as never, new SalesConsentService({ db } as never), pricing as never);
     const res = await service.send({ leadIds: ['v1'], channel: 'email', templateId: 'lib:vet:email-brochure' }, admin);
     expect(res.sent).toBe(1);
-    expect(pricing.price).toHaveBeenCalledWith('starter', 'monthly', 'vet');
+    expect(pricing.price).not.toHaveBeenCalled();
     const mail = (sendEmail.mock.calls[0] as unknown[])[1] as { subject: string; html: string; text: string };
-    expect(mail.subject).toBe('Pati <Klinik> için Odivon Vet teklifi');
+    expect(mail.subject).toBe('Pati <Klinik> için Odivon Vet tanıtımı');
     expect(mail.html).toContain('Pati &lt;Klinik&gt;');
-    expect(mail.html).toContain('1.990 ₺ / ay');
+    expect(mail.html).not.toContain('₺');
     expect(mail.html).not.toContain('{{');
-    expect(mail.text).toContain('Aşı ve kontrol takvimi');
+    expect(mail.text).toContain('Aşı & Kontrol Takvimi');
   });
 
   it('copies library templates into editable templates', async () => {

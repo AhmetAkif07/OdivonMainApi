@@ -93,13 +93,16 @@ describe('PaymentsService PayTR notification', () => {
   });
 
   it('tells activation hooks once, and not for sandbox payments that do not activate', async () => {
-    const calls: [string, string | null][] = [];
-    service.onSaasActivated(async (tenantId, product) => { calls.push([tenantId, product]); });
+    const calls: [string, string | null, unknown][] = [];
+    service.onSaasActivated(async (tenantId, product, payment) => { calls.push([tenantId, product, payment]); });
     const session = documents.get(`paymentSessions/${SESSION_ID}`)!;
     documents.set(`paymentSessions/${SESSION_ID}`, { ...session, product: 'diet' });
     await notify('success', '12550');
     await notify('success', '12550');
-    expect(calls).toEqual([['tenant-a', 'diet']]);
+    // The payment itself goes along, e.g. for partner commissions (modules/partners).
+    expect(calls).toEqual([['tenant-a', 'diet', expect.objectContaining({
+      sessionId: SESSION_ID, amountKurus: 12550, planId: 'pro', billingCycle: 'monthly', paidAt: expect.any(String),
+    })]]);
     (service as unknown as { saasActivatedHooks: unknown[] }).saasActivatedHooks.length = 0;
   });
 

@@ -3,7 +3,7 @@ import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { adoptAuditCollection, mergeAuditLogs, queryAuditLogs, writeAuditLog } from '../../../shared/audit/audit-log-store';
 
-export type AuditTargetType = 'tenant' | 'user' | 'payment' | 'demo' | 'pricing' | 'crm' | 'release' | 'backend' | 'aiResearchRun' | 'aiLead' | 'sales' | 'contract';
+export type AuditTargetType = 'tenant' | 'user' | 'payment' | 'demo' | 'pricing' | 'crm' | 'release' | 'backend' | 'aiResearchRun' | 'aiLead' | 'sales' | 'contract' | 'partner';
 
 export interface RecordPlatformAuditInput {
   adminUid: string;

@@ -34,6 +34,8 @@ import { FireSafeModule } from './modules/fire-safe/fire-safe.module';
 import { FgasModule } from './modules/fgas/fgas.module';
 import { MachineCeModule } from './modules/machine-ce/machine-ce.module';
 import { DietModule } from './modules/diet/diet.module';
+import { PartnersModule } from './modules/partners/partners.module';
+import { WhatsappModule } from './modules/platform/whatsapp/whatsapp.module';
 
 @Module({
   imports: [
@@ -60,11 +62,13 @@ import { DietModule } from './modules/diet/diet.module';
     FgasModule,
     MachineCeModule,
     DietModule,
+    PartnersModule,
     SaasPricingModule,
     PaymentMonitoringModule,
     PaymentsModule,
     ApmModule,
     PlatformModule,
+    WhatsappModule,
     ThrottlerModule.forRoot({
       // Per client IP: a front desk behind one NAT runs several panels plus the edge agent.
       throttlers: [{ ttl: 60_000, limit: 1200 }],

@@ -13,9 +13,19 @@ export const TenantLiveHub = liveHubModule.TenantLiveHub;
 export const AiDataGateway = aiGatewayModule.AiDataGateway;
 
 const configured = Boolean(env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY);
-// Secret-free PR previews intentionally stay lightweight and return 503. Deferring the large
-// Nest bundle keeps those validation deployments below Cloudflare's startup CPU limit.
-const bootstrapModule = configured ? (await import('../dist/bootstrap.js')).default : null;
+// Defer loading the Nest bundle until the first request/cron so isolate startup stays well below
+// Cloudflare's startup CPU limit (error 10021) even as modules grow.
+let bootstrapPromise = null;
+function loadBootstrap() {
+  if (!configured) return Promise.resolve(null);
+  bootstrapPromise ??= import('../dist/bootstrap.js')
+    .then((m) => m.default)
+    .catch((error) => {
+      bootstrapPromise = null;
+      throw error;
+    });
+  return bootstrapPromise;
+}
 /** Must match the hourly entry in wrangler.jsonc `triggers.crons`. */
 const HAIR_HOURLY_CRON = '15 * * * *';
 /** Panels open their live socket here with a ticket from POST /api/v1/live/ticket. */
@@ -40,18 +50,21 @@ function connectLive(request, env, url) {
 // has 30 s on the Paid plan. Concurrent first requests share one start; a failed start is retried.
 let ready = null;
 function start() {
-  ready ??= bootstrapModule
-    .bootstrap({
-      swaggerUi: false,
-      startupLogs: false,
-      waitUntil,
-      opsDb: env.OPS_DB ?? null,
-      media: env.MEDIA ?? null,
-      liveHub: env.LIVE_HUB ?? null,
-      // Without the MONGODB_URI secret the AI / sales collections stay in Firestore.
-      aiData: env.AI_DATA && env.MONGODB_URI ? new aiGatewayModule.GatewayBackend(env.AI_DATA) : null,
-    })
-    .then(() => httpServerHandler({ port: 3000 }))
+  ready ??= loadBootstrap()
+    .then((bootstrapModule) =>
+      bootstrapModule
+        .bootstrap({
+          swaggerUi: false,
+          startupLogs: false,
+          waitUntil,
+          opsDb: env.OPS_DB ?? null,
+          media: env.MEDIA ?? null,
+          liveHub: env.LIVE_HUB ?? null,
+          // Without the MONGODB_URI secret the AI / sales collections stay in Firestore.
+          aiData: env.AI_DATA && env.MONGODB_URI ? new aiGatewayModule.GatewayBackend(env.AI_DATA) : null,
+        })
+        .then(() => ({ bootstrapModule, handler: httpServerHandler({ port: 3000 }) })),
+    )
     .catch((error) => {
       ready = null;
       throw error;
@@ -69,7 +82,7 @@ export default {
         { status: 503, headers: { 'Cache-Control': 'no-store' } },
       );
     }
-    const handler = await start();
+    const { bootstrapModule, handler } = await start();
     // Trafik Analizi: one Analytics Engine data point per request (binding TRAFFIC, fire-and-forget),
     // with the Firestore reads/writes the request made (counted inside withFirestoreUsage).
     const startedAt = Date.now();
@@ -90,24 +103,24 @@ export default {
   // Crons (wrangler.jsonc triggers): the hourly one runs hair reminders / package expiry; the daily
   // one runs membership, overdue-installment and absence reminders.
   async scheduled(controller, env, ctx) {
-    if (!bootstrapModule) return;
+    if (!configured) return;
     const hourly = controller.cron === HAIR_HOURLY_CRON;
     const startedAt = Date.now();
-    const usage = bootstrapModule.newFirestoreUsage();
-    const record = (ok) =>
-      bootstrapModule.recordCronRun(env.TRAFFIC, hourly ? 'hourly' : 'daily', ok, startedAt, { usage });
     ctx.waitUntil(
-      bootstrapModule
-        .withFirestoreUsage(usage, () =>
-          start().then(() => (hourly ? bootstrapModule.runHairJobs() : bootstrapModule.runScheduledJobs())),
-        )
-        .then(
-          () => record(true),
-          (error) => {
-            record(false);
-            throw error;
-          },
-        ),
+      start().then(({ bootstrapModule }) => {
+        const usage = bootstrapModule.newFirestoreUsage();
+        const record = (ok) =>
+          bootstrapModule.recordCronRun(env.TRAFFIC, hourly ? 'hourly' : 'daily', ok, startedAt, { usage });
+        return bootstrapModule
+          .withFirestoreUsage(usage, () => (hourly ? bootstrapModule.runHairJobs() : bootstrapModule.runScheduledJobs()))
+          .then(
+            () => record(true),
+            (error) => {
+              record(false);
+              throw error;
+            },
+          );
+      }),
     );
   },
 };

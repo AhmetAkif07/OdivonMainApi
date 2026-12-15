@@ -9,6 +9,7 @@ export const CONTRACT_KINDS = [
   'data_processing',
   'terms_of_use',
   'sla',
+  'partner',
   'other',
 ] as const;
 export type ContractKind = (typeof CONTRACT_KINDS)[number];
@@ -21,6 +22,7 @@ export const CONTRACT_KIND_LABELS: Record<ContractKind, string> = {
   data_processing: 'Veri İşleme Sözleşmesi',
   terms_of_use: 'Kullanım Koşulları',
   sla: 'Hizmet Seviyesi Taahhüdü (SLA)',
+  partner: 'Partner (İş Ortaklığı) Sözleşmesi',
   other: 'Diğer',
 };
 

@@ -1,0 +1,252 @@
+import { FakeFirestore } from '../../shared/testing/fake-firestore';
+import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
+import { DIET_REFERRALS } from '../diet/diet-referral.service';
+import type { SaasActivatedPayment } from '../payments/payment-provider';
+import { PartnerAccountService } from './partner-account.service';
+import { PartnerApplicationInput, PartnerApplicationsService } from './partner-applications.service';
+import { PartnerAttributionService } from './partner-attribution.service';
+import { PartnerCommissionService } from './partner-commission.service';
+import { PartnerProgramService } from './partner-program.service';
+import {
+  computeCommission,
+  effectiveStatus,
+  endOfMonth,
+  normalizePartnerCode,
+  Partner,
+  PARTNER_COLLECTION,
+  PartnerCommission,
+} from './partner.types';
+
+const DAY = 86_400_000;
+const owner = (tenantId: string, email = `${tenantId}@example.com`): TenantStore => ({
+  tenantId,
+  userId: `${tenantId}-owner`,
+  role: 'owner',
+  modules: ['gym'],
+  email,
+  displayName: '',
+});
+
+const application = (overrides: Partial<PartnerApplicationInput> = {}): PartnerApplicationInput => ({
+  type: 'company',
+  name: 'Ayşe Demir',
+  companyName: 'Demir Spor Ekipmanları',
+  email: 'Ayse@Demirspor.com',
+  phone: '05321234567',
+  products: ['odivon-gym', 'odivon-unknown'],
+  kvkkAccepted: true,
+  ...overrides,
+});
+
+describe('partner program rules', () => {
+  it('takes 25% of the VAT-excluded amount', () => {
+    expect(computeCommission(299_000, { rate: 0.25, vatRate: 0.2 })).toEqual({ netKurus: 249_167, commissionKurus: 62_292 });
+    expect(computeCommission(99_900, { rate: 0.25, vatRate: 0.2 })).toEqual({ netKurus: 83_250, commissionKurus: 20_813 });
+  });
+
+  it('makes a pending commission payable once its hold period is over', () => {
+    const commission = { status: 'pending' as const, availableAt: '2027-01-14T00:00:00.000Z' };
+    expect(effectiveStatus(commission, new Date('2027-01-13T23:59:59Z'))).toBe('pending');
+    expect(effectiveStatus(commission, new Date('2027-01-14T00:00:00Z'))).toBe('available');
+    expect(effectiveStatus({ ...commission, status: 'paid' }, new Date('2027-02-01'))).toBe('paid');
+  });
+
+  it('normalizes codes and finds the end of a month', () => {
+    expect(normalizePartnerCode(' pk7m-2qxa ')).toBe('PK7M2QXA');
+    expect(endOfMonth('2026-12')).toBe('2026-12-31T23:59:59.999Z');
+    expect(endOfMonth('2027-02')).toBe('2027-02-28T23:59:59.999Z');
+  });
+});
+
+describe('Partner program services', () => {
+  let db: FakeFirestore;
+  let tenant: TenantContext;
+  let program: PartnerProgramService;
+  let applications: PartnerApplicationsService;
+  let attribution: PartnerAttributionService;
+  let commissions: PartnerCommissionService;
+  let accounts: PartnerAccountService;
+  let hook: ((tenantId: string, product: string | null, payment: SaasActivatedPayment) => Promise<void>) | null;
+  let mails: { to: string; subject: string }[];
+
+  const payment = (sessionId: string, overrides: Partial<SaasActivatedPayment> = {}): SaasActivatedPayment => ({
+    sessionId,
+    amountKurus: 299_000,
+    planId: 'pro',
+    billingCycle: 'monthly',
+    mode: 'live',
+    paidAt: new Date().toISOString(),
+    ...overrides,
+  });
+
+  async function activePartner(): Promise<Partner> {
+    await applications.submit(application(), '1.2.3.4');
+    const [submitted] = await applications.list('new');
+    const { partner } = await applications.approve(submitted!.id, 'admin@odivon.com');
+    await accounts.acceptContract(partner);
+    return (await db.doc(`${PARTNER_COLLECTION.partners}/${partner.id}`).get()).data() as unknown as Partner;
+  }
+
+  beforeEach(async () => {
+    db = new FakeFirestore();
+    tenant = new TenantContext();
+    hook = null;
+    mails = [];
+    const auth = {
+      getUserByEmail: async () => { throw Object.assign(new Error('none'), { code: 'auth/user-not-found' }); },
+      createUser: async ({ email }: { email: string }) => ({ uid: `uid-${email}` }),
+      generatePasswordResetLink: async () => 'https://reset.example/link',
+    };
+    const firebase = { db, auth } as never;
+    const mail = { sendDietNotice: async (to: string, input: { subject: string }) => { mails.push({ to, subject: input.subject }); return true; } };
+    const payments = { onSaasActivated: (h: typeof hook) => (hook = h) };
+    program = new PartnerProgramService(firebase);
+    applications = new PartnerApplicationsService(firebase, mail as never);
+    attribution = new PartnerAttributionService(firebase, tenant, program);
+    commissions = new PartnerCommissionService(firebase, program, payments as never);
+    accounts = new PartnerAccountService(firebase, program, attribution, commissions);
+    const now = Date.now();
+    await db.doc('tenants/new-gym').set({ name: 'Yeni Salon', ownerUid: 'new-gym-uid', modules: ['gym'], createdAt: new Date(now - 2 * DAY).toISOString(), membershipStatus: 'trial' });
+    await db.doc('tenants/old-gym').set({ name: 'Eski Salon', ownerUid: 'old-gym-uid', modules: ['gym'], createdAt: new Date(now - 40 * DAY).toISOString(), membershipStatus: 'active' });
+  });
+
+  it('stores an application once, with only known products, and mails the applicant', async () => {
+    await expect(applications.submit(application({ kvkkAccepted: false }), null)).rejects.toThrow('Aydınlatma');
+    await expect(applications.submit(application({ products: ['odivon-unknown'] }), null)).rejects.toThrow('En az bir');
+    await expect(applications.submit(application(), '1.2.3.4')).resolves.toEqual({ received: true });
+    await expect(applications.submit(application(), '1.2.3.4')).resolves.toEqual({ received: true });
+    const stored = await applications.list();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ email: 'ayse@demirspor.com', products: ['odivon-gym'], status: 'new', companyName: 'Demir Spor Ekipmanları' });
+    expect(mails.map((m) => m.to)).toEqual(['ayse@demirspor.com']);
+  });
+
+  it('approves into a partner with a code and a sign-in, once', async () => {
+    await applications.submit(application(), null);
+    const [submitted] = await applications.list();
+    const { partner } = await applications.approve(submitted!.id, 'admin@odivon.com');
+    expect(partner).toMatchObject({ uid: 'uid-ayse@demirspor.com', status: 'active', contractAcceptedAt: null });
+    expect(partner.code).toMatch(/^P[A-Z2-9]{7}$/);
+    expect((await db.doc(`${PARTNER_COLLECTION.codes}/${partner.code}`).get()).data()).toMatchObject({ partnerId: partner.id });
+    expect((await applications.list())[0]).toMatchObject({ status: 'approved', partnerId: partner.id });
+    await expect(applications.approve(submitted!.id, 'admin')).rejects.toThrow('zaten değerlendirilmiş');
+    expect(mails.at(-1)?.subject).toBe('Partnerlik başvurunuz onaylandı');
+  });
+
+  it('rejects with a reason', async () => {
+    await applications.submit(application(), null);
+    const [submitted] = await applications.list();
+    const rejected = await applications.reject(submitted!.id, 'Hedef sektörle ilişki yok', 'admin');
+    expect(rejected).toMatchObject({ status: 'rejected', rejectReason: 'Hedef sektörle ilişki yok' });
+    await expect(applications.submit(application(), null)).resolves.toEqual({ received: true });
+    expect(await applications.list('new')).toHaveLength(1);
+  });
+
+  it('opens the code only after the contract is accepted', async () => {
+    await applications.submit(application(), null);
+    const [submitted] = await applications.list();
+    const { partner } = await applications.approve(submitted!.id, 'admin');
+    await expect(attribution.check(partner.code)).resolves.toEqual({ valid: false });
+    await expect(tenant.run(owner('new-gym'), () => attribution.claim(partner.code))).rejects.toThrow('bulunamadı');
+    await accounts.acceptContract(partner);
+    await expect(attribution.check(partner.code.toLowerCase())).resolves.toEqual({ valid: true });
+  });
+
+  it('attributes a new tenant once and refuses old, own and already referred tenants', async () => {
+    const partner = await activePartner();
+    await expect(tenant.run(owner('old-gym'), () => attribution.claim(partner.code))).rejects.toThrow('14 gün');
+    await expect(tenant.run(owner('new-gym', 'ayse@demirspor.com'), () => attribution.claim(partner.code))).rejects.toThrow('kendi');
+    await db.doc('tenants/diet-clinic').set({ name: 'Klinik', ownerUid: 'x', modules: ['diet'], createdAt: new Date().toISOString() });
+    await db.doc(`${DIET_REFERRALS}/diet-clinic`).set({ refereeTenantId: 'diet-clinic' });
+    await expect(tenant.run(owner('diet-clinic'), () => attribution.claim(partner.code))).rejects.toThrow('tavsiye');
+
+    await expect(tenant.run(owner('new-gym'), () => attribution.claim(partner.code, 'link'))).resolves.toMatchObject({ claimed: true });
+    await expect(tenant.run(owner('new-gym'), () => attribution.claim(partner.code))).resolves.toMatchObject({ claimed: false, reason: 'already_claimed' });
+    await expect(tenant.run(owner('new-gym'), () => attribution.current())).resolves.toMatchObject({ partner: { name: 'Demir Spor Ekipmanları' } });
+    const customers = await attribution.customersOf(partner.id);
+    expect(customers).toEqual([expect.objectContaining({ tenantId: 'new-gym', name: 'Yeni Salon', membershipStatus: 'trial' })]);
+  });
+
+  it('records one commission per live payment through the payment hook', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await hook!('new-gym', 'gym', payment('sess-1'));
+    await hook!('new-gym', 'gym', payment('sess-1'));
+    await hook!('new-gym', 'gym', payment('sess-sandbox', { mode: 'sandbox' }));
+    await hook!('old-gym', 'gym', payment('sess-unattributed'));
+    const list = await commissions.list({ partnerId: partner.id });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: 'sess-1', tenantId: 'new-gym', netKurus: 249_167, commissionKurus: 62_292, status: 'pending', rate: 0.25 });
+    const referral = (await db.doc(`${PARTNER_COLLECTION.referrals}/new-gym`).get()).data();
+    expect(referral?.firstPaidAt).toBeTruthy();
+  });
+
+  it('pauses commissions while suspended and keeps them for six months after an ordinary termination', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await accounts.setStatus(partner.id, 'suspended', 'İnceleme');
+    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-suspended'))).toBeNull();
+    await accounts.setStatus(partner.id, 'active', 'İnceleme bitti');
+    const { after } = await accounts.setStatus(partner.id, 'terminated', 'Partner ayrıldı');
+    expect(Date.parse(after.commissionUntil!) - Date.now()).toBeGreaterThan(180 * DAY);
+    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-after-exit'))).not.toBeNull();
+    await expect(accounts.setStatus(partner.id, 'active', 'Geri dön')).rejects.toThrow('Feshedilmiş');
+  });
+
+  it('cancels unpaid commissions on a breach', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await commissions.recordPayment('new-gym', 'gym', payment('sess-1'));
+    const { cancelled } = await accounts.setStatus(partner.id, 'terminated', 'Spam', true);
+    expect(cancelled).toBe(1);
+    expect((await commissions.list({ partnerId: partner.id }))[0]?.status).toBe('cancelled');
+    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-2', { paidAt: new Date(Date.now() + 1000).toISOString() }))).toBeNull();
+  });
+
+  it('builds monthly payouts above the minimum, marks them paid and takes back a refunded one', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    const paidAt = '2026-10-05T10:00:00.000Z';
+    await commissions.recordPayment('new-gym', 'gym', payment('sess-oct', { paidAt }));
+    await commissions.recordPayment('new-gym', 'gym', payment('sess-small', { paidAt, amountKurus: 5_999 }));
+    const now = new Date('2026-12-02T00:00:00Z');
+
+    expect(await commissions.summary(partner.id, now)).toMatchObject({ availableKurus: 62_292 + 1_250, pendingKurus: 0 });
+    const { created } = await commissions.createPayouts('2026-11', 'finance', now);
+    expect(created).toEqual([expect.objectContaining({ id: `${partner.id}_2026-11`, totalKurus: 63_542, status: 'open' })]);
+    expect((await commissions.createPayouts('2026-11', 'finance', now)).created).toEqual([]);
+    await expect(commissions.createPayouts('2027-03', 'finance', now)).rejects.toThrow('Gelecek');
+    await expect(commissions.cancel('sess-oct', 'İade', 'finance')).rejects.toThrow('açık bir hakedişte');
+
+    const paid = await commissions.markPayoutPaid(created[0]!.id, 'DEKONT-1', 'finance');
+    expect(paid).toMatchObject({ status: 'paid', reference: 'DEKONT-1' });
+    expect((await commissions.list({ partnerId: partner.id }, now)).map((c) => c.status)).toEqual(['paid', 'paid']);
+    await expect(commissions.markPayoutPaid(created[0]!.id, 'DEKONT-1', 'finance')).rejects.toThrow('zaten');
+
+    const { reversal } = await commissions.cancel('sess-oct', 'Müşteri iade aldı', 'finance');
+    expect(reversal).toMatchObject({ id: 'sess-oct_reversal', commissionKurus: -62_292, reversalOf: 'sess-oct', status: 'pending' });
+    await expect(commissions.cancel('sess-oct', 'İade', 'finance')).rejects.toThrow('geri alınmış');
+  });
+
+  it('carries a small balance over to the next month', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await commissions.recordPayment('new-gym', 'gym', payment('sess-small', { paidAt: '2026-10-05T10:00:00.000Z', amountKurus: 5_999 }));
+    const { created } = await commissions.createPayouts('2026-11', 'finance', new Date('2026-12-02T00:00:00Z'));
+    expect(created).toEqual([]);
+    const stored = (await db.doc(`${PARTNER_COLLECTION.commissions}/sess-small`).get()).data() as unknown as PartnerCommission;
+    expect(stored.payoutId).toBeNull();
+  });
+
+  it('shows the partner its overview, link and program rules', async () => {
+    const partner = await activePartner();
+    await program.update({ rate: 0.3 }, 'admin');
+    const overview = await accounts.overview(partner);
+    expect(overview.link).toBe(`https://odivon.com/urunler?ref=${partner.code}`);
+    expect(overview.contract.accepted).toBe(true);
+    expect(overview.program).toMatchObject({ rate: 0.3, holdDays: 30, minPayoutKurus: 50_000 });
+    await expect(program.update({ rate: 0.9 }, 'admin')).rejects.toThrow('0 ile 0,5');
+    const [listed] = await accounts.list();
+    expect(listed).toMatchObject({ id: partner.id, customerCount: 0, earnedKurus: 0 });
+  });
+});

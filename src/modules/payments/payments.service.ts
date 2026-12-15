@@ -15,7 +15,7 @@ import { GymPaymentCredentialsService } from './gym-payment-credentials.service'
 import { IyzicoProvider } from './iyzico.provider';
 import { PaytrProvider, paytrResultFields, paytrSessionId, verifyPaytrCallbackHash } from './paytr.provider';
 import { CreateCheckoutDto, CreateSaasOrderDto, MemberCheckoutDto } from './payments.dto';
-import { CheckoutInput, IyzicoCredentials, PaymentProvider, PaymentProviderId, PaymentSession, PaymentSource, VerifiedPayment } from './payment-provider';
+import { CheckoutInput, IyzicoCredentials, PaymentProvider, PaymentProviderId, PaymentSession, PaymentSource, SaasActivatedHook, SaasActivatedPayment, VerifiedPayment } from './payment-provider';
 import { nextPeriod, receiptNo, SaasCycle } from './saas-billing';
 import { SAAS_PLAN_MODULE } from './saas-prices';
 import { allowedCorsOrigins } from '../../config/cors';
@@ -100,7 +100,7 @@ export class PaymentsService {
   /** Set by the diet module: e-mails the buyer once a website order is paid by card. */
   private dietOrderPaidHook: ((tenantId: string, orderId: string) => Promise<void>) | null = null;
   /** Called after a live SaaS payment activated a subscription (e.g. diet referral rewards). */
-  private readonly saasActivatedHooks: ((tenantId: string, product: string | null) => Promise<void>)[] = [];
+  private readonly saasActivatedHooks: SaasActivatedHook[] = [];
 
   constructor(
     private readonly firebase: FirebaseService,
@@ -120,7 +120,7 @@ export class PaymentsService {
     this.dietOrderPaidHook = hook;
   }
 
-  onSaasActivated(hook: (tenantId: string, product: string | null) => Promise<void>) {
+  onSaasActivated(hook: SaasActivatedHook) {
     this.saasActivatedHooks.push(hook);
   }
 
@@ -490,7 +490,7 @@ export class PaymentsService {
     const ref = this.sessions().doc(id);
     let renewedMember: GymMember | null = null;
     let applied = false;
-    let saasOutcome: { activated: boolean; periodEndsAt?: string } | null = null;
+    let saasOutcome: { activated: boolean; periodEndsAt?: string; payment?: SaasActivatedPayment } | null = null;
     let dietPaid: { tenantId: string; orderId: string } | null = null;
     await this.firebase.db.runTransaction(async (tx) => {
       dietPaid = null;
@@ -584,7 +584,12 @@ export class PaymentsService {
             }, { merge: true });
           }
           tx.update(orderRef, { status: 'paid', sessionId: id, updatedAt: paidAt });
-          saasOutcome = { activated: true, periodEndsAt: period.endsAt };
+          saasOutcome = {
+            activated: true,
+            periodEndsAt: period.endsAt,
+            payment: { sessionId: id, amountKurus: current.amountKurus, planId: order.planId ?? null,
+              billingCycle: order.billingCycle ?? null, mode: current.mode ?? 'sandbox', paidAt },
+          };
         }
       }
       const at = new Date().toISOString();
@@ -640,10 +645,10 @@ export class PaymentsService {
     if (applied) await this.logResult(id, session, verified, saasOutcome, providerResult);
     const paidOrder = dietPaid as { tenantId: string; orderId: string } | null;
     if (paidOrder && this.dietOrderPaidHook) await this.dietOrderPaidHook(paidOrder.tenantId, paidOrder.orderId).catch(() => undefined);
-    const activated = saasOutcome as { activated: boolean } | null;
-    if (applied && activated?.activated) {
+    const activated = saasOutcome as { activated: boolean; payment?: SaasActivatedPayment } | null;
+    if (applied && activated?.activated && activated.payment) {
       for (const hook of this.saasActivatedHooks) {
-        await hook(session.tenantId, session.product ?? null).catch((error: unknown) =>
+        await hook(session.tenantId, session.product ?? null, activated.payment).catch((error: unknown) =>
           this.logger.warn(`SaaS activation hook failed for ${session.tenantId}: ${(error as Error).message}`));
       }
     }

@@ -17,13 +17,54 @@ export const AI_RESEARCH_CITIES: Record<string, { name: string; districts: strin
 };
 
 /**
- * Araştırılabilir sektörler; anahtarlar ürün modülleriyle aynı. OdivonAI/src/sectors.ts ile aynı tutulmalı
- * (kategori filtresi, sınıflandırma soruları ve mesaj kuralları orada).
+ * Araştırılabilir sektörler; anahtarlar Odivon ürün modülleriyle (PRODUCT_MODULES) aynıdır.
+ * OdivonAI/src/sectors.ts ile aynı tutulmalı (kategori filtresi, sınıflandırma ve mesaj kuralları orada).
  */
 export const AI_RESEARCH_SECTORS = {
-  gym: { label: 'Spor Salonu', defaultKeywords: ['spor salonu', 'fitness', 'gym', 'pilates stüdyosu', 'crossfit'] },
-  vet: { label: 'Veteriner', defaultKeywords: ['veteriner', 'veteriner kliniği', 'hayvan hastanesi', 'veteriner polikliniği'] },
-  hair: { label: 'Kuaför / Berber', defaultKeywords: ['kuaför', 'berber', 'erkek kuaförü', 'kadın kuaförü', 'saç tasarım'] },
+  gym: {
+    label: 'Spor Salonu (Odivon Gym)',
+    defaultKeywords: ['spor salonu', 'fitness', 'gym', 'pilates stüdyosu', 'crossfit'],
+  },
+  vet: {
+    label: 'Veteriner (Odivon Vet)',
+    defaultKeywords: ['veteriner', 'veteriner kliniği', 'hayvan hastanesi', 'veteriner polikliniği'],
+  },
+  hair: {
+    label: 'Kuaför / Berber (Odivon ProHair)',
+    defaultKeywords: ['kuaför', 'berber', 'erkek kuaförü', 'kadın kuaförü', 'saç tasarım'],
+  },
+  beauty: {
+    label: 'Güzellik Merkezi (Odivon ProBeauty)',
+    defaultKeywords: ['güzellik merkezi', 'güzellik salonu', 'cilt bakımı', 'lazer epilasyon', 'estetik merkezi'],
+  },
+  spa: {
+    label: 'Spa & Masaj (Odivon SPA)',
+    defaultKeywords: ['spa', 'masaj salonu', 'hamam', 'wellness merkezi', 'termal spa'],
+  },
+  rentacar: {
+    label: 'Rent A Car (Odivon RentACar)',
+    defaultKeywords: ['rent a car', 'araç kiralama', 'oto kiralama'],
+  },
+  drivingschool: {
+    label: 'Sürücü Kursu (Odivon DrivingSchool)',
+    defaultKeywords: ['sürücü kursu', 'ehliyet kursu', 'direksiyon dersi'],
+  },
+  diet: {
+    label: 'Diyetisyen / Beslenme (Odivon Diet)',
+    defaultKeywords: ['diyetisyen', 'beslenme uzmanı', 'beslenme kliniği', 'diyet kliniği'],
+  },
+  parking: {
+    label: 'Otopark (Odivon Park)',
+    defaultKeywords: ['otopark', 'kapalı otopark', 'vale otopark'],
+  },
+  apm: {
+    label: 'Randevulu İşletme (Odivon APM)',
+    defaultKeywords: ['diş kliniği', 'psikolog', 'fizyoterapi merkezi', 'danışmanlık merkezi'],
+  },
+  farm: {
+    label: 'Çiftlik / Tarım (Odivon Farm)',
+    defaultKeywords: ['süt çiftliği', 'hayvancılık çiftliği', 'besi çiftliği', 'tarım işletmesi'],
+  },
 } as const;
 export type AiResearchSector = keyof typeof AI_RESEARCH_SECTORS;
 export const AI_RESEARCH_SECTOR_KEYS = Object.keys(AI_RESEARCH_SECTORS) as AiResearchSector[];
