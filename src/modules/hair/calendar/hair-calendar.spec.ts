@@ -27,7 +27,7 @@ describe('calendar feed', () => {
   });
 
   it('escapes and folds text', () => {
-    expect(icsText('a,b;c\nd')).toBe('a\\,b\;c\\nd');
+    expect(icsText('a,b;c\nd')).toBe('a\\,b\\;c\\nd');
     expect(icsDate('2026-01-05T08:30:00.000Z')).toBe('20260105T083000Z');
     const folded = foldLine('SUMMARY:' + 'ş'.repeat(60));
     for (const line of folded.split('\r\n')) expect(Buffer.byteLength(line, 'utf8')).toBeLessThanOrEqual(75);
