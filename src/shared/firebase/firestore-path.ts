@@ -182,6 +182,9 @@ export const TENANT_COLLECTION = {
   hairBookingGuards: 'hairBookingGuards',
   hairConsentLogs: 'hairConsentLogs',
   hairAuditLogs: 'hairAuditLogs',
+  // Odivon AI: WhatsApp asistanı ayarları (doc `whatsapp`) ve müşteri sohbetleri (doc id = telefon).
+  hairAiConfig: 'hairAiConfig',
+  hairWaConversations: 'hairWaConversations',
   farmAccountingItems: 'farmAccountingItems',
   farmAccountingTransactions: 'farmAccountingTransactions',
   farmAccounts: 'farmAccounts',
@@ -349,6 +352,8 @@ export const ROOT_COLLECTION = {
   salesEnrollments: 'salesEnrollments',
   // Haftalık satış raporları (kimlik: haftanın pazartesi günü).
   salesReports: 'salesReports',
+  // Hair WhatsApp AI: Meta phone number id → { tenantId, branchId } (webhook routing).
+  hairWhatsAppNumbers: 'hairWhatsAppNumbers',
 } as const;
 
 export function tenantCollectionPath(tenantId: string, collection: string): string {

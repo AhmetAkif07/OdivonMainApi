@@ -380,7 +380,7 @@ export class HairBookingService {
     );
   }
 
-  private async bookableServices(branchId: string) {
+  async bookableServices(branchId: string) {
     const services = await this.store.rows(TENANT_COLLECTION.hairServices);
     return services
       .filter((s) => s['active'] !== false && s['onlineBookable'] !== false)
@@ -391,7 +391,7 @@ export class HairBookingService {
       .sort((a, b) => num(a['sortOrder']) - num(b['sortOrder']) || str(a['name']).localeCompare(str(b['name']), 'tr'));
   }
 
-  private async bookableStaff(branchId: string, serviceIds: string[]) {
+  async bookableStaff(branchId: string, serviceIds: string[]) {
     const [staff, services] = await Promise.all([
       this.store.rows(TENANT_COLLECTION.hairStaff),
       Promise.all(serviceIds.map((id) => this.store.find(TENANT_COLLECTION.hairServices, id))),
@@ -413,7 +413,7 @@ export class HairBookingService {
       .sort((a, b) => str(a['firstName']).localeCompare(str(b['firstName']), 'tr'));
   }
 
-  private async freeSlots(branchId: string, date: string, serviceIds: string[], staffId?: string) {
+  async freeSlots(branchId: string, date: string, serviceIds: string[], staffId?: string) {
     const bookable = new Set((await this.bookableServices(branchId)).map((s) => s.id));
     const unknown = serviceIds.find((id) => !bookable.has(id));
     if (unknown) throw hairNotFound('Seçilen hizmet online randevuya açık değil.');
@@ -429,7 +429,7 @@ export class HairBookingService {
     });
   }
 
-  private assertBookableDate(date: string, timeZone: string) {
+  assertBookableDate(date: string, timeZone: string) {
     const today = dateIdInTz(timeZone);
     if (date < today) throw hairInvalid('Geçmiş bir tarih seçilemez.');
     if (date > addDays(today, MAX_DAYS_AHEAD)) {

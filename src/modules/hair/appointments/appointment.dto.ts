@@ -17,7 +17,8 @@ import {
 import { APPOINTMENT_STATUSES, AppointmentStatus } from '../shared/appointment-plan';
 import { CLOCK, DATE_ID } from '../shared/hair-dto';
 
-export const APPOINTMENT_SOURCES = ['walk-in', 'online', 'phone', 'receptionist'] as const;
+/** `whatsapp`: booked by the Odivon AI WhatsApp assistant (treated like an online booking). */
+export const APPOINTMENT_SOURCES = ['walk-in', 'online', 'phone', 'receptionist', 'whatsapp'] as const;
 export type AppointmentSource = (typeof APPOINTMENT_SOURCES)[number];
 
 export class AppointmentServiceLineDto {

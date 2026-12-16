@@ -140,7 +140,7 @@ export class HairAppointmentsService {
     const settings = await this.store.settings();
     const source: AppointmentSource = options.source ?? dto.source ?? 'receptionist';
     const initialStatus: AppointmentStatus =
-      source === 'online' && (!settings.autoConfirmOnlineBooking || plan.depositAmount > 0)
+      (source === 'online' || source === 'whatsapp') && (!settings.autoConfirmOnlineBooking || plan.depositAmount > 0)
         ? 'pending' // R-006 / R-016
         : 'confirmed'; // R-007
     const payload = {

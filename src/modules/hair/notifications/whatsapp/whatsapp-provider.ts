@@ -14,6 +14,11 @@ export interface WhatsAppProvider {
   isConfigured(): boolean;
   /** `to` is E.164 (`+905321234567`). */
   sendTemplate(to: string, template: string, params: string[]): Promise<WhatsAppSendResult>;
+  /**
+   * Free-text reply. Meta only delivers it inside the 24-hour customer service window (the customer
+   * wrote last within 24 h). `fromPhoneNumberId` sends from a salon's own number instead of the default.
+   */
+  sendText(to: string, text: string, fromPhoneNumberId?: string): Promise<WhatsAppSendResult>;
 }
 
 export class DisabledWhatsAppProvider implements WhatsAppProvider {
@@ -24,6 +29,10 @@ export class DisabledWhatsAppProvider implements WhatsAppProvider {
   }
 
   async sendTemplate(): Promise<WhatsAppSendResult> {
+    return { ok: false, error: 'WhatsApp sağlayıcısı yapılandırılmamış.' };
+  }
+
+  async sendText(): Promise<WhatsAppSendResult> {
     return { ok: false, error: 'WhatsApp sağlayıcısı yapılandırılmamış.' };
   }
 }
@@ -55,24 +64,40 @@ export class MetaWhatsAppProvider implements WhatsAppProvider {
 
   async sendTemplate(to: string, template: string, params: string[]): Promise<WhatsAppSendResult> {
     if (!this.isConfigured()) return { ok: false, error: 'WhatsApp yapılandırılmamış.' };
+    return this.post(this.config.phoneNumberId, {
+      messaging_product: 'whatsapp',
+      to: to.replace(/^\+/, ''),
+      type: 'template',
+      template: {
+        name: template,
+        language: { code: this.config.language || 'tr' },
+        components: params.length
+          ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text: text || '-' })) }]
+          : [],
+      },
+    });
+  }
+
+  async sendText(to: string, text: string, fromPhoneNumberId?: string): Promise<WhatsAppSendResult> {
+    const from = fromPhoneNumberId || this.config.phoneNumberId;
+    if (!this.config.token || !from) return { ok: false, error: 'WhatsApp yapılandırılmamış.' };
+    return this.post(from, {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: to.replace(/^\+/, ''),
+      type: 'text',
+      text: { preview_url: true, body: text.slice(0, 4096) },
+    });
+  }
+
+  private async post(phoneNumberId: string, payload: unknown): Promise<WhatsAppSendResult> {
     const version = this.config.apiVersion || 'v21.0';
-    const url = `https://graph.facebook.com/${version}/${encodeURIComponent(this.config.phoneNumberId)}/messages`;
+    const url = `https://graph.facebook.com/${version}/${encodeURIComponent(phoneNumberId)}/messages`;
     try {
       const response = await this.http(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.config.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          to: to.replace(/^\+/, ''),
-          type: 'template',
-          template: {
-            name: template,
-            language: { code: this.config.language || 'tr' },
-            components: params.length
-              ? [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text: text || '-' })) }]
-              : [],
-          },
-        }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(META_TIMEOUT_MS),
       });
       const body = (await response.json().catch(() => ({}))) as {

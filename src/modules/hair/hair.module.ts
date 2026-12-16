@@ -6,6 +6,10 @@ import { PaymentsModule } from '../payments/payments.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { HairAiController, HairAiStatusController } from './ai/hair-ai.controller';
 import { HairAiService } from './ai/hair-ai.service';
+import { HairWaAssistantController, HairWaWebhookController, HairWinbackController } from './ai/hair-ai-growth.controller';
+import { HairWaAgentService } from './ai/whatsapp/hair-wa-agent.service';
+import { HairWaInboxService } from './ai/whatsapp/hair-wa-inbox.service';
+import { HairWinbackService } from './ai/winback/hair-winback.service';
 import { HairAppointmentsController } from './appointments/hair-appointments.controller';
 import { HairAppointmentsService } from './appointments/hair-appointments.service';
 import { HairBookingController, HairBookingThrottlerGuard } from './booking/hair-booking.controller';
@@ -106,6 +110,9 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairJobsController,
     HairAiStatusController,
     HairAiController,
+    HairWinbackController,
+    HairWaAssistantController,
+    HairWaWebhookController,
   ],
   providers: [
     HairStore,
@@ -139,6 +146,9 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairCalendarThrottlerGuard,
     SubscriptionGuard,
     HairAiService,
+    HairWinbackService,
+    HairWaAgentService,
+    HairWaInboxService,
   ],
 })
 export class HairModule {}

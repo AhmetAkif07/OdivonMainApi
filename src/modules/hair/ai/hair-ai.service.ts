@@ -117,6 +117,7 @@ export interface HairAiUsage {
 export class HairAiService {
   private readonly logger = new Logger(HairAiService.name);
   private model: HairAiModel = hairAiModelFromEnv();
+  private chatModel: HairAiModel = hairAiModelFromEnv(process.env, 'chat');
 
   constructor(
     private readonly store: HairStore,
@@ -125,8 +126,22 @@ export class HairAiService {
   ) {}
 
   /** Tests swap in a fake model. */
-  useModel(model: HairAiModel): void {
+  useModel(model: HairAiModel, chatModel: HairAiModel = model): void {
     this.model = model;
+    this.chatModel = chatModel;
+  }
+
+  isEnabled(): boolean {
+    return this.model.isConfigured();
+  }
+
+  /**
+   * One model call for other AI features (win-back drafts, WhatsApp assistant): usage is counted on
+   * the same monthly counter. `chat` uses the fast customer-chat model.
+   */
+  async generate(request: Parameters<HairAiModel['create']>[0], kind: 'default' | 'chat' = 'default') {
+    this.assertConfigured();
+    return this.call(request, kind === 'chat' ? this.chatModel : this.model);
   }
 
   async status() {
@@ -259,10 +274,13 @@ export class HairAiService {
     if (!this.model.isConfigured()) throw hairPrecondition(NOT_CONFIGURED);
   }
 
-  private async call(request: Parameters<HairAiModel['create']>[0]): Promise<Anthropic.Beta.BetaMessage> {
+  private async call(
+    request: Parameters<HairAiModel['create']>[0],
+    model: HairAiModel = this.model,
+  ): Promise<Anthropic.Beta.BetaMessage> {
     let response: Anthropic.Beta.BetaMessage;
     try {
-      response = await this.model.create(request);
+      response = await model.create(request);
     } catch (error) {
       this.logger.warn(`AI request failed: ${(error as Error).message}`);
       throw hairPrecondition('Yapay zeka şu an yanıt veremiyor. Lütfen biraz sonra tekrar deneyin.');
@@ -310,7 +328,7 @@ export class HairAiService {
   }
 }
 
-function textOf(response: Anthropic.Beta.BetaMessage): string {
+export function textOf(response: Anthropic.Beta.BetaMessage): string {
   return response.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
     .map((b) => b.text)

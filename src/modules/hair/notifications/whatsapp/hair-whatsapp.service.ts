@@ -43,6 +43,30 @@ export class HairWhatsAppService {
 
   async send(message: WhatsAppMessage): Promise<{ ok: boolean; error?: string }> {
     const result = await this.provider.sendTemplate(message.to, message.template, message.params);
+    return this.log(message, result);
+  }
+
+  /**
+   * Free-text message (AI assistant answer, staff reply) inside the 24-hour customer service window,
+   * from the salon's own number when `fromPhoneNumberId` is given. Logged like template messages.
+   */
+  async sendText(message: {
+    to: string;
+    text: string;
+    type: string;
+    fromPhoneNumberId?: string;
+    customerId?: string | null;
+    branchId?: string | null;
+  }): Promise<{ ok: boolean; error?: string; providerMessageId?: string }> {
+    const result = await this.provider.sendText(message.to, message.text, message.fromPhoneNumberId);
+    const logged = await this.log({ ...message, template: '', params: [], preview: message.text }, result);
+    return { ...logged, providerMessageId: result.providerMessageId };
+  }
+
+  private async log(
+    message: WhatsAppMessage,
+    result: { ok: boolean; error?: string; providerMessageId?: string },
+  ): Promise<{ ok: boolean; error?: string }> {
     if (!result.ok) this.logger.warn(`WhatsApp ${message.type} failed: ${result.error}`);
     const ref = this.store.newRef(TENANT_COLLECTION.hairNotifications);
     const now = new Date().toISOString();
