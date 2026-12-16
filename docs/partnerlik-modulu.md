@@ -1,4 +1,4 @@
-# Odivon Partnerlik Programı — MainApi modülü
+# Odivon Satış Ortaklığı Programı — MainApi modülü
 
 Kod: `src/modules/partners/`. Program kurgusu (iş tarafı) ayrı bir dokümanda; bu dosya teknik referanstır.
 
@@ -6,14 +6,17 @@ Kod: `src/modules/partners/`. Program kurgusu (iş tarafı) ayrı bir dokümanda
 
 | Ayar | Varsayılan | Nerede değişir |
 | --- | --- | --- |
-| Pay oranı | %25, net tahsilat üzerinden, süresiz | `PATCH /platform/partners/settings` (`rate`) |
+| Pay oranı | %25, net tahsilat üzerinden, abonelik sürdükçe | `PATCH /platform/partners/settings` (`rate`) |
 | KDV | %20 dahil kabul edilir; net = tutar / 1,20 | `vatRate` |
 | Bekleme | Ödemeden 30 gün sonra hak edilir | `holdDays` |
 | Hakediş alt limiti | 500 TL (50.000 kuruş); altı devreder | `minPayoutKurus` |
 | Kod girme süresi | Kayıttan sonraki 14 gün | `claimWindowDays` |
-| Fesih sonrası | Olağan fesihte 6 ay daha pay; ihlalde hemen durur, ödenmemişler iptal | Kodda (`POST_TERMINATION_MONTHS`) |
+| Askı | Pay kaydedilir ama hakediş oluşturulmaz; askı kalkınca sonraki dönemde ödenir | Kodda (`earnsCommission`, `createPayouts`) |
+| Fesih sonrası | Olağan fesihte 6 ay daha pay; ihlalde hemen durur, açık hakedişler silinir ve ödenmemiş tüm paylar iptal | Kodda (`POST_TERMINATION_MONTHS`) |
 
-Ayarlar `platformSettings/partnerProgram` dokümanında; yoksa `DEFAULT_PARTNER_SETTINGS` kullanılır. Oran değişikliği yalnız yeni ödemelere uygulanır (her komisyon kendi `rate` değerini saklar).
+Ayarlar `platformSettings/partnerProgram` dokümanında; yoksa `DEFAULT_PARTNER_SETTINGS` kullanılır. Oran, işletme satış ortağına bağlandığında `partnerReferrals/{tenantId}.rate` alanına yazılır ve o işletmenin tüm ödemelerinde kullanılır; panelden yapılan oran değişikliği yalnız sonradan bağlanan işletmelere uygulanır (sözleşme `ptr:pay`, `ptr:degisiklik`). Bu alan olmadan kaydedilmiş eski eşleşmelerde oran ilk ödemede sabitlenir.
+
+Sözleşme sürümü `PARTNER_CONTRACT_VERSION` (`2027-01`). Sürüm değişince panel satış ortağından yeniden onay ister; her onay `partners/{id}.contractAcceptances` listesine sürüm ve tarihle eklenir. Yeniden onay verilene kadar kod çalışmaya devam eder ve eski sürüm geçerlidir.
 
 ## Akış
 

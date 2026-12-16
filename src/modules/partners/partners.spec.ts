@@ -14,6 +14,7 @@ import {
   normalizePartnerCode,
   Partner,
   PARTNER_COLLECTION,
+  PARTNER_CONTRACT_VERSION,
   PartnerCommission,
 } from './partner.types';
 
@@ -181,25 +182,56 @@ describe('Partner program services', () => {
     expect(referral?.firstPaidAt).toBeTruthy();
   });
 
-  it('pauses commissions while suspended and keeps them for six months after an ordinary termination', async () => {
+  it('keeps recording commissions while suspended but holds the payout, and pays six months after an ordinary termination', async () => {
     const partner = await activePartner();
     await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
     await accounts.setStatus(partner.id, 'suspended', 'İnceleme');
-    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-suspended'))).toBeNull();
+    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-suspended', { paidAt: '2026-10-05T10:00:00.000Z' }))).not.toBeNull();
+    const now = new Date('2026-12-02T00:00:00Z');
+    expect((await commissions.createPayouts('2026-11', 'finance', now)).created).toEqual([]);
     await accounts.setStatus(partner.id, 'active', 'İnceleme bitti');
-    const { after } = await accounts.setStatus(partner.id, 'terminated', 'Partner ayrıldı');
+    expect((await commissions.createPayouts('2026-11', 'finance', now)).created).toEqual([expect.objectContaining({ totalKurus: 62_292 })]);
+    const { after } = await accounts.setStatus(partner.id, 'terminated', 'Satış ortağı ayrıldı');
     expect(Date.parse(after.commissionUntil!) - Date.now()).toBeGreaterThan(180 * DAY);
     expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-after-exit'))).not.toBeNull();
     await expect(accounts.setStatus(partner.id, 'active', 'Geri dön')).rejects.toThrow('Feshedilmiş');
   });
 
-  it('cancels unpaid commissions on a breach', async () => {
+  it('fixes the rate when the tenant is attributed; a later change applies only to new tenants', async () => {
     const partner = await activePartner();
     await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await program.update({ rate: 0.2 }, 'admin');
+    await db.doc('tenants/second-gym').set({ name: 'İkinci Salon', ownerUid: 'second-uid', modules: ['gym'], createdAt: new Date().toISOString() });
+    await tenant.run(owner('second-gym'), () => attribution.claim(partner.code));
+    expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-old'))).toMatchObject({ rate: 0.25, commissionKurus: 62_292 });
+    expect(await commissions.recordPayment('second-gym', 'gym', payment('sess-new'))).toMatchObject({ rate: 0.2, commissionKurus: 49_833 });
+
+    // A referral stored before the rate was kept on it is fixed at its first payment.
+    await db.doc(`${PARTNER_COLLECTION.referrals}/legacy-gym`).set({ tenantId: 'legacy-gym', tenantName: 'Eski Kayıt', partnerId: partner.id, code: partner.code, modules: ['gym'], source: 'code', claimedAt: new Date().toISOString(), firstPaidAt: null, lastPaidAt: null });
+    await commissions.recordPayment('legacy-gym', 'gym', payment('sess-legacy-1'));
+    await program.update({ rate: 0.1 }, 'admin');
+    expect(await commissions.recordPayment('legacy-gym', 'gym', payment('sess-legacy-2'))).toMatchObject({ rate: 0.2 });
+  });
+
+  it('keeps a record of every accepted contract version', async () => {
+    const partner = await activePartner();
+    expect(partner.contractAcceptances).toEqual([{ version: PARTNER_CONTRACT_VERSION, acceptedAt: expect.any(String) }]);
+    await accounts.acceptContract(partner);
+    const stored = (await db.doc(`${PARTNER_COLLECTION.partners}/${partner.id}`).get()).data() as unknown as Partner;
+    expect(stored.contractAcceptances).toHaveLength(1);
+  });
+
+  it('cancels unpaid commissions on a breach, including those in an unpaid payout', async () => {
+    const partner = await activePartner();
+    await tenant.run(owner('new-gym'), () => attribution.claim(partner.code));
+    await commissions.recordPayment('new-gym', 'gym', payment('sess-oct', { paidAt: '2026-10-05T10:00:00.000Z' }));
+    const { created } = await commissions.createPayouts('2026-11', 'finance', new Date('2026-12-02T00:00:00Z'));
+    expect(created).toHaveLength(1);
     await commissions.recordPayment('new-gym', 'gym', payment('sess-1'));
     const { cancelled } = await accounts.setStatus(partner.id, 'terminated', 'Spam', true);
-    expect(cancelled).toBe(1);
-    expect((await commissions.list({ partnerId: partner.id }))[0]?.status).toBe('cancelled');
+    expect(cancelled).toBe(2);
+    expect((await commissions.list({ partnerId: partner.id })).map((c) => c.status)).toEqual(['cancelled', 'cancelled']);
+    expect(await commissions.listPayouts({ partnerId: partner.id })).toEqual([]);
     expect(await commissions.recordPayment('new-gym', 'gym', payment('sess-2', { paidAt: new Date(Date.now() + 1000).toISOString() }))).toBeNull();
   });
 

@@ -61,7 +61,7 @@ export class PartnerAttributionService {
     if (!code) throw new AppException(ErrorCode.PARTNER_INVALID, 'Satış ortağı kodu geçersiz.');
     const partner = await this.activePartnerFor(code);
     if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Satış ortağı kodu bulunamadı veya kullanımda değil.');
-    const { claimWindowDays } = await this.program.settings();
+    const { claimWindowDays, rate } = await this.program.settings();
 
     const tenantRef = this.db.doc(`tenants/${tenantId}`);
     const referralRef = this.db.collection(PARTNER_COLLECTION.referrals).doc(tenantId);
@@ -91,6 +91,7 @@ export class PartnerAttributionService {
         code,
         modules: [...(tenant.modules ?? [])],
         source,
+        rate,
         claimedAt: now,
         firstPaidAt: null,
         lastPaidAt: null,

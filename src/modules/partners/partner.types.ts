@@ -105,6 +105,8 @@ export interface Partner {
   commissionUntil: string | null;
   contractAcceptedAt: string | null;
   contractVersion: string | null;
+  /** Every contract version the partner accepted, oldest first (evidence for each version). */
+  contractAcceptances?: { version: string; acceptedAt: string }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -118,6 +120,11 @@ export interface PartnerReferral {
   /** Product modules of the tenant when it was attributed. */
   modules: string[];
   source: 'link' | 'code';
+  /**
+   * Commission rate fixed when the tenant was attributed (contract: a later rate change never
+   * lowers it). Older referrals without it get the rate of their first payment.
+   */
+  rate?: number;
   claimedAt: string;
   firstPaidAt: string | null;
   lastPaidAt: string | null;
@@ -174,7 +181,7 @@ export interface PartnerPayout {
 /** Payment data the SaaS activation hook hands over (see PaymentsService.onSaasActivated). */
 export type { SaasActivatedPayment } from '../payments/payment-provider';
 
-export const PARTNER_CONTRACT_VERSION = '2026-12';
+export const PARTNER_CONTRACT_VERSION = '2027-01';
 const DAY_MS = 86_400_000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -198,9 +205,12 @@ export function computeCommission(amountKurus: number, settings: Pick<PartnerPro
 /** Months after an ordinary termination during which existing customers still earn commission. */
 export const POST_TERMINATION_MONTHS = 6;
 
-/** Whether a payment made at `paidAt` earns the partner a commission. */
+/**
+ * Whether a payment made at `paidAt` earns the partner a commission. A suspended partner keeps
+ * earning (payouts wait until the suspension ends; a breach termination cancels them).
+ */
 export function earnsCommission(partner: Pick<Partner, 'status' | 'commissionUntil'>, paidAt: string): boolean {
-  if (partner.status === 'active') return true;
+  if (partner.status === 'active' || partner.status === 'suspended') return true;
   if (partner.status === 'terminated' && partner.commissionUntil) return paidAt <= partner.commissionUntil;
   return false;
 }

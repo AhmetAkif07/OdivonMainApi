@@ -215,6 +215,15 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     body:
       'Müşteri’nin bu sözleşmeye veya mevzuata aykırı kullanımı nedeniyle {{satici_kisa_ad}}’a yöneltilen idari para cezaları, üçüncü kişi talepleri ve makul avukatlık ücretleri Müşteri tarafından tazmin edilir.',
   },
+  {
+    id: 'gen:satis-ortagi',
+    title: 'Satış Ortakları',
+    category: 'general',
+    kinds: ['sales', 'terms_of_use'],
+    body:
+      'Müşteri, bir satış ortağının kodu veya bağlantısıyla kaydolmuşsa işletmesi o satış ortağına bağlanır ve bu eşleşme sonradan değiştirilemez; bu durum Müşteri’nin ödediği bedeli değiştirmez. ' +
+      'Satış ortakları {{satici_kisa_ad}}’un çalışanı, temsilcisi veya acentesi değildir; {{satici_kisa_ad}} adına sözleşme yapamaz, ödeme alamaz ve taahhütte bulunamaz. Satış ortağının verdiği bilgi ve vaatler {{satici_kisa_ad}}’u bağlamaz; abonelik koşulları, fiyatlar ve destek yalnızca bu sözleşmeye tabidir.',
+  },
 
   // ---- Ürüne özel sorumluluk maddeleri ----------------------------------------------------
   {
@@ -434,6 +443,15 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
       'Verileriniz web sitesi, mobil uygulama ve destek kanalları üzerinden elektronik ortamda toplanır; ödeme kuruluşu, e-fatura entegratörü, bulut altyapısı ve SMS/e-posta sağlayıcıları ile yetkili kamu kurumlarına, yalnızca yukarıdaki amaçlar için ve gerekli olduğu ölçüde aktarılabilir.',
   },
   {
+    id: 'kvkk:satis-ortagi',
+    title: 'Satış Ortağıyla Paylaşılan Bilgiler',
+    category: 'data_protection',
+    kinds: ['kvkk_notice'],
+    body:
+      'Bir satış ortağının kodu veya bağlantısıyla kaydolduysanız, satış ortaklığı programının yürütülmesi ve satış ortağına ödenecek payın hesaplanması amacıyla (KVKK md. 5/2-c ve 5/2-f) işletmenizin adı, kullandığınız ürün ve paket, abonelik durumunuz, kayıt ve ödeme tarihleriniz ile KDV hariç net ödeme tutarlarınız ilgili satış ortağıyla paylaşılır. ' +
+      'Ürün içinde kaydettiğiniz veriler ile iletişim ve ödeme kartı bilgileriniz satış ortağıyla paylaşılmaz.',
+  },
+  {
     id: 'kvkk:haklar',
     title: 'İlgili Kişinin Hakları',
     category: 'data_protection',
@@ -495,7 +513,7 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
       'Destek talepleri panel içi talep formu ve {{satici_eposta}} üzerinden alınır. Hizmeti tamamen durduran sorunlara iş saatlerinde 4 saat, diğer taleplere 2 iş günü içinde ilk yanıt verilmesi hedeflenir.',
   },
 
-  // ---- Partnerlik (iş ortaklığı) programı ---------------------------------------------------
+  // ---- Satış ortaklığı programı ----------------------------------------------------------
   // Oran ve süreler modules/partners varsayılanlarıyla aynıdır; panelden değiştirilirse burada da güncelleyin.
   {
     id: 'ptr:taraflar',
@@ -513,7 +531,8 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     kinds: ['partner'],
     body:
       'Satış Ortağı, {{satici_kisa_ad}} ürünlerini kendi çevresine tanıtır ve kendisine verilen satış ortağı kodu veya bağlantısıyla gelen işletmelerin aboneliklerinden pay alır. ' +
-      'Satış Ortağı, {{satici_kisa_ad}}’un çalışanı, temsilcisi, acentesi veya bayisi değildir; {{satici_kisa_ad}} adına sözleşme yapamaz, ödeme kabul edemez ve fiyat, indirim veya özellik taahhüdünde bulunamaz.',
+      'Taraflar birbirinden bağımsızdır: Satış Ortağı, {{satici_kisa_ad}}’un çalışanı, temsilcisi, acentesi, bayisi veya distribütörü değildir ve taraflar arasında ortaklık veya iş ilişkisi kurulmaz. Satış Ortağı, {{satici_kisa_ad}} adına sözleşme yapamaz, ödeme kabul edemez ve fiyat, indirim veya özellik taahhüdünde bulunamaz. ' +
+      'Satış Ortağı’na bölge, sektör veya müşteri tekeli tanınmaz; satış hedefi veya asgari satış yükümlülüğü yoktur. Satış Ortağı faaliyetini kendi organizasyonu, zamanı ve masrafıyla yürütür.',
   },
   {
     id: 'ptr:atfetme',
@@ -522,7 +541,18 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     kinds: ['partner'],
     body:
       'Bir işletme, kaydından sonraki 14 gün içinde satış ortağı koduyla eşleşirse Satış Ortağı’na bağlanır; ilk geçerli kod esas alınır ve sonradan değiştirilemez. ' +
-      'Program başlamadan önce kayıtlı işletmeler, Satış Ortağı’nın kendi veya yönettiği işletmeleri, başka bir tavsiye programıyla gelen işletmeler ve {{satici_kisa_ad}} satış ekibinin son 30 günde aktif görüşme kaydı bulunan işletmeler Satış Ortağı’na bağlanmaz.',
+      'Program başlamadan önce kayıtlı işletmeler, Satış Ortağı’nın kendi veya yönettiği işletmeleri, başka bir tavsiye programıyla gelen işletmeler ve {{satici_kisa_ad}} satış ekibinin son 30 günde aktif görüşme kaydı bulunan işletmeler Satış Ortağı’na bağlanmaz. ' +
+      'Eşleşmenin kurulup kurulmadığı ve tarihi {{satici_kisa_ad}}’un sistem kayıtlarına göre belirlenir. Bağlantının çerez veya tarayıcı ayarları nedeniyle aktarılamaması ya da işletmenin kodu girmemesi veya süresinde girmemesi gibi nedenlerle kurulamayan eşleşmeler için pay talep edilemez.',
+  },
+  {
+    id: 'ptr:musteri',
+    title: 'Müşteri İlişkisi, Ürünler ve Fiyatlar',
+    category: 'subject',
+    kinds: ['partner'],
+    body:
+      'Satış Ortağı’na bağlanan işletmeler {{satici_kisa_ad}}’un müşterisidir; abonelik sözleşmesi doğrudan işletme ile {{satici_kisa_ad}} arasında kurulur ve müşteri ilişkisi {{satici_kisa_ad}}’a aittir. ' +
+      '{{satici_kisa_ad}}; ürün, paket, fiyat ve kampanyalarını değiştirme, bir ürünü sonlandırma, müşterilere indirim veya ücretsiz süre tanıma ve aboneliği müşteriyle yaptığı sözleşmeye uygun olarak sona erdirme hakkını saklı tutar. ' +
+      'Bu işlemler sonucunda payın azalması veya sona ermesi, Satış Ortağı’na tazminat, portföy bedeli veya başka bir talep hakkı vermez.',
   },
   {
     id: 'ptr:pay',
@@ -530,8 +560,9 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     category: 'payment',
     kinds: ['partner'],
     body:
-      'Satış Ortağı, kendisine bağlı işletmenin abone kaldığı süre boyunca yaptığı her abonelik ödemesinin net tutarının %25’i oranında pay alır. Net tutar, KDV hariç ve iade veya ters ibraz düşülmüş tahsilattır. ' +
-      'Deneme süreleri, test ödemeleri ve {{satici_kisa_ad}}’un manuel tanımladığı abonelikler pay doğurmaz.',
+      'Satış Ortağı, kendisine bağlı işletmenin aboneliği devam ettiği sürece yaptığı her abonelik ödemesinin net tutarı üzerinden pay alır. Pay oranı %25’tir; işletmenin Satış Ortağı’na bağlandığı tarihte yürürlükte olan oran, o işletmenin aboneliği boyunca değişmez. ' +
+      'Net tutar, KDV hariç ve iade veya ters ibraz düşülmüş olarak {{satici_kisa_ad}}’un fiilen tahsil ettiği tutardır; tahsil edilmeyen bedel için pay doğmaz. İşletmenin aboneliği sona erdiğinde, dondurulduğunda veya ödeme yapılmadığında yeni pay doğmaz. ' +
+      'Deneme süreleri, test ödemeleri, abonelik dışındaki hizmet ve donanım bedelleri ile {{satici_kisa_ad}}’un manuel tanımladığı abonelikler pay doğurmaz.',
   },
   {
     id: 'ptr:hakedis',
@@ -540,7 +571,8 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     kinds: ['partner'],
     body:
       'Her pay, ilgili ödemeden 30 gün sonra hak edilir. Hak edilen paylar her ay toplanır ve izleyen ayın 15’ine kadar Satış Ortağı’nın bildirdiği hesaba ödenir; 500 TL’nin altındaki tutarlar sonraki aya devreder. ' +
-      'Hak edildikten sonra iade edilen bir ödemenin payı sonraki hakedişten mahsup edilir.',
+      'Hak edildikten veya ödendikten sonra iade ya da ters ibraz edilen bir ödemenin payı sonraki hakedişlerden mahsup edilir; mahsup edilemeyen tutar Satış Ortağı tarafından yazılı talepten itibaren 30 gün içinde geri ödenir. ' +
+      'Satış Ortağı, satış ortağı panelinde yayımlanan aylık hakediş dökümüne yayımlanmasından itibaren 30 gün içinde yazılı olarak itiraz edebilir; bu süre içinde itiraz edilmeyen döküm kesinleşir.',
   },
   {
     id: 'ptr:vergi',
@@ -549,7 +581,7 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     kinds: ['partner'],
     body:
       'Kurumsal Satış Ortağı, hakediş tutarı için fatura düzenler. Bireysel Satış Ortağı’na yapılan ödemelerde mevzuat gereği yapılması gereken vergi kesintileri {{satici_kisa_ad}} tarafından yapılır ve ilgili belge düzenlenir. ' +
-      'Satış Ortağı, ödeme için gereken kimlik, vergi ve banka bilgilerini doğru ve güncel tutmakla yükümlüdür.',
+      'Satış Ortağı, ödeme için gereken kimlik, vergi ve banka bilgilerini doğru ve güncel tutmakla yükümlüdür; bu sözleşme kapsamında elde ettiği gelirin beyanından ve faaliyetinin gerektirdiği vergi, sosyal güvenlik ve izin yükümlülüklerinden kendisi sorumludur.',
   },
   {
     id: 'ptr:pazarlama',
@@ -561,13 +593,60 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
       'Satış Ortağı, {{satici_kisa_ad}} logo ve materyallerini yalnızca satış ortağı panelinde sunulan biçimde ve marka kılavuzuna uygun olarak kullanabilir.',
   },
   {
+    id: 'ptr:kotuye-kullanim',
+    title: 'Kötüye Kullanım',
+    category: 'customer_obligations',
+    kinds: ['partner'],
+    body:
+      'Satış Ortağı’nın kendisi, yakınları veya yönettiği kişiler adına açılan, birbirine yönlendirilen ya da iade veya ters ibrazla sonuçlanmak üzere yapılan kayıt ve ödemeler ile sahte veya otomatik trafik, yanıltıcı yönlendirme ve benzeri yollarla elde edilen eşleşmeler pay doğurmaz. ' +
+      '{{satici_kisa_ad}} bu durumları tespit ettiğinde ilgili eşleşmeleri ve payları iptal eder; daha önce ödenmiş tutarlar sonraki hakedişlerden mahsup edilir veya Satış Ortağı’ndan geri istenir.',
+  },
+  {
+    id: 'ptr:askiya-alma',
+    title: 'Askıya Alma',
+    category: 'termination',
+    kinds: ['partner'],
+    body:
+      '{{satici_kisa_ad}}; sözleşmeye aykırılık veya kötüye kullanım şüphesi, eksik ya da hatalı ödeme ve vergi bilgisi veya yetkili bir makamın talebi hâlinde Satış Ortağı hesabını gerekçesini bildirerek askıya alabilir. ' +
+      'Askı süresince Satış Ortağı’na yeni işletme bağlanmaz ve hakediş ödemesi yapılmaz; bu sürede bağlı işletmelerin ödemelerinden doğan paylar kaydedilir. Askı kaldırılırsa bu paylar olağan takvimle ödenir; askı sözleşmeye aykırılık nedeniyle feshe dönüşürse ödenmemiş paylar iptal edilir. ' +
+      'Askı 60 günü aşarsa Satış Ortağı sözleşmeyi bildirimle feshedebilir.',
+  },
+  {
+    id: 'ptr:sorumluluk-siniri',
+    title: 'Sorumluluğun Sınırı',
+    category: 'liability',
+    kinds: ['partner'],
+    body:
+      '{{satici_kisa_ad}}, ürünlerdeki kesinti ve arızalar, eşleşme kayıtlarındaki teknik hatalar veya ödeme kuruluşlarından kaynaklanan gecikmeler nedeniyle doğmayan paylardan, kâr kaybından ve diğer dolaylı zararlardan sorumlu değildir; pay hesabında hata tespit edilirse eksik veya fazla tutar sonraki hakedişte düzeltilir. ' +
+      '{{satici_kisa_ad}}’un bu sözleşmeden doğan toplam sorumluluğu, zararın doğduğu tarihten önceki son 12 ayda Satış Ortağı’na ödenen hakediş toplamı ile sınırlıdır. ' +
+      'Bu sınırlama, 6098 sayılı TBK md. 115 uyarınca kast veya ağır ihmal hâllerinde ve hak edilmiş payların ödenmesi yükümlülüğünde uygulanmaz.',
+  },
+  {
+    id: 'ptr:tazmin',
+    title: 'Satış Ortağının Sorumluluğu ve Tazmin',
+    category: 'liability',
+    kinds: ['partner'],
+    body:
+      'Satış Ortağı, tanıtım ve iletişim faaliyetlerinin 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun ve İleti Yönetim Sistemi (İYS) kurallarına, 6502 sayılı Tüketicinin Korunması Hakkında Kanun’un ticari reklam hükümlerine, 6698 sayılı KVKK’ya ve ilgili diğer mevzuata uygunluğundan tek başına sorumludur. ' +
+      'Satış Ortağı’nın bu sözleşmeye veya mevzuata aykırı faaliyeti nedeniyle {{satici_kisa_ad}}’a yöneltilen idari para cezaları, üçüncü kişi talepleri ve makul avukatlık ücretleri Satış Ortağı tarafından tazmin edilir; {{satici_kisa_ad}} bu tutarları Satış Ortağı’nın hakedişlerinden mahsup edebilir.',
+  },
+  {
     id: 'ptr:kvkk',
     title: 'Gizlilik ve Kişisel Veriler',
     category: 'data_protection',
     kinds: ['partner'],
     body:
-      'Satış Ortağı, tanıtım sırasında öğrendiği bilgileri yalnızca bu amaçla kullanır ve üçüncü kişilerle paylaşmaz. Satış ortağı panelinde bağlı işletmelerin yalnızca adı, ürünü, paketi ve abonelik durumu gösterilir. ' +
+      'Satış Ortağı, tanıtım sırasında öğrendiği bilgileri yalnızca bu amaçla kullanır ve üçüncü kişilerle paylaşmaz. Satış ortağı panelinde bağlı işletmelerin yalnızca adı, ürünü, paketi, abonelik durumu ve pay hesabına esas net ödeme tutarları gösterilir. ' +
       '{{satici_kisa_ad}}, Satış Ortağı’nın kişisel verilerini satış ortaklığı ilişkisinin yürütülmesi ve yasal yükümlülükleri amacıyla, aydınlatma metnine uygun olarak işler.',
+  },
+  {
+    id: 'ptr:devir',
+    title: 'Devir Yasağı',
+    category: 'general',
+    kinds: ['partner'],
+    body:
+      'Satış Ortağı, bu sözleşmeden doğan hak ve yükümlülüklerini, satış ortağı kodunu veya hakediş alacaklarını {{satici_kisa_ad}}’un yazılı onayı olmadan üçüncü kişilere devredemez ve kullandıramaz. ' +
+      '{{satici_kisa_ad}}, sözleşmeyi bağlı şirketlerine veya ilgili işi devralan kişiye Satış Ortağı’na bildirerek devredebilir.',
   },
   {
     id: 'ptr:fesih',
@@ -575,8 +654,9 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     category: 'termination',
     kinds: ['partner'],
     body:
-      'Sözleşme belirsiz sürelidir; taraflardan her biri 30 gün önceden yazılı bildirimle feshedebilir. Bu durumda Satış Ortağı’na bağlı işletmelerin fesihten sonraki 6 ay içinde yaptığı ödemelerden pay ödenmeye devam eder. ' +
-      'Satış Ortağı’nın bu sözleşmeye aykırı davranması halinde {{satici_kisa_ad}} sözleşmeyi derhal feshedebilir; bu durumda henüz hak edilmemiş paylar iptal edilir ve fesihten sonra pay doğmaz.',
+      'Sözleşme belirsiz sürelidir; taraflardan her biri 30 gün önceden yazılı bildirimle feshedebilir. Bu durumda Satış Ortağı’na bağlı işletmelerin fesihten sonraki 6 ay içinde yaptığı ödemelerden pay ödenmeye devam eder; bu sürenin sonunda yeni pay doğmaz. ' +
+      'Satış Ortağı’nın bu sözleşmeye aykırı davranması hâlinde {{satici_kisa_ad}} sözleşmeyi derhal feshedebilir; bu durumda henüz ödenmemiş paylar iptal edilir ve fesihten sonra pay doğmaz. ' +
+      'Sözleşme sona erdiğinde Satış Ortağı kod, bağlantı, logo ve tanıtım materyallerini kullanmayı bırakır; sona ermeden önce doğmuş tazmin ve geri ödeme yükümlülükleri devam eder.',
   },
   {
     id: 'ptr:degisiklik',
@@ -584,8 +664,9 @@ export const SAMPLE_CLAUSES: SampleClause[] = [
     category: 'general',
     kinds: ['partner'],
     body:
-      '{{satici_kisa_ad}}, pay oranı ve program kurallarındaki değişiklikleri yürürlükten en az 30 gün önce Satış Ortağı’na e-posta ve satış ortağı paneli üzerinden bildirir. Değişiklikler, Satış Ortağı’na önceden bağlanmış işletmelerin pay oranını geriye dönük olarak düşürmez. ' +
-      'Satış Ortağı, sözleşmenin {{surum}} sürümünü satış ortağı panelinde elektronik olarak onaylayarak kabul eder.',
+      '{{satici_kisa_ad}}, program kurallarındaki değişiklikleri yürürlükten en az 30 gün önce Satış Ortağı’na e-posta ve satış ortağı paneli üzerinden bildirir. ' +
+      'Yeni pay oranı yalnızca değişiklikten sonra bağlanan işletmelere uygulanır; önceden bağlanmış işletmelerin pay oranı düşürülmez. Hak etme süresi, asgari ödeme tutarı ve ödeme takvimi gibi usule ilişkin değişiklikler, yürürlük tarihinden sonra doğan tüm paylara uygulanır. ' +
+      'Satış Ortağı değişikliği kabul etmezse yürürlük tarihinden önce sözleşmeyi feshedebilir. Satış Ortağı, sözleşmenin {{surum}} sürümünü satış ortağı panelinde elektronik olarak onaylayarak kabul eder.',
   },
 
   // ---- Mücbir sebep / uyuşmazlık / genel ----------------------------------------------------

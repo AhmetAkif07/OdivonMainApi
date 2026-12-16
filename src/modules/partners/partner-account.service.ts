@@ -11,6 +11,7 @@ import {
   PARTNER_COLLECTION,
   PARTNER_CONTRACT_VERSION,
   PartnerCommission,
+  PartnerPayout,
   partnerLink,
   PartnerReferral,
   POST_TERMINATION_MONTHS,
@@ -81,7 +82,15 @@ export class PartnerAccountService {
   async acceptContract(partner: Partner) {
     if (partner.status !== 'active') throw new AppException(ErrorCode.PARTNER_FORBIDDEN, 'Satış ortağı hesabı aktif değil.');
     const now = new Date().toISOString();
-    const patch = { contractAcceptedAt: partner.contractAcceptedAt ?? now, contractVersion: PARTNER_CONTRACT_VERSION, updatedAt: now };
+    if (partner.contractVersion === PARTNER_CONTRACT_VERSION) {
+      return { contractAcceptedAt: partner.contractAcceptedAt, contractVersion: partner.contractVersion, link: partnerLink(partner.code) };
+    }
+    const patch = {
+      contractAcceptedAt: partner.contractAcceptedAt ?? now,
+      contractVersion: PARTNER_CONTRACT_VERSION,
+      contractAcceptances: [...(partner.contractAcceptances ?? []), { version: PARTNER_CONTRACT_VERSION, acceptedAt: now }],
+      updatedAt: now,
+    };
     await this.partners().doc(partner.id).update(patch);
     return { ...patch, link: partnerLink(partner.code) };
   }
@@ -129,8 +138,9 @@ export class PartnerAccountService {
   }
 
   /**
-   * Suspend (commissions pause), reactivate, or terminate. An ordinary termination keeps paying
-   * existing customers' commissions for 6 months; a breach stops them and cancels unpaid ones.
+   * Suspend (commissions are still recorded but not paid out), reactivate, or terminate. An ordinary
+   * termination keeps paying existing customers' commissions for 6 months; a breach stops them and
+   * cancels every unpaid one, including those in a payout that is not paid yet.
    */
   async setStatus(id: string, status: Partner['status'], reason: string, breach = false) {
     const before = await this.get(id);
@@ -145,6 +155,15 @@ export class PartnerAccountService {
     await this.partners().doc(id).update(patch);
     let cancelled = 0;
     if (status === 'terminated' && breach) {
+      const payouts = await this.firebase.db.collection(PARTNER_COLLECTION.payouts).where('partnerId', '==', id).get();
+      for (const doc of payouts.docs) {
+        const payout = doc.data() as PartnerPayout;
+        if (payout.status !== 'open') continue;
+        for (const commissionId of payout.commissionIds) {
+          await this.firebase.db.collection(PARTNER_COLLECTION.commissions).doc(commissionId).update({ payoutId: null });
+        }
+        await doc.ref.delete();
+      }
       const open = await this.firebase.db.collection(PARTNER_COLLECTION.commissions).where('partnerId', '==', id).get();
       for (const doc of open.docs) {
         const commission = doc.data() as PartnerCommission;

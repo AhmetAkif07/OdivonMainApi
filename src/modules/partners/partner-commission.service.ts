@@ -65,7 +65,8 @@ export class PartnerCommissionService {
       if (existing.exists) return null;
       const partner = partnerSnap.data() as Partner | undefined;
       if (!partner || !earnsCommission(partner, payment.paidAt)) return null;
-      const { netKurus, commissionKurus } = computeCommission(payment.amountKurus, settings);
+      const rate = referral.rate ?? settings.rate;
+      const { netKurus, commissionKurus } = computeCommission(payment.amountKurus, { rate, vatRate: settings.vatRate });
       const now = new Date().toISOString();
       const commission: PartnerCommission = {
         id: payment.sessionId,
@@ -77,7 +78,7 @@ export class PartnerCommissionService {
         billingCycle: payment.billingCycle,
         amountKurus: payment.amountKurus,
         netKurus,
-        rate: settings.rate,
+        rate,
         commissionKurus,
         paidAt: payment.paidAt,
         availableAt: addDays(payment.paidAt, settings.holdDays),
@@ -89,7 +90,7 @@ export class PartnerCommissionService {
         createdAt: now,
       };
       tx.set(commissionRef, commission);
-      tx.update(referralRef, { firstPaidAt: referral.firstPaidAt ?? payment.paidAt, lastPaidAt: payment.paidAt });
+      tx.update(referralRef, { rate, firstPaidAt: referral.firstPaidAt ?? payment.paidAt, lastPaidAt: payment.paidAt });
       return commission;
     });
     if (created) this.logger.log(`Partner commission ${created.id}: ${created.partnerId} +${created.commissionKurus} kuruş (${tenantId})`);
@@ -179,8 +180,17 @@ export class PartnerCommissionService {
     const byPartner = new Map<string, PartnerCommission[]>();
     for (const commission of due) byPartner.set(commission.partnerId, [...(byPartner.get(commission.partnerId) ?? []), commission]);
 
+    // Suspended partners are not paid; their commissions wait for the next period.
+    const partnerDocs = byPartner.size
+      ? await this.db.getAll(...[...byPartner.keys()].map((id) => this.db.collection(PARTNER_COLLECTION.partners).doc(id)))
+      : [];
+    const suspended = new Set(
+      partnerDocs.map((d) => d.data() as Partner | undefined).filter((p) => p?.status === 'suspended').map((p) => p!.id),
+    );
+
     const created: PartnerPayout[] = [];
     for (const [partnerId, items] of byPartner) {
+      if (suspended.has(partnerId)) continue;
       const totalKurus = items.reduce((total, c) => total + c.commissionKurus, 0);
       if (totalKurus < minPayoutKurus) continue;
       const payoutRef = this.payouts().doc(`${partnerId}_${period}`);
