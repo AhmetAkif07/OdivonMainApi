@@ -17,7 +17,7 @@ import {
 } from './partners.controller';
 import { PlatformPartnersController } from './platform-partners.controller';
 
-/** Odivon Partnerlik Programı: public applications, attribution, commissions, payouts. */
+/** Odivon Satış Ortaklığı Programı: public applications, attribution, commissions, payouts. */
 @Module({
   imports: [MailModule, PaymentsModule],
   controllers: [PartnerPublicController, PartnerAttributionController, PartnerMeController, PlatformPartnersController],

@@ -130,7 +130,7 @@ describe('Partner program services', () => {
     expect((await db.doc(`${PARTNER_COLLECTION.codes}/${partner.code}`).get()).data()).toMatchObject({ partnerId: partner.id });
     expect((await applications.list())[0]).toMatchObject({ status: 'approved', partnerId: partner.id });
     await expect(applications.approve(submitted!.id, 'admin')).rejects.toThrow('zaten değerlendirilmiş');
-    expect(mails.at(-1)?.subject).toBe('Partnerlik başvurunuz onaylandı');
+    expect(mails.at(-1)?.subject).toBe('Satış ortaklığı başvurunuz onaylandı');
   });
 
   it('rejects with a reason', async () => {

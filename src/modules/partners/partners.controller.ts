@@ -31,14 +31,14 @@ export class PartnerPublicController {
   @Post('applications')
   @HttpCode(200)
   @Throttle({ default: { limit: 3, ttl: 600_000 } })
-  @ApiOperation({ summary: 'Partnerlik başvurusu (odivon.com/partnerlik formu)' })
+  @ApiOperation({ summary: 'Satış ortaklığı başvurusu (odivon.com/partnerlik formu)' })
   apply(@Body() dto: PartnerApplicationDto, @Req() request: Request) {
     return this.applications.submit(dto, clientAddress(request as unknown as Record<string, unknown>));
   }
 
   @Get('codes/:code')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Partner kodu geçerli mi? (yalnız evet/hayır)' })
+  @ApiOperation({ summary: 'Satış ortağı kodu geçerli mi? (yalnız evet/hayır)' })
   check(@Param('code') code: string) {
     return this.attribution.check(code);
   }
@@ -54,7 +54,7 @@ export class PartnerAttributionController {
 
   @Get()
   @Roles('owner', 'admin')
-  @ApiOperation({ summary: 'İşletmenin bağlı olduğu partner' })
+  @ApiOperation({ summary: 'İşletmenin bağlı olduğu satış ortağı' })
   current() {
     return this.attribution.current();
   }
@@ -62,7 +62,7 @@ export class PartnerAttributionController {
   @Post('claim')
   @HttpCode(200)
   @Roles('owner')
-  @ApiOperation({ summary: 'Yeni işletme: partner kodunu kaydet (kayıttan sonraki 14 gün içinde, bir kez)' })
+  @ApiOperation({ summary: 'Yeni işletme: satış ortağı kodunu kaydet (kayıttan sonraki 14 gün içinde, bir kez)' })
   claim(@Body() dto: ClaimPartnerCodeDto) {
     return this.attribution.claim(dto.code, dto.source ?? 'code');
   }
@@ -81,13 +81,13 @@ export class PartnerMeController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Partner özeti: profil, bağlantı, program kuralları, bakiyeler' })
+  @ApiOperation({ summary: 'Satış ortağı özeti: profil, bağlantı, program kuralları, bakiyeler' })
   overview(@CurrentPartner() partner: Partner) {
     return this.accounts.overview(partner);
   }
 
   @Get('customers')
-  @ApiOperation({ summary: 'Partnerin getirdiği işletmeler' })
+  @ApiOperation({ summary: 'Satış ortağının getirdiği işletmeler' })
   customers(@CurrentPartner() partner: Partner) {
     return this.attribution.customersOf(partner.id);
   }
@@ -106,7 +106,7 @@ export class PartnerMeController {
 
   @Post('contract/accept')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Partner sözleşmesini onayla (kod bundan sonra kullanılabilir)' })
+  @ApiOperation({ summary: 'Satış ortaklığı sözleşmesini onayla (kod bundan sonra kullanılabilir)' })
   acceptContract(@CurrentPartner() partner: Partner) {
     return this.accounts.acceptContract(partner);
   }

@@ -39,7 +39,7 @@ export class PartnerApplicationDto {
 
 export class ClaimPartnerCodeDto {
   @ApiProperty({ example: 'PK7M2QXA' }) @IsString() @MinLength(4) @MaxLength(32) code!: string;
-  @ApiPropertyOptional({ enum: ['link', 'code'], description: 'link: kod partner bağlantısından geldi' })
+  @ApiPropertyOptional({ enum: ['link', 'code'], description: 'link: kod satış ortağı bağlantısından geldi' })
   @IsOptional() @IsIn(['link', 'code']) source?: 'link' | 'code';
 }
 

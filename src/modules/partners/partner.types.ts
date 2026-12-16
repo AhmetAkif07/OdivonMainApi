@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 
 /**
- * Odivon Partnerlik Programı. Root collections (outside tenants, like the diet referral program):
+ * Odivon Satış Ortaklığı Programı. Root collections (outside tenants, like the diet referral program):
  * applications from the public form, approved partners, their codes, the tenants each partner
  * brought, one commission per paid SaaS payment and monthly payouts.
  */

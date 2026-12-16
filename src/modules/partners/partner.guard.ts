@@ -19,7 +19,7 @@ export class PartnerGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & { [PARTNER_KEY]?: Partner }>();
     const partner = await this.accounts.byUid(getDecodedToken(request).uid);
-    if (!partner) throw new AppException(ErrorCode.PARTNER_FORBIDDEN, 'Bu hesap bir Odivon partner hesabı değil.');
+    if (!partner) throw new AppException(ErrorCode.PARTNER_FORBIDDEN, 'Bu hesap bir Odivon satış ortağı hesabı değil.');
     request[PARTNER_KEY] = partner;
     return true;
   }

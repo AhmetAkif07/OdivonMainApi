@@ -16,7 +16,7 @@ import {
   POST_TERMINATION_MONTHS,
 } from './partner.types';
 
-/** A partner's own account (partner panel) and its management by platform admins. */
+/** A partner's own account (satış ortağı panel) and its management by platform admins. */
 @Injectable()
 export class PartnerAccountService {
   constructor(
@@ -37,11 +37,11 @@ export class PartnerAccountService {
 
   async get(id: string): Promise<Partner> {
     const partner = (await this.partners().doc(id).get()).data() as Partner | undefined;
-    if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Partner bulunamadı.');
+    if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Satış ortağı bulunamadı.');
     return partner;
   }
 
-  /** Partner panel overview: profile, link, program rules and balances. */
+  /** Satış ortağı panel overview: profile, link, program rules and balances. */
   async overview(partner: Partner) {
     const [settings, summary, customers] = await Promise.all([
       this.program.settings(),
@@ -79,7 +79,7 @@ export class PartnerAccountService {
   }
 
   async acceptContract(partner: Partner) {
-    if (partner.status !== 'active') throw new AppException(ErrorCode.PARTNER_FORBIDDEN, 'Partner hesabı aktif değil.');
+    if (partner.status !== 'active') throw new AppException(ErrorCode.PARTNER_FORBIDDEN, 'Satış ortağı hesabı aktif değil.');
     const now = new Date().toISOString();
     const patch = { contractAcceptedAt: partner.contractAcceptedAt ?? now, contractVersion: PARTNER_CONTRACT_VERSION, updatedAt: now };
     await this.partners().doc(partner.id).update(patch);
@@ -134,7 +134,7 @@ export class PartnerAccountService {
    */
   async setStatus(id: string, status: Partner['status'], reason: string, breach = false) {
     const before = await this.get(id);
-    if (before.status === 'terminated') throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Feshedilmiş partner yeniden açılamaz.');
+    if (before.status === 'terminated') throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Feshedilmiş satış ortağı yeniden açılamaz.');
     const now = new Date().toISOString();
     const patch: Partial<Partner> = {
       status,

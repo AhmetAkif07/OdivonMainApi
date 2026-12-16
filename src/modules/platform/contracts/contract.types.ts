@@ -22,7 +22,7 @@ export const CONTRACT_KIND_LABELS: Record<ContractKind, string> = {
   data_processing: 'Veri İşleme Sözleşmesi',
   terms_of_use: 'Kullanım Koşulları',
   sla: 'Hizmet Seviyesi Taahhüdü (SLA)',
-  partner: 'Partner (İş Ortaklığı) Sözleşmesi',
+  partner: 'Satış Ortaklığı Sözleşmesi',
   other: 'Diğer',
 };
 

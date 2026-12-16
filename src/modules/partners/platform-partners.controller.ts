@@ -35,14 +35,14 @@ export class PlatformPartnersController {
   ) {}
 
   @Get('applications')
-  @ApiOperation({ summary: 'Partner başvuruları' })
+  @ApiOperation({ summary: 'Satış ortaklığı başvuruları' })
   listApplications(@Query() query: ListApplicationsQueryDto) {
     return this.applications.list(query.status);
   }
 
   @Post('applications/:id/approve')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Başvuruyu onayla: partner, kod ve giriş hesabı oluşur; e-posta gider' })
+  @ApiOperation({ summary: 'Başvuruyu onayla: satış ortağı, kod ve giriş hesabı oluşur; e-posta gider' })
   async approve(@Param('id') id: string, @CurrentPlatformAdmin() admin: PlatformAdminUser) {
     const result = await this.applications.approve(id, who(admin));
     await this.audit.record({
@@ -89,7 +89,7 @@ export class PlatformPartnersController {
   }
 
   @Get('commissions')
-  @ApiOperation({ summary: 'Komisyonlar (partner ve durum filtresiyle)' })
+  @ApiOperation({ summary: 'Komisyonlar (satış ortağı ve durum filtresiyle)' })
   listCommissions(@Query() query: ListCommissionsQueryDto) {
     return this.commissions.list({ partnerId: query.partnerId, status: query.status });
   }
@@ -137,7 +137,7 @@ export class PlatformPartnersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Partner detayı: müşteriler, komisyonlar, hakedişler' })
+  @ApiOperation({ summary: 'Satış ortağı detayı: müşteriler, komisyonlar, hakedişler' })
   detail(@Param('id') id: string) {
     return this.accounts.detail(id);
   }

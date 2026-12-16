@@ -58,9 +58,9 @@ export class PartnerAttributionService {
   async claim(rawCode: string, source: 'link' | 'code' = 'code') {
     const tenantId = this.tenant.getTenantId();
     const code = normalizePartnerCode(rawCode);
-    if (!code) throw new AppException(ErrorCode.PARTNER_INVALID, 'Partner kodu geçersiz.');
+    if (!code) throw new AppException(ErrorCode.PARTNER_INVALID, 'Satış ortağı kodu geçersiz.');
     const partner = await this.activePartnerFor(code);
-    if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Partner kodu bulunamadı veya kullanımda değil.');
+    if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Satış ortağı kodu bulunamadı veya kullanımda değil.');
     const { claimWindowDays } = await this.program.settings();
 
     const tenantRef = this.db.doc(`tenants/${tenantId}`);
@@ -75,13 +75,13 @@ export class PartnerAttributionService {
       if (!tenant) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'İşletme bulunamadı.');
       if (existing.exists) return { claimed: false, reason: 'already_claimed' as const };
       if (diet.exists || driving.exists) {
-        throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Bu işletme bir tavsiye koduyla kaydolmuş; partner kodu ayrıca kullanılamaz.');
+        throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Bu işletme bir tavsiye koduyla kaydolmuş; satış ortağı kodu ayrıca kullanılamaz.');
       }
       if (tenant.ownerUid === partner.uid || this.tenant.getStore().email?.toLowerCase() === partner.email) {
-        throw new AppException(ErrorCode.PARTNER_INVALID, 'Partner kendi işletmesini kendine bağlayamaz.');
+        throw new AppException(ErrorCode.PARTNER_INVALID, 'Satış ortağı kendi işletmesini kendine bağlayamaz.');
       }
       if (tenant.isDemo || !withinDays(tenant.createdAt, claimWindowDays)) {
-        throw new AppException(ErrorCode.PARTNER_INVALID, `Partner kodu yalnızca kayıttan sonraki ${claimWindowDays} gün içinde girilebilir.`);
+        throw new AppException(ErrorCode.PARTNER_INVALID, `Satış ortağı kodu yalnızca kayıttan sonraki ${claimWindowDays} gün içinde girilebilir.`);
       }
       const now = new Date().toISOString();
       const referral: PartnerReferral = {
