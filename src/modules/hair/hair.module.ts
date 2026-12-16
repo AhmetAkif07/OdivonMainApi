@@ -4,6 +4,8 @@ import { PasswordLinksModule } from '../../shared/password-links/password-links.
 import { IdentityModule } from '../identity/identity.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { TenantModule } from '../tenant/tenant.module';
+import { HairAiController, HairAiStatusController } from './ai/hair-ai.controller';
+import { HairAiService } from './ai/hair-ai.service';
 import { HairAppointmentsController } from './appointments/hair-appointments.controller';
 import { HairAppointmentsService } from './appointments/hair-appointments.service';
 import { HairBookingController, HairBookingThrottlerGuard } from './booking/hair-booking.controller';
@@ -102,6 +104,8 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairPublicCalendarController,
     HairBookingController,
     HairJobsController,
+    HairAiStatusController,
+    HairAiController,
   ],
   providers: [
     HairStore,
@@ -134,6 +138,7 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
     HairBookingThrottlerGuard,
     HairCalendarThrottlerGuard,
     SubscriptionGuard,
+    HairAiService,
   ],
 })
 export class HairModule {}
