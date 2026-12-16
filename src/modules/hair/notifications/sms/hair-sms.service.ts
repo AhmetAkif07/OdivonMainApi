@@ -64,10 +64,9 @@ export class HairSmsService {
       }
       const now = new Date().toISOString();
       try {
-        const batch = this.store.db.batch();
-        for (const recipient of chunk) {
-          const ref = this.store.newRef(TENANT_COLLECTION.hairNotifications);
-          batch.set(ref, this.store.stamp(ref, {
+        // Same log store as single SMS (createNotification picks Firestore or the notifications DB).
+        await Promise.all(chunk.map((recipient) =>
+          this.store.createNotification(null, {
             kind: SMS_LOG_KIND,
             recipientId: null,
             channel: 'sms',
@@ -86,9 +85,8 @@ export class HairSmsService {
             error: result.error ?? null,
             sentAt: result.ok ? now : null,
             readAt: null,
-          }));
-        }
-        await batch.commit();
+          }),
+        ));
       } catch (error) {
         this.logger.error(`Failed to log campaign ${input.campaignId}`, error as Error);
       }
