@@ -77,6 +77,17 @@ describe('MembersService.list paging', () => {
     expect(all.every((m) => !m.deletedAt)).toBe(true);
   });
 
+  it('does not over-read a full page when a few soft-deleted members appear in a page', async () => {
+    // 255 total docs with 8 soft-deleted scattered across pages 1 and 2 (mirrors production).
+    const deletedIndexes = new Set([5, 19, 44, 88, 112, 145, 178, 210]);
+    const { service, reads } = setup(255, (i) => deletedIndexes.has(i));
+    const all = await readAll(service);
+    expect(all).toHaveLength(247);
+    expect(all.every((m) => !m.deletedAt)).toBe(true);
+    // Previously this read ~450+ docs because each refill queried limit+1 (101) instead of remaining.
+    expect(reads.count).toBeLessThanOrEqual(255 + 3);
+  });
+
   it('keeps search on the filtered path', async () => {
     const { service } = setup(120);
     const page = await service.list(Object.assign(new ListMembersQueryDto(), { limit: 30, q: 'uye 11' }));

@@ -121,13 +121,15 @@ export class SalesAssistantService {
 
   // ---------------------------------------------------------------- bugün / skor
 
-  /** Bugün yapılacaklar: aksiyonu bugün olan lead'ler, skora göre. */
-  async today(filter: { product?: string; limit?: number }) {
-    const limit = Math.min(Math.max(filter.limit ?? 30, 1), 100);
+  /** Bugün yapılacaklar: aksiyonu bugün olan lead'ler, skora göre sayfalanmış. */
+  async today(filter: { product?: string; temperature?: string; q?: string; page?: number; limit?: number }) {
+    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
+    const page = Math.max(filter.page ?? 1, 1);
+    const q = filter.q?.trim().toLocaleLowerCase('tr-TR') || '';
     const snap = await this.leads()
       .orderBy('lastSeenAt', 'desc')
       .limit(2000)
-      .select('name', 'district', 'city', 'phone', 'website', 'email', 'emails', 'enrichment.email', 'enrichment.emails', 'insight', 'pipeline', 'reviewCount', 'rating', 'category')
+      .select('name', 'sector', 'district', 'city', 'phone', 'website', 'email', 'emails', 'enrichment.email', 'enrichment.emails', 'insight', 'pipeline', 'reviewCount', 'rating', 'category')
       .get();
     const now = Date.now();
     // İstanbul saatiyle bugünün sonu (UTC+3). Mesai dışındaysa bir sonraki iş gününün sonu.
@@ -141,20 +143,29 @@ export class SalesAssistantService {
       const d = { ...doc.data(), id: doc.id } as Doc;
       const { products } = leadProducts(d);
       if (filter.product && !(filter.product === AI_LEAD_PRODUCT_UNKNOWN ? !products.length : products.includes(filter.product))) continue;
+      if (q && !`${d.name ?? ''} ${d.district ?? ''} ${d.phone ?? ''}`.toLocaleLowerCase('tr-TR').includes(q)) continue;
       const score = scoreLead(d, now);
       if (!score.nextAction) continue;
       counts[score.temperature] += 1;
+      if (filter.temperature && score.temperature !== filter.temperature) continue;
       if (score.nextAction.type === 'wait') continue;
       const due = Date.parse(score.nextAction.dueAt);
       if (due > endOfDay) continue;
       items.push({ ...this.toTodayItem(d, score, products), _due: due });
     }
     items.sort((a, b) => b.score - a.score || a._due - b._due);
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const start = (safePage - 1) * limit;
     return {
       generatedAt: new Date(now).toISOString(),
       counts,
-      total: items.length,
-      items: items.slice(0, limit).map(({ _due, ...rest }) => rest),
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+      items: items.slice(start, start + limit).map(({ _due, ...rest }) => rest),
     };
   }
 
@@ -413,7 +424,7 @@ export class SalesAssistantService {
   // ---------------------------------------------------------------- reklam
 
   async adCopy(dto: { product: string; platform: 'meta' | 'google'; goal?: string; district?: string; instructions?: string }, admin: PlatformAdminUser) {
-    const snap = await this.leads().orderBy('lastSeenAt', 'desc').limit(2000).select('district', 'city', 'insight', 'pipeline', 'strategy', 'rating', 'website', 'enrichment.competitors').get();
+    const snap = await this.leads().orderBy('lastSeenAt', 'desc').limit(2000).select('sector', 'district', 'city', 'insight', 'pipeline', 'strategy', 'rating', 'website', 'enrichment.competitors').get();
     const leads = snap.docs.map((x) => x.data()).filter((d) => leadProducts(d).products.includes(dto.product));
     const inArea = dto.district ? leads.filter((d) => d.district === dto.district) : leads;
     const byDistrict = countBy(inArea.map((d) => d.district).filter(Boolean)).slice(0, 8);
@@ -453,7 +464,7 @@ export class SalesAssistantService {
     const snap = await this.leads()
       .orderBy('lastSeenAt', 'desc')
       .limit(2000)
-      .select('name', 'phone', 'email', 'emails', 'insight', 'pipeline', 'reviewCount')
+      .select('name', 'sector', 'phone', 'email', 'emails', 'insight', 'pipeline', 'reviewCount')
       .get();
     const now = Date.now();
     const since90 = new Date(now - 90 * DAY_MS).toISOString();

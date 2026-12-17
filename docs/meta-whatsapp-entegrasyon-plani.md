@@ -101,7 +101,7 @@ whatsapp.onInbound('beauty', handler)   // gelen mesajları ürüne dağıtır
    3. **Numara kaydı:** `POST /<PHONE_NUMBER_ID>/register` ve 6 haneli PIN. PIN'i biz üretir, şifreli saklarız. Coexistence'ta bu adım atlanır.
    4. **Kontrol:** `GET /debug_token` ile token'ın tipi, izinleri ve süresi; `GET /<PHONE_NUMBER_ID>` ile numaranın durumu, görünen adı ve kalitesi.
    5. **Şablonlar:** Kiracının ürünlerine ait şablon seti müşterinin hesabında oluşturulur ([bölüm 5](#5-şablonlar-26-ürün-için-kütüphane)).
-   6. **Ödeme:** `GET /<WABA_ID>?fields=primary_funding_id` ile ödeme yöntemi var mı bakılır. Yoksa panelde uyarı ve WhatsApp Manager bağlantısı gösterilir.
+   6. **Ödeme:** Ödeme yöntemi API'den okunamıyor. `primary_funding_id` alanını Meta sadece Solution Partner'lara veriyor; Odivon'un uygulamasında `10` hatası döndü (17 Aralık 2026'da denendi). Panel, müşteriye WhatsApp Manager'dan kart eklemesini hatırlatır. Kart yoksa ilk şablon gönderimi `131042` hatasıyla döner; sistem bunu yakalayıp "ödeme yöntemi eksik" olarak gösterir.
 5. Coexistence ise kişi ve geçmiş senkronizasyonu 24 saat içinde başlatılır.
 
 **Doğrulanmadı:** Business token'ın son kullanma süresi okuduğumuz sayfalarda yazmıyor. Bağlantıda `debug_token` ile `expires_at` okunup saklanacak; günlük sağlık kontrolü süresi yaklaşan ya da geçersiz (`190`) token'ı yakalayıp müşteriden yeniden bağlanmasını isteyecek.
@@ -213,6 +213,10 @@ Sürüm notu: Önce D1 migration'ı, sonra Worker; önce API, sonra paneller.
 **Altyapı uyarısı:** Prod Worker Free planda istek başına 10 ms CPU sınırı var ve list uçlarında zaten aşılıyor. Webhook ucu imzayı kontrol edip olayları D1'e yazmalı ve hemen 200 dönmeli; asıl işleme arka planda (`waitUntil` ya da Cloudflare Queues) yapılmalı. Meta, başarısız teslimatı 7 gün boyunca tekrar dener, ama sürekli 503 alan bir webhook uyarıya yol açar. Toplu gönderim başladığında Workers Paid plan pratikte gerekli olacak.
 
 ## 8. Senin yapacakların
+
+> **Vergi numarası (17 Aralık 2026):** Henüz kayıtlı bir işletme ve vergi levhası yok.
+> Meta'nın Tech Provider sayfasına göre işletme doğrulaması bitmeden App Review başlayamaz. App Review olmadan da müşteriler kendi hesaplarını bağlayamaz.
+> Bu yüzden şahıs şirketi açılıp vergi levhası alınana kadar sadece geliştirme ve test yapılabilir: test numarası, Odivon'un doğrulanmamış hesabı ve uygulamada rolü olan kişiler.
 
 Sıra önemli: ilk üç madde App Review'dan önce bitmeli.
 

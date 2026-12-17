@@ -129,12 +129,13 @@ export class MembersRepository {
     let exhausted = false;
     // Soft-deleted rows are skipped, so keep reading until the page (plus one look-ahead) is full.
     while (items.length <= limit && !exhausted) {
-      let query = this.collection().orderBy(FieldPath.documentId()).limit(limit + 1);
+      const remaining = limit + 1 - items.length;
+      let query = this.collection().orderBy(FieldPath.documentId()).limit(remaining);
       if (cursor) {
         query = query.startAfter(cursor);
       }
       const snapshot = await query.get();
-      exhausted = snapshot.docs.length < limit + 1;
+      exhausted = snapshot.docs.length < remaining;
       for (const doc of snapshot.docs) {
         const item = doc.data() as GymMember;
         if (!isDeleted(item)) {

@@ -151,11 +151,18 @@ export class WhatsappGraphClient {
     });
   }
 
-  getAccount(wabaId: string, token: string): Promise<{ id: string; name?: string; primary_funding_id?: string }> {
+  /**
+   * Account summary. primary_funding_id (payment method) is not asked for: Meta answers it only to
+   * Solution Partners and fails the whole request with error 10 for a Tech Provider's app.
+   */
+  getAccount(
+    wabaId: string,
+    token: string,
+  ): Promise<{ id: string; name?: string; account_review_status?: string; business_verification_status?: string }> {
     return this.request({
       path: `/${encodeURIComponent(wabaId)}`,
       token,
-      query: { fields: 'id,name,primary_funding_id' },
+      query: { fields: 'id,name,account_review_status,business_verification_status' },
     });
   }
 

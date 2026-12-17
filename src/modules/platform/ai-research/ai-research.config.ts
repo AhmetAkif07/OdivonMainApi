@@ -1,20 +1,11 @@
 import { PRODUCT_MODULES } from '../../../shared/authorization/constants';
+import { TURKEY_CITIES, type AiResearchCityConfig } from './turkey-cities';
 
 /**
- * Odivon AI pazar araştırması: şehir/ilçe listesi ve sabitler.
- * OdivonAI/src/config.ts ile aynı tutulmalı (runner aynı şehir anahtarlarını bekler).
+ * Odivon AI pazar araştırması: 81 il/ilçe listesi ve sabitler.
+ * OdivonAI/src/cities.ts ile aynı tutulmalı (runner aynı şehir anahtarlarını bekler).
  */
-export const AI_RESEARCH_CITIES: Record<string, { name: string; districts: string[] }> = {
-  antalya: {
-    name: 'Antalya',
-    districts: [
-      'Muratpaşa', 'Konyaaltı', 'Kepez', 'Döşemealtı', 'Aksu',
-      'Alanya', 'Manavgat', 'Serik', 'Kemer', 'Kumluca',
-      'Finike', 'Kaş', 'Demre', 'Elmalı', 'Korkuteli',
-      'Gazipaşa', 'Akseki', 'Gündoğmuş', 'İbradı',
-    ],
-  },
-};
+export const AI_RESEARCH_CITIES: Record<string, AiResearchCityConfig> = TURKEY_CITIES;
 
 /**
  * Araştırılabilir sektörler; anahtarlar Odivon ürün modülleriyle (PRODUCT_MODULES) aynıdır.

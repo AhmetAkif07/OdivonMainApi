@@ -130,7 +130,7 @@ export class SalesReportService {
     const [offerSnap, actSnap, leadSnap] = await Promise.all([
       db.collection(ROOT_COLLECTION.salesOffers).where('createdAt', '>=', offersFrom).get(),
       db.collection(ROOT_COLLECTION.salesActivities).where('createdAt', '>=', prevIso).get(),
-      aiStore(db).collection('aiLeads').orderBy('lastSeenAt', 'desc').limit(2000).select('name', 'pipeline').get(),
+      aiStore(db).collection('aiLeads').orderBy('lastSeenAt', 'desc').limit(2000).select('name', 'sector', 'insight', 'pipeline').get(),
     ]);
     const offers: Doc[] = offerSnap.docs.map((d) => ({ ...(d.data() as Doc), id: d.id }));
     const acts = actSnap.docs.map((d) => d.data() as Doc);

@@ -11,7 +11,19 @@ import { SalesBodyFormat } from './sales-templates';
  */
 
 export const LIBRARY_PREFIX = 'lib:';
-export const LIBRARY_PRODUCTS = ['gym', 'vet', 'hair', 'beauty', 'diet'] as const;
+export const LIBRARY_PRODUCTS = [
+  'gym',
+  'vet',
+  'hair',
+  'beauty',
+  'diet',
+  'spa',
+  'rentacar',
+  'drivingschool',
+  'parking',
+  'apm',
+  'farm',
+] as const;
 export type LibraryProduct = (typeof LIBRARY_PRODUCTS)[number];
 
 export interface LibraryTemplate {
@@ -237,6 +249,216 @@ const PITCHES: ProductPitch[] = [
     followUpEmail:
       'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Diet tanıtımını inceleme fırsatınız oldu mu?\n\nDiyetisyenlerin en çok zaman kazandığı alan; tüm ölçüm geçmişinin grafiklerle tek kartta durması ve kişiye özel beslenme planlarının şablonlarla dakikalar içinde hazırlanması.\n\nUygun bir zaman paylaşırsanız 15 dakikalık canlı bir demo planlayabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
   },
+  {
+    key: 'spa',
+    brand: 'Odivon SPA',
+    audience: 'spa, masaj ve wellness merkezleri',
+    color: '#0d9488',
+    colorDark: '#0f766e',
+    soft: '#f0fdfa',
+    headline: 'Terapist, kabin ve rezervasyon akışını tek panelde birleştirin',
+    subline: 'Online rezervasyon, oda/terapist planlama, paket takibi, kasa ve komisyon yönetimi.',
+    pain:
+      'Kabin çakışmaları, terapist vardiya karmaşası ve paket seanslarını elle takip etmek hem misafir deneyimini zedeler hem de doluluk verimini düşürür.',
+    features: [
+      { tag: '01', title: 'Kabin & Terapist Takvimi', text: 'Oda, terapist ve hizmet süreleri tek takvimde yönetilir; çakışma yaşanmaz.' },
+      { tag: '02', title: 'Online Rezervasyon', text: 'Misafirleriniz diledikleri hizmet ve saati 7/24 online seçebilir.' },
+      { tag: '03', title: 'Paket & Hediye Kartı', text: 'Çoklu masaj paketleri ve hediye çeklerinde kalan haklar otomatik takip edilir.' },
+      { tag: '04', title: 'Terapist Prim Takibi', text: 'Hizmet ve ürün satışına göre terapist komisyonları otomatik hesaplanır.' },
+      { tag: '05', title: 'Çoklu Döviz & Kasa', text: 'Farklı ödeme yöntemleri, kasa kapanışı ve günlük gelir raporları hazır.' },
+      { tag: '06', title: 'Misafir Geçmişi', text: 'Tercihler, alerji/notlar ve önceki seanslar her misafir kartında kayıtlı.' },
+    ],
+    benefits: [
+      'Otel içi ve bağımsız spa merkezlerine uygun esnek yapı',
+      'Çoklu şube ve vardiya yetkilendirmesi',
+      'Kurulum ve ekip eğitiminde birebir destek',
+    ],
+    adHeadline: 'Kusursuz misafir deneyimi için düzenli spa operasyonu',
+    adSubline: 'Odivon SPA ile terapist takvimi, kabin yönetimi ve paket takibi tek ekranda.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için kabin ve terapist takvimi, online rezervasyon, paket takibi ve kasa/prim yönetimini tek panelde sunan Odivon SPA’yı kısaca tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon SPA hakkında yazmıştım. Terapist/kabin planlaması veya paket takibinde en çok zorlayan kısım hangisi? İsterseniz sadece o ekranı 10 dakikada gösterebilirim.',
+    smsAd: '{{isletme}}: Kabin & terapist takvimi, online rezervasyon, paket ve kasa tek panelde. Odivon SPA demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon SPA canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için paylaştığımız Odivon SPA tanıtımına göz atma fırsatınız oldu mu?\n\nSpa ve wellness ekiplerinin en hızlı fayda gördüğü alan; kabin/terapist çakışmalarını sıfırlamak ve paket/prim takibini tek ekrana taşımak.\n\nUygun bir zaman paylaşırsanız 15 dakikalık canlı bir demo planlayabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
+  {
+    key: 'rentacar',
+    brand: 'Odivon RentACar',
+    audience: 'araç kiralama ve filo firmaları',
+    color: '#2563eb',
+    colorDark: '#1d4ed8',
+    soft: '#eff6ff',
+    headline: 'Filonuzu, rezervasyonlarınızı ve sözleşmelerinizi tek ekrandan yönetin',
+    subline: 'Araç müsaitlik takvimi, dijital sözleşme, bakım/sigorta uyarıları ve kasa takibi.',
+    pain:
+      'Araç müsaitliğini Excel’de takip etmek, sigorta/muayene tarihlerini kaçırmak ve teslimat evraklarını elle düzenlemek yoğun sezonda ciddi zaman ve gelir kaybı yaratır.',
+    features: [
+      { tag: '01', title: 'Filo Müsaitlik Takvimi', text: 'Hangi araç hangi gün müsait, hangisi teslimde tek bakışta görün.' },
+      { tag: '02', title: 'Hızlı Sözleşme & Teslim', text: 'Kira sözleşmesi, km/yakıt ve hasar kayıtlarını dakikalar içinde oluşturun.' },
+      { tag: '03', title: 'Bakım & Sigorta Uyarıları', text: 'Muayene, kasko, trafik sigortası ve periyodik bakım tarihleri otomatik uyarır.' },
+      { tag: '04', title: 'Müşteri Geçmişi', text: 'Kiralama geçmişi, ehliyet bilgileri ve risk/kara liste notları tek dosyada.' },
+      { tag: '05', title: 'Depozito & Tahsilat', text: 'Kira bedeli, ek hizmet, depozito iadesi ve kasa akışı eksiksiz izlenir.' },
+      { tag: '06', title: 'Araç Bazlı Kârlılık', text: 'Her aracın gelir, bakım ve gider dengesini canlı raporlarla görün.' },
+    ],
+    benefits: [
+      'Mevcut araç listenizi sisteme aktarmada birebir destek',
+      'Çoklu ofis / havalimanı teslimat noktası yönetimi',
+      'Web ve mobilden anlık filo kontrolü',
+    ],
+    adHeadline: 'Yoğun sezonda sıfır karışıklık: Odivon RentACar',
+    adSubline: 'Filo takvimi, kira sözleşmeleri ve bakım uyarıları tek bulut platformunda.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için araç müsaitlik takvimi, kira sözleşmesi, bakım/sigorta uyarıları ve tahsilat takibini tek panelde toplayan Odivon RentACar’ı tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon RentACar hakkında yazmıştım. Filonuzda müsaitlik takibi ve sözleşme/bakım süreçlerini şu an nasıl yönetiyorsunuz? 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Filo takvimi, kira sözleşmesi, bakım/sigorta uyarıları ve kasa tek panelde. Odivon RentACar demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon RentACar canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon RentACar tanıtımını inceleme fırsatınız oldu mu?\n\nAraç müsaitliğini tek takvimde görmek, sözleşmeleri hızlandırmak ve sigorta/muayene tarihlerini otomatik takip etmek ofis ekibine büyük hız kazandırıyor.\n\nUygun bir saat yazarsanız 15 dakikalık canlı bir demo yapabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
+  {
+    key: 'drivingschool',
+    brand: 'Odivon DrivingSchool',
+    audience: 'sürücü kursları (MTSK)',
+    color: '#d97706',
+    colorDark: '#b45309',
+    soft: '#fffbeb',
+    headline: 'Kursiyer, direksiyon dersi ve tahsilat takibi tek panelde',
+    subline: 'Dönem kayıtları, eğitmen/araç planlama, sınav takibi ve taksit/SMS hatırlatmaları.',
+    pain:
+      'Direksiyon derslerini kağıt çizelgelerde planlamak, taksit gecikmelerini elle aramak ve kursiyer evraklarını takip etmek dönem yoğunluğunda ciddi iş yükü oluşturur.',
+    features: [
+      { tag: '01', title: 'Kursiyer & Evrak Kartı', text: 'Dönem, ehliyet sınıfı, eksik evrak ve sınav durumu tek ekranda.' },
+      { tag: '02', title: 'Direksiyon Planlama', text: 'Eğitmen ve eğitim aracı bazlı ders takvimi; çakışmasız planlama.' },
+      { tag: '03', title: 'Taksit & Tahsilat', text: 'Kurs ücretleri, taksit planları ve geciken ödemeler otomatik izlenir.' },
+      { tag: '04', title: 'Otomatik SMS Hatırlatma', text: 'Ders saati, sınav tarihi ve ödeme hatırlatmaları tek tıkla gönderilir.' },
+      { tag: '05', title: 'Eğitmen & Araç Takibi', text: 'Eğitmen ders saatleri, araç yakıt/bakım ve muayene kayıtları hazır.' },
+      { tag: '06', title: 'Dönem Raporları', text: 'Kayıt, sınav başarısı ve nakit akışı raporlarıyla net görünürlük.' },
+    ],
+    benefits: [
+      'Dönem geçişlerinde hızlı kurulum ve veri aktarım desteği',
+      'Çoklu şube ve personel yetkilendirme',
+      'Her cihazdan anlık erişim',
+    ],
+    adHeadline: 'Dönem yoğunluğunu Odivon DrivingSchool ile kolaylaştırın',
+    adSubline: 'Kursiyer kaydı, direksiyon takvimi ve taksit takibi tek platformda.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için kursiyer takibi, eğitmen/araç direksiyon planlama ve taksit/SMS hatırlatmalarını tek panelde birleştiren Odivon DrivingSchool’u tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon DrivingSchool hakkında yazmıştım. Direksiyon dersi planlaması ve taksit takibinde ekibinize nasıl zaman kazandırabileceğini 10 dakikada gösterebilirim.',
+    smsAd: '{{isletme}}: Kursiyer, direksiyon dersi takvimi ve taksit takibi tek panelde. Odivon DrivingSchool demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon DrivingSchool canlı demo talep etmek isterseniz bize yazabilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için paylaştığımız Odivon DrivingSchool tanıtımına göz atabildiniz mi?\n\nDireksiyon ders planlamasını çakışmasız yürütmek ve taksit/evrak takibini tek ekrandan yapmak dönem yoğunluğunu ciddi ölçüde azaltıyor.\n\nUygun bir zaman paylaşırsanız 15 dakikalık canlı bir demo yapalım.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
+  {
+    key: 'parking',
+    brand: 'Odivon Park',
+    audience: 'otopark ve vale işletmeleri',
+    color: '#475569',
+    colorDark: '#334155',
+    soft: '#f8fafc',
+    headline: 'Giriş-çıkış, abonelik ve vardiya kasasını anlık kontrol edin',
+    subline: 'Hızlı plaka kaydı, saatlik/abonelik tarife, vardiya devri ve anlık doluluk takibi.',
+    pain:
+      'Manuel fiş/defter tutmak, abonelik bitişlerini kaçırmak ve vardiya sonu kasa mutabakatıyla uğraşmak hem hız kaybettirir hem de gelir kaçaklarına yol açar.',
+    features: [
+      { tag: '01', title: 'Hızlı Giriş-Çıkış', text: 'Plaka bazlı saniyeler içinde araç girişi, otomatik ücret hesaplama.' },
+      { tag: '02', title: 'Abonelik Yönetimi', text: 'Aylık/yıllık aboneler, plaka tanımları ve yenileme uyarıları.' },
+      { tag: '03', title: 'Esnek Tarifeler', text: 'Saatlik, günlük, gece veya vale tarifelerini kolayca tanımlayın.' },
+      { tag: '04', title: 'Vardiya & Kasa', text: 'Personel bazlı vardiya açılış/kapanış ve nakit/POS mutabakatı.' },
+      { tag: '05', title: 'Anlık Doluluk', text: 'İçerideki araç sayısı ve kapasite durumu her an cebinizde.' },
+      { tag: '06', title: 'Gelir Raporları', text: 'Günlük, haftalık ve şube bazlı şeffaf ciro raporları.' },
+    ],
+    benefits: [
+      'Dakikalar içinde kurulum, karmaşık donanım gerektirmez',
+      'Çoklu otopark noktası tek yönetim ekranında',
+      'Kurulum ve personel eğitiminde birebir destek',
+    ],
+    adHeadline: 'Otopark kasanızı ve abonelerinizi anlık takip edin',
+    adSubline: 'Odivon Park ile hızlı giriş-çıkış, vardiya kontrolü ve abonelik yönetimi.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için hızlı plaka giriş-çıkış, abonelik takibi ve vardiya kasa kontrolünü tek ekranda sunan Odivon Park’ı tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon Park hakkında yazmıştım. Vardiya kasa mutabakatı ve abonelik takibini nasıl sadeleştirdiğimizi 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Hızlı plaka giriş-çıkış, abonelik ve vardiya kasa takibi tek panelde. Odivon Park demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon Park canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon Park tanıtımını inceleme fırsatınız oldu mu?\n\nVardiya sonu kasa mutabakatını netleştirmek ve abonelik yenilemelerini otomatik izlemek işletmelere anında kontrol kazandırıyor.\n\nUygun bir saat paylaşırsanız 15 dakikalık canlı bir demo yapabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
+  {
+    key: 'apm',
+    brand: 'Odivon APM',
+    audience: 'randevu ile çalışan klinikler ve danışmanlık ofisleri',
+    color: '#4f46e5',
+    colorDark: '#4338ca',
+    soft: '#eef2ff',
+    headline: 'Randevu, uzman takvimi ve danışan takibini tek platformda toplayın',
+    subline: 'Online randevu, otomatik hatırlatma, danışan dosyaları ve tahsilat yönetimi.',
+    pain:
+      'Telefonla randevu koordine etmek, iptalleri ve gelmeyen danışanları yönetmek ve seans geçmişini farklı notlarda tutmak ekibin odağını böler.',
+    features: [
+      { tag: '01', title: 'Online Randevu', text: 'Danışanlar uzman ve uygun saat seçerek 7/24 randevu oluşturur.' },
+      { tag: '02', title: 'Uzman & Oda Takvimi', text: 'Birden fazla uzman ve oda takvimi tek ekranda çakışmasız yönetilir.' },
+      { tag: '03', title: 'Otomatik Hatırlatma', text: 'Randevu öncesi otomatik bildirimlerle gelmeme oranı düşer.' },
+      { tag: '04', title: 'Danışan Dosyaları', text: 'Görüşme geçmişi, notlar ve seans paketleri tek kartta düzenli durur.' },
+      { tag: '05', title: 'Tahsilat & Kasa', text: 'Seans ücretleri, paket ödemeleri ve cari bakiye takibi.' },
+      { tag: '06', title: 'Performans Raporları', text: 'Doluluk, iptal oranı ve uzman bazlı gelir raporları.' },
+    ],
+    benefits: [
+      'Kurumunuza özel online randevu akışı',
+      'Hızlı kurulum ve birebir destek',
+      'Bulut tabanlı güvenli erişim',
+    ],
+    adHeadline: 'Randevu trafiğini azaltın, danışanlarınıza odaklanın',
+    adSubline: 'Odivon APM ile online randevu, uzman takvimi ve otomatik hatırlatmalar.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için online randevu, uzman/oda takvimi, otomatik hatırlatma ve danışan kayıtlarını tek panelde sunan Odivon APM’i kısaca tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon APM hakkında yazmıştım. Randevu planlama ve hatırlatma süreçlerini nasıl otomatikleştirdiğimizi 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Online randevu, uzman takvimi ve otomatik hatırlatma tek panelde. Odivon APM demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon APM canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için gönderdiğimiz Odivon APM tanıtımını inceleme fırsatınız oldu mu?\n\nOnline randevu ve otomatik hatırlatmalar sayesinde hem telefon trafiği azalıyor hem de boş kalan seanslar minimuma iniyor.\n\nUygun bir saat paylaşırsanız 15 dakikalık canlı bir demo yapabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
+  {
+    key: 'farm',
+    brand: 'Odivon Farm',
+    audience: 'hayvancılık, süt ve tarım işletmeleri',
+    color: '#65a30d',
+    colorDark: '#4d7c0f',
+    soft: '#f7fee7',
+    headline: 'Sürü sağlığı, süt verimi ve yem maliyetini dijitalden yönetin',
+    subline: 'Küpe/sürü kayıtları, aşı & tohumlama takvimi, süt verimi ve stok/maliyet takibi.',
+    pain:
+      'Hayvan sağlık geçmişini, tohumlama/doğum tarihlerini ve yem tüketimini defterden izlemek verim kayıplarını geç fark etmenize neden olur.',
+    features: [
+      { tag: '01', title: 'Sürü & Küpe Kartları', text: 'Her hayvanın soy, yaş, grup ve tüm sağlık geçmişi tek dijital dosyada.' },
+      { tag: '02', title: 'Aşı & Tohumlama Takvimi', text: 'Aşı, tohumlama, kuruya çıkarma ve doğum tarihleri otomatik hatırlatılır.' },
+      { tag: '03', title: 'Süt Verim Takibi', text: 'Günlük sağım ve hayvan bazlı verim düşüşlerini erkenden görün.' },
+      { tag: '04', title: 'Yem & İlaç Stoğu', text: 'Rasyon, yem tüketimi ve kritik stok uyarılarıyla maliyeti kontrol edin.' },
+      { tag: '05', title: 'Gelir-Gider & Cari', text: 'Süt satışı, hayvan alım-satım ve tedarikçi cari hesapları tek ekranda.' },
+      { tag: '06', title: 'Verimlilik Raporları', text: 'Sürü performansı ve birim maliyet analizleriyle kârlılığı artırın.' },
+    ],
+    benefits: [
+      'Mevcut sürü listenizi sisteme aktarmada birebir destek',
+      'Sahadan telefonla kolay kayıt girişi',
+      'Çoklu ahır / işletme desteği',
+    ],
+    adHeadline: 'Çiftliğinizde verimi ve sürü sağlığını anlık izleyin',
+    adSubline: 'Odivon Farm ile sürü takibi, sağlık takvimi ve yem maliyeti tek platformda.',
+    waOffer:
+      'Merhaba {{ad}}, ben Odivon ekibinden yazıyorum. {{isletme}} için sürü/küpe kayıtları, aşı ve tohumlama takvimi, süt verimi ve yem maliyetini tek panelde toplayan Odivon Farm’ı tanıtmak isterim.\n\n10 dakikalık canlı bir demo için uygun bir zamanınız var mı?',
+    waFollowUp:
+      'Merhaba {{ad}}, Odivon Farm hakkında yazmıştım. Sürü sağlık takvimi veya yem/verim takibini nasıl kolaylaştırdığımızı 10 dakikada canlı gösterebilirim.',
+    smsAd: '{{isletme}}: Sürü kayıtları, aşı/tohumlama takvimi, süt verimi ve maliyet takibi tek panelde. Odivon Farm demo: odivon.com',
+    smsFollowUp: 'Merhaba {{ad}}, {{isletme}} için Odivon Farm canlı demo planlamak isterseniz bize yanıt verebilirsiniz. odivon.com',
+    followUpEmail:
+      'Merhaba {{ad}},\n\n{{isletme}} için paylaştığımız Odivon Farm tanıtımına göz atma fırsatınız oldu mu?\n\nAşı/tohumlama tarihlerini kaçırmamak ve yem-verim dengesini tek ekrandan izlemek çiftlik yönetiminde önemli fark yaratıyor.\n\nUygun bir zaman paylaşırsanız 15 dakikalık canlı bir demo yapabiliriz.\n\nİyi çalışmalar,\nOdivon Ekibi',
+  },
 ];
 
 // ------------------------------------------------------------------ Modern HTML Broşür
@@ -332,6 +554,31 @@ function brochureAd(p: ProductPitch): string {
   ].join('\n');
 }
 
+function brochureMigration(p: ProductPitch): string {
+  const steps = [
+    { step: '1. Gün', title: 'Hızlı Kurulum & Veri Aktarımı', text: 'Mevcut müşteri, kayıt ve hizmet listenizi ekibimizle birlikte kayıpsız aktarıyoruz.' },
+    { step: '2. Gün', title: 'Ekip Eğitimi (30 dk)', text: 'Personelinize günlük kullanımda gereken tüm ekranları canlı olarak gösteriyoruz.' },
+    { step: '3. Gün', title: 'Canlı Kullanım & Destek', text: 'İlk haftada birebir destek hattımızla sorunsuz geçiş yapmanızı sağlıyoruz.' },
+  ];
+  return [
+    heroBlock(p, `${p.brand} · Sorunsuz Geçiş`, 'Defterden veya eski sistemden 3 günde düzenli operasyona geçin', `{{isletme}} için veri kaybı olmadan, ekibi yormadan ${p.brand} kurulumu.`),
+    `<p style="margin:0 0 12px;font-size:14.5px;color:#0f172a;font-weight:600">Merhaba {{ad}},</p>`,
+    `<p style="margin:0 0 16px">Yeni bir yazılıma geçerken en büyük çekincenin <strong>mevcut kayıtları taşımak ve ekibi alıştırmak</strong> olduğunu biliyoruz. ${p.brand} ile geçiş sürecini 3 basit adımda tamamlıyoruz:</p>`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px">${steps
+      .map(
+        (s) =>
+          `<tr><td width="70" valign="top" style="padding:8px 0"><span style="display:inline-block;padding:4px 10px;border-radius:8px;background:${p.soft};color:${p.colorDark};font-size:11px;font-weight:800">${s.step}</span></td><td style="padding:7px 0;border-bottom:1px solid #f1f5f9"><div style="font-weight:700;font-size:14px;color:#0f172a">${s.title}</div><div style="font-size:13px;line-height:1.5;color:#64748b;margin-top:2px">${s.text}</div></td></tr>`,
+      )
+      .join('')}</table>`,
+    demoCallout(
+      p,
+      'Risksiz Deneme & Demo',
+      'Önce 15 dakikalık canlı demo ile sistemi görün, ardından mevcut verilerinizi nasıl aktaracağımızı birlikte planlayalım.',
+    ),
+    `<p style="margin:12px 0 0;color:#475569">İyi çalışmalar,<br><strong style="color:#0f172a">Odivon Ekibi</strong></p>`,
+  ].join('\n');
+}
+
 // ------------------------------------------------------------------ Katalog (fiyat bilgisiz)
 
 function build(p: ProductPitch): LibraryTemplate[] {
@@ -370,6 +617,19 @@ function build(p: ProductPitch): LibraryTemplate[] {
       bodyFormat: 'html',
       ctaUrl: '{{demo_linki}}',
       ctaLabel: 'Canlı Demo İste',
+    },
+    {
+      ...base,
+      id: `${LIBRARY_PREFIX}${p.key}:email-migration`,
+      name: `${p.brand} · 3 Günde Geçiş & Kurulum Rehberi`,
+      description: 'Mevcut sistemden veya Excel/defterden geçiş çekincesini çözen modern HTML e-posta.',
+      channel: 'email',
+      kind: 'info',
+      subject: `{{isletme}} için veri kaybı olmadan ${p.brand} geçişi`,
+      body: brochureMigration(p),
+      bodyFormat: 'html',
+      ctaUrl: '{{demo_linki}}',
+      ctaLabel: 'Geçiş Planı Görüşelim',
     },
     {
       ...base,

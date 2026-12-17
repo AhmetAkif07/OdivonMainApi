@@ -38,9 +38,21 @@ export class PlatformSalesAutomationController {
   }
 
   @Get('assistant/today')
-  @ApiOperation({ summary: 'Bugün yapılacaklar: skor ve sıradaki adım önerisiyle lead listesi' })
-  today(@Query('product') product?: string, @Query('limit') limit?: string) {
-    return this.assistant.today({ product, limit: limit ? Number(limit) : undefined });
+  @ApiOperation({ summary: 'Bugün yapılacaklar: skor ve sıradaki adım önerisiyle sayfalı lead listesi' })
+  today(
+    @Query('product') product?: string,
+    @Query('temperature') temperature?: string,
+    @Query('q') q?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.assistant.today({
+      product,
+      temperature,
+      q,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
   }
 
   @Get('assistant/leads/:id/score')

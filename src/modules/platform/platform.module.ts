@@ -70,9 +70,12 @@ import { PlatformSalesAutomationController } from './sales/sales-automation.cont
 import { PublicSalesController } from './sales/sales-public.controller';
 import { PlatformContractsService } from './contracts/contracts.service';
 import { PlatformContractsController, PublicContractsController } from './contracts/contracts.controller';
+import { WhatsappModule } from './whatsapp/whatsapp.module';
+import { PlatformWhatsappMonitorController } from './whatsapp/whatsapp-monitor.controller';
+import { WhatsappMonitorService } from './whatsapp/whatsapp-monitor.service';
 
 @Module({
-  imports: [MailModule],
+  imports: [MailModule, WhatsappModule],
   controllers: [
     SupportTicketsController,
     PlatformTicketsController,
@@ -103,6 +106,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     PlatformContractsController,
     PublicContractsController,
     PlatformTrafficController,
+    PlatformWhatsappMonitorController,
   ],
   providers: [
     PlatformBackendsService,
@@ -138,6 +142,7 @@ import { PlatformContractsController, PublicContractsController } from './contra
     ClientVersionTracker,
     { provide: APP_INTERCEPTOR, useClass: ClientVersionTrackingInterceptor },
     PlatformTrafficService,
+    WhatsappMonitorService,
     PlatformCloudflareUsageService,
     { provide: APP_INTERCEPTOR, useClass: TrafficTagInterceptor },
   ],

@@ -42,6 +42,7 @@ describe('lead fields', () => {
   it('infers the product from the research sector when the lead is in that sector', () => {
     expect(leadProducts({ sector: 'vet', insight: { isTarget: 0.92 } })).toEqual({ products: ['vet'], inferred: true });
     expect(leadProducts({ sector: 'hair', insight: { isTarget: 0.2 } })).toEqual({ products: [], inferred: false });
+    expect(leadProducts({ sector: 'beauty', insight: null })).toEqual({ products: ['beauty'], inferred: true });
     expect(leadProducts({ insight: { isGym: 0.8 } })).toEqual({ products: ['gym'], inferred: true });
     expect(leadSector({ sector: 'hair' })).toBe('hair');
     expect(leadSector({})).toBe('gym');
@@ -138,7 +139,7 @@ describe('sales template library', () => {
   it('has e-mail, WhatsApp and SMS templates for each of the 5 main products', () => {
     for (const p of LIBRARY_PRODUCTS) {
       const mine = SALES_TEMPLATE_LIBRARY.filter((t: { product: string }) => t.product === p);
-      expect(mine.map((t: { channel: string }) => t.channel).sort()).toEqual(['email', 'email', 'email', 'sms', 'sms', 'whatsapp', 'whatsapp']);
+      expect(mine.map((t: { channel: string }) => t.channel).sort()).toEqual(['email', 'email', 'email', 'email', 'sms', 'sms', 'whatsapp', 'whatsapp']);
     }
     const ids = SALES_TEMPLATE_LIBRARY.map((t: { id: string }) => t.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -170,7 +171,7 @@ describe('sales template library', () => {
     const db = new FakeFirestore();
     const service = new PlatformSalesService({ db } as never, {} as never, { record: async () => undefined } as never, new SalesConsentService({ db } as never));
     const res = await service.importLibrary({ product: 'hair' }, admin);
-    expect(res.created).toBe(7);
+    expect(res.created).toBe(8);
     const saved = [...db.docs.values()];
     expect(saved.every((t) => t.product === 'hair' && String(t.sourceLibraryId).startsWith('lib:hair:'))).toBe(true);
   });

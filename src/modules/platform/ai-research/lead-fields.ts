@@ -27,6 +27,15 @@ export function leadProducts(d: Doc): LeadProducts {
   if (isTarget === true || (typeof isTarget === 'number' && isTarget >= 0.5)) {
     return { products: [leadSector(d)], inferred: true };
   }
+  // AI sınıflandırması henüz yapılmadıysa (ör. kota koruması) ama araştırma belirli bir Odivon ürünü
+  // için yapıldıysa, kategori filtresinden geçtiği için o ürün varsayılan olarak atanır.
+  if (
+    isTarget === undefined &&
+    typeof d.sector === 'string' &&
+    (AI_LEAD_PRODUCTS as readonly string[]).includes(d.sector)
+  ) {
+    return { products: [d.sector], inferred: true };
+  }
   return { products: [], inferred: false };
 }
 
