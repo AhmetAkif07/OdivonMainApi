@@ -9,11 +9,12 @@ import { SaasBillingService } from './saas-billing.service';
 import { PaymentCallbackController, PaymentWebhookController, PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { RentacarPaymentsController } from './rentacar-payments.controller';
+import { SchoolPaymentsController, SchoolPaytrService } from './school-paytr';
 
 @Module({
   imports: [GymAccessModule],
-  controllers: [PaymentsController, PaymentCallbackController, PaymentWebhookController, GymPaymentSettingsController, RentacarPaymentsController, SaasBillingController],
-  providers: [IyzicoProvider, PaytrProvider, PaymentsService, GymPaymentCredentialsService, SaasBillingService],
+  controllers: [PaymentsController, PaymentCallbackController, PaymentWebhookController, GymPaymentSettingsController, RentacarPaymentsController, SaasBillingController, SchoolPaymentsController],
+  providers: [IyzicoProvider, PaytrProvider, PaymentsService, GymPaymentCredentialsService, SaasBillingService, SchoolPaytrService],
   exports: [PaymentsService, SaasBillingService, GymPaymentCredentialsService],
 })
 export class PaymentsModule {}

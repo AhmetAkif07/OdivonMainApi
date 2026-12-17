@@ -311,9 +311,17 @@ export class PlatformAiResearchService {
   }
 
   async listLeads(f: AiLeadListFilters) {
-    const snap = f.runId
-      ? await this.leads().where('runIds', 'array-contains', f.runId).get()
-      : await this.leads().orderBy('lastSeenAt', 'desc').limit(2000).get();
+    const baseQuery = f.runId
+      ? this.leads().where('runIds', 'array-contains', f.runId)
+      : this.leads().orderBy('lastSeenAt', 'desc').limit(20000);
+    const snap = await baseQuery
+      .select(
+        'id', 'name', 'sector', 'city', 'district', 'address', 'category',
+        'phone', 'website', 'email', 'emails', 'rating', 'reviewCount', 'mapsUrl',
+        'enrichment.siteStatus', 'enrichment.competitors', 'enrichment.email', 'enrichment.emails',
+        'insight', 'strategy.summary', 'pipeline', 'lastRunId', 'lastSeenAt',
+      )
+      .get();
 
     const q = f.q?.trim().toLocaleLowerCase('tr-TR');
     const items = snap.docs

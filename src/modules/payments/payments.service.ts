@@ -14,6 +14,7 @@ import { fulfillGymPayment, isGymSource } from './gym-fulfillment';
 import { GymPaymentCredentialsService } from './gym-payment-credentials.service';
 import { IyzicoProvider } from './iyzico.provider';
 import { PaytrProvider, paytrResultFields, paytrSessionId, verifyPaytrCallbackHash } from './paytr.provider';
+import { forwardSchoolNotification, isSchoolMerchantOid } from './school-paytr';
 import { CreateCheckoutDto, CreateSaasOrderDto, MemberCheckoutDto } from './payments.dto';
 import { CheckoutInput, IyzicoCredentials, PaymentProvider, PaymentProviderId, PaymentSession, PaymentSource, SaasActivatedHook, SaasActivatedPayment, VerifiedPayment } from './payment-provider';
 import { nextPeriod, receiptNo, SaasCycle } from './saas-billing';
@@ -447,6 +448,11 @@ export class PaymentsService {
       await this.logEvent({ type: 'notification_rejected', level: 'error', provider: 'paytr', source: 'saas_subscription',
         message: 'PayTR bildirimi imza (hash) doğrulamasından geçmedi', detail: providerResult });
       throw new AppException(ErrorCode.FINANCE_INVALID, 'PayTR notification could not be verified');
+    }
+    // OdivonSchool orders (own Firebase project) are applied by School; see school-paytr.ts.
+    if (isSchoolMerchantOid(merchantOid)) {
+      await forwardSchoolNotification(body);
+      return { status: status === 'success' ? 'succeeded' : 'failed' };
     }
     const id = paytrSessionId(merchantOid);
     const session = id ? (await this.sessions().doc(id).get()).data() as PaymentSession | undefined : undefined;

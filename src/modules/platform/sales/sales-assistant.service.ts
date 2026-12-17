@@ -128,7 +128,7 @@ export class SalesAssistantService {
     const q = filter.q?.trim().toLocaleLowerCase('tr-TR') || '';
     const snap = await this.leads()
       .orderBy('lastSeenAt', 'desc')
-      .limit(2000)
+      .limit(20000)
       .select('name', 'sector', 'district', 'city', 'phone', 'website', 'email', 'emails', 'enrichment.email', 'enrichment.emails', 'insight', 'pipeline', 'reviewCount', 'rating', 'category')
       .get();
     const now = Date.now();
@@ -424,7 +424,7 @@ export class SalesAssistantService {
   // ---------------------------------------------------------------- reklam
 
   async adCopy(dto: { product: string; platform: 'meta' | 'google'; goal?: string; district?: string; instructions?: string }, admin: PlatformAdminUser) {
-    const snap = await this.leads().orderBy('lastSeenAt', 'desc').limit(2000).select('sector', 'district', 'city', 'insight', 'pipeline', 'strategy', 'rating', 'website', 'enrichment.competitors').get();
+    const snap = await this.leads().orderBy('lastSeenAt', 'desc').limit(20000).select('sector', 'district', 'city', 'insight', 'pipeline', 'strategy', 'rating', 'website', 'enrichment.competitors').get();
     const leads = snap.docs.map((x) => x.data()).filter((d) => leadProducts(d).products.includes(dto.product));
     const inArea = dto.district ? leads.filter((d) => d.district === dto.district) : leads;
     const byDistrict = countBy(inArea.map((d) => d.district).filter(Boolean)).slice(0, 8);
@@ -463,7 +463,7 @@ export class SalesAssistantService {
   async forecast(filter: { product?: string }) {
     const snap = await this.leads()
       .orderBy('lastSeenAt', 'desc')
-      .limit(2000)
+      .limit(20000)
       .select('name', 'sector', 'phone', 'email', 'emails', 'insight', 'pipeline', 'reviewCount')
       .get();
     const now = Date.now();

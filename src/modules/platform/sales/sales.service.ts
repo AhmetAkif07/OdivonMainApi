@@ -178,7 +178,7 @@ export class PlatformSalesService {
     const [offerSnap, openSnap, leadSnap] = await Promise.all([
       this.offers().where('createdAt', '>=', since).get(),
       this.activities().where('done', '==', false).get(),
-      this.leads().orderBy('lastSeenAt', 'desc').limit(2000).select('pipeline', 'insight', 'name', 'sector').get(),
+      this.leads().orderBy('lastSeenAt', 'desc').limit(20000).select('pipeline', 'insight', 'name', 'sector').get(),
     ]);
 
     const matchesProduct = (p: string | null | undefined) =>

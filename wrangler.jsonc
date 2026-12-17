@@ -120,6 +120,10 @@
     // Switch PAYTR_MODE to "live" after a successful sandbox payment.
     "SAAS_PAYMENT_PROVIDER": "paytr",
     "PAYTR_MODE": "sandbox",
+    // OdivonSchool PayTR (src/modules/payments/school-paytr.ts): secret SCHOOL_PAYMENT_KEY must match
+    // the School Worker's MAINAPI_SCHOOL_KEY. "live" here takes real School payments.
+    "SCHOOL_APP_URL": "https://school.odivon.com",
+    "SCHOOL_PAYTR_MODE": "sandbox",
     // Trafik Analizi (panel /traffic): Analytics Engine dataset + Worker GraphQL metrics.
     // The read token is the CF_ANALYTICS_TOKEN secret ("Account Analytics: Read"). The Cloudflare
     // details tab (D1, R2, deploys) also wants Workers Scripts / Workers CI / D1 / R2 / Pages: Read;
