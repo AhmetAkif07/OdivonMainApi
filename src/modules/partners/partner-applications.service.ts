@@ -30,6 +30,8 @@ export interface PartnerApplicationInput {
 }
 
 const BRAND = 'Odivon Satış Ortaklığı';
+/** Shortest gap between two approval e-mails of the same application. */
+const RESEND_INTERVAL_MS = 60_000;
 const trimOrNull = (value: string | undefined) => value?.trim() || null;
 
 /** Public applications and their review in the management panel. */
@@ -187,13 +189,50 @@ export class PartnerApplicationsService {
       return record;
     });
 
+    const sent = await this.sendApprovalMail(application, partner);
+    const mail = { approvalMailSentAt: sent ? new Date().toISOString() : null, approvalMailCount: sent ? 1 : 0 };
+    await applicationRef.update(mail);
+    return {
+      application: { ...application, status: 'approved', reviewedAt: now, reviewedBy: by, partnerId: partner.id, ...mail },
+      partner,
+    };
+  }
+
+  /**
+   * Sends the approval e-mail of an approved application again (lost or never delivered), with a
+   * fresh password link. Refused for terminated partners and within a minute of the last send.
+   */
+  async resendApprovalMail(id: string): Promise<{ email: string; approvalMailSentAt: string; approvalMailCount: number }> {
+    const application = await this.get(id);
+    if (application.status !== 'approved' || !application.partnerId) {
+      throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Onay e-postası yalnızca onaylanmış başvurular için gönderilebilir.');
+    }
+    const partner = (await this.db.collection(PARTNER_COLLECTION.partners).doc(application.partnerId).get()).data() as Partner | undefined;
+    if (!partner) throw new AppException(ErrorCode.PARTNER_NOT_FOUND, 'Satış ortağı bulunamadı.');
+    if (partner.status === 'terminated') {
+      throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Sözleşmesi feshedilmiş satış ortağına onay e-postası gönderilemez.');
+    }
+    if (application.approvalMailSentAt && Date.now() - Date.parse(application.approvalMailSentAt) < RESEND_INTERVAL_MS) {
+      throw new AppException(ErrorCode.PARTNER_CONFLICT, 'Onay e-postası az önce gönderildi; bir dakika sonra tekrar deneyin.');
+    }
+    if (!(await this.sendApprovalMail(application, partner))) {
+      throw new AppException(ErrorCode.PARTNER_MAIL_FAILED, 'Onay e-postası gönderilemedi. E-posta adresini ve e-posta sağlayıcısını kontrol edip tekrar deneyin.');
+    }
+    const patch = { approvalMailSentAt: new Date().toISOString(), approvalMailCount: (application.approvalMailCount ?? 1) + 1 };
+    await this.applications().doc(id).update(patch);
+    return { email: partner.email, ...patch };
+  }
+
+  /** Code, panel address and a password link; true once the mail provider accepted the message. */
+  private async sendApprovalMail(application: PartnerApplication, partner: Partner): Promise<boolean> {
+    if (!this.mail) return false;
     let setupUrl = partnerAppUrl();
     try {
-      setupUrl = await this.firebase.auth.generatePasswordResetLink(application.email, { url: partnerAppUrl() });
+      setupUrl = await this.firebase.auth.generatePasswordResetLink(partner.email, { url: partnerAppUrl() });
     } catch (error) {
       this.logger.warn(`Satış ortağı şifre bağlantısı üretilemedi (${partner.id}): ${(error as Error).message}`);
     }
-    this.mail?.sendDietNotice(application.email, {
+    return this.mail.sendDietNotice(partner.email, {
       clinicName: BRAND,
       subject: 'Satış ortaklığı başvurunuz onaylandı',
       heading: 'Odivon satış ortağı oldunuz',
@@ -202,7 +241,6 @@ export class PartnerApplicationsService {
       ctaUrl: setupUrl,
       ctaLabel: 'Şifremi belirle',
     });
-    return { application: { ...application, status: 'approved', reviewedAt: now, reviewedBy: by, partnerId: partner.id }, partner };
   }
 
   async reject(id: string, reason: string, by: string): Promise<PartnerApplication> {

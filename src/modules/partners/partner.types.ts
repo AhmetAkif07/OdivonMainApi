@@ -78,6 +78,10 @@ export interface PartnerApplication {
   reviewedBy: string | null;
   rejectReason: string | null;
   partnerId: string | null;
+  /** Last time the approval e-mail (code, panel address, password link) was delivered; null if it failed. */
+  approvalMailSentAt?: string | null;
+  /** How many times the approval e-mail was delivered (first send and resends). */
+  approvalMailCount?: number;
   createdAt: string;
 }
 

@@ -52,6 +52,18 @@ export class PlatformPartnersController {
     return result;
   }
 
+  @Post('applications/:id/resend-approval')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Onaylanmış başvurunun onay e-postasını (kod, panel adresi, şifre bağlantısı) tekrar gönder' })
+  async resendApproval(@Param('id') id: string, @CurrentPlatformAdmin() admin: PlatformAdminUser) {
+    const result = await this.applications.resendApprovalMail(id);
+    await this.audit.record({
+      adminUid: admin.uid, adminEmail: admin.email, action: 'PARTNER_APPROVAL_MAIL_RESENT', targetType: 'partner',
+      targetId: id, before: null, after: { email: result.email, approvalMailCount: result.approvalMailCount },
+    });
+    return result;
+  }
+
   @Post('applications/:id/reject')
   @HttpCode(200)
   @ApiOperation({ summary: 'Başvuruyu gerekçesiyle reddet; e-posta gider' })

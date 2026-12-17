@@ -69,6 +69,7 @@ describe('Partner program services', () => {
   let accounts: PartnerAccountService;
   let hook: ((tenantId: string, product: string | null, payment: SaasActivatedPayment) => Promise<void>) | null;
   let mails: { to: string; subject: string }[];
+  let mailOk: boolean;
 
   const payment = (sessionId: string, overrides: Partial<SaasActivatedPayment> = {}): SaasActivatedPayment => ({
     sessionId,
@@ -93,13 +94,14 @@ describe('Partner program services', () => {
     tenant = new TenantContext();
     hook = null;
     mails = [];
+    mailOk = true;
     const auth = {
       getUserByEmail: async () => { throw Object.assign(new Error('none'), { code: 'auth/user-not-found' }); },
       createUser: async ({ email }: { email: string }) => ({ uid: `uid-${email}` }),
       generatePasswordResetLink: async () => 'https://reset.example/link',
     };
     const firebase = { db, auth } as never;
-    const mail = { sendDietNotice: async (to: string, input: { subject: string }) => { mails.push({ to, subject: input.subject }); return true; } };
+    const mail = { sendDietNotice: async (to: string, input: { subject: string }) => { if (!mailOk) return false; mails.push({ to, subject: input.subject }); return true; } };
     const payments = { onSaasActivated: (h: typeof hook) => (hook = h) };
     program = new PartnerProgramService(firebase);
     applications = new PartnerApplicationsService(firebase, mail as never);
@@ -132,6 +134,36 @@ describe('Partner program services', () => {
     expect((await applications.list())[0]).toMatchObject({ status: 'approved', partnerId: partner.id });
     await expect(applications.approve(submitted!.id, 'admin')).rejects.toThrow('zaten değerlendirilmiş');
     expect(mails.at(-1)?.subject).toBe('Satış ortaklığı başvurunuz onaylandı');
+  });
+
+  it('sends the approval e-mail again for an approved application', async () => {
+    await applications.submit(application(), null);
+    const [submitted] = await applications.list();
+    await expect(applications.resendApprovalMail(submitted!.id)).rejects.toThrow('onaylanmış');
+    const { application: approved } = await applications.approve(submitted!.id, 'admin');
+    expect(approved).toMatchObject({ approvalMailCount: 1, approvalMailSentAt: expect.any(String) });
+    await expect(applications.resendApprovalMail(submitted!.id)).rejects.toThrow('az önce');
+
+    const ref = db.doc(`${PARTNER_COLLECTION.applications}/${submitted!.id}`);
+    await ref.update({ approvalMailSentAt: new Date(Date.now() - 2 * 60_000).toISOString() });
+    const before = mails.length;
+    await expect(applications.resendApprovalMail(submitted!.id)).resolves.toMatchObject({ email: 'ayse@demirspor.com', approvalMailCount: 2 });
+    expect(mails.slice(before)).toEqual([{ to: 'ayse@demirspor.com', subject: 'Satış ortaklığı başvurunuz onaylandı' }]);
+
+    await ref.update({ approvalMailSentAt: new Date(Date.now() - 2 * 60_000).toISOString() });
+    mailOk = false;
+    await expect(applications.resendApprovalMail(submitted!.id)).rejects.toThrow('gönderilemedi');
+    expect((await ref.get()).data()).toMatchObject({ approvalMailCount: 2 });
+  });
+
+  it('records a failed approval e-mail so it can be sent again', async () => {
+    mailOk = false;
+    await applications.submit(application(), null);
+    const [submitted] = await applications.list();
+    const { application: approved } = await applications.approve(submitted!.id, 'admin');
+    expect(approved).toMatchObject({ status: 'approved', approvalMailSentAt: null, approvalMailCount: 0 });
+    mailOk = true;
+    await expect(applications.resendApprovalMail(submitted!.id)).resolves.toMatchObject({ approvalMailCount: 1 });
   });
 
   it('rejects with a reason', async () => {
