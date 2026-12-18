@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
-import { SkipThrottle } from '@nestjs/throttler';
+import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { EmailVerifiedGuard } from '../../shared/auth/email-verified.guard';
 import { FirebaseAuthGuard } from '../../shared/auth/firebase-auth.guard';
 import { RequireModule } from '../../shared/authorization/module.decorator';
@@ -13,11 +13,14 @@ import { ParkingAgentGuard } from './access/parking-agent.guard';
 import { CurrentParkingAgent, ParkingAgentPrincipal } from './access/parking-agent-principal';
 import { ParkingAgentService } from './access/parking-agent.service';
 import {
-  AgentAckDto, AgentEventsBatchDto, AgentHeartbeatDto, CloseCashShiftDto, CreateEntryDto,
-  CreateFacilityDto, CreateLaneDto, CreatePairingCodeDto, CreatePaymentDto, CreateSlotDto,
-  CreateTariffDto, CreateZoneDto, EnrollAgentDto, ExitSessionDto, LiveQueryDto, LostTicketDto,
-  ManualOverrideDto, OpenCashShiftDto, ParkingListQueryDto, QuoteSessionDto, RefundPaymentDto,
-  UpdateFacilityDto, UpdateLaneDto, UpdateSlotDto, UpdateTariffDto, UpdateZoneDto,
+  AgentAckDto, AgentEventsBatchDto, AgentHeartbeatDto, CancelSessionDto, CancelSubscriptionDto,
+  CloseCashShiftDto, CreateEntryDto, CreateFacilityDto, CreateLaneDto, CreatePairingCodeDto,
+  CreatePaymentDto, CreatePlateRuleDto, CreateSlotDto, CreateSubscriptionDto,
+  CreateSubscriptionPlanDto, CreateTariffDto, CreateZoneDto, DailyReportQueryDto, EnrollAgentDto,
+  ExitSessionDto, LiveQueryDto, LostTicketDto, ManualOverrideDto, OpenCashShiftDto,
+  ParkingListQueryDto, PlateLookupQueryDto, QuoteSessionDto, RefundPaymentDto,
+  RenewSubscriptionDto, UpdateFacilityDto, UpdateLaneDto, UpdateSlotDto, UpdateSubscriptionDto,
+  UpdateSubscriptionPlanDto, UpdateTariffDto, UpdateZoneDto,
 } from './parking.dto';
 import { PARKING_ROLE_TEMPLATES } from './parking-role-templates';
 import { ParkingService } from './parking.service';
@@ -64,13 +67,34 @@ export class ParkingController {
   @Post('entries') @RequirePermission('parkingSessions', 'create') createEntry(@Headers('idempotency-key') key: string, @Body() dto: CreateEntryDto) { return this.parking.createEntry(dto, key); }
   @Post('sessions/:id/quote') @RequirePermission('parkingSessions', 'update') quote(@Param('id') id: string, @Body() dto: QuoteSessionDto) { return this.parking.quoteSession(id, dto); }
   @Post('sessions/:id/lost-ticket') @RequirePermission('parkingSessions', 'update') lostTicket(@Param('id') id: string, @Body() dto: LostTicketDto) { return this.parking.markLostTicket(id, dto); }
+  @Post('sessions/:id/cancel') @RequirePermission('parkingSessions', 'update') cancelSession(@Param('id') id: string, @Body() dto: CancelSessionDto) { return this.parking.cancelSession(id, dto); }
   @Post('sessions/:id/exit') @RequirePermission('parkingSessions', 'update') exit(@Param('id') id: string, @Headers('idempotency-key') key: string, @Body() dto: ExitSessionDto) { return this.parking.exitSession(id, dto, key); }
 
+  @Get('payments') @RequirePermission('parkingPayments', 'view') payments(@Query() query: ParkingListQueryDto) { return this.parking.payments(query); }
   @Post('payments') @RequirePermission('parkingPayments', 'create') payment(@Headers('idempotency-key') key: string, @Body() dto: CreatePaymentDto) { return this.parking.createPayment(dto, key); }
   @Post('payments/:id/refund') @RequirePermission('parkingPayments', 'refund') refund(@Param('id') id: string, @Headers('idempotency-key') key: string, @Body() dto: RefundPaymentDto) { return this.parking.refundPayment(id, dto, key); }
+  @Get('cash-shifts') @RequirePermission('parkingCash', 'view') cashShifts(@Query() query: ParkingListQueryDto) { return this.parking.cashShifts(query); }
   @Post('cash-shifts/open') @RequirePermission('parkingCash', 'create') openShift(@Body() dto: OpenCashShiftDto) { return this.parking.openCashShift(dto); }
   @Post('cash-shifts/:id/close') @RequirePermission('parkingCash', 'update') closeShift(@Param('id') id: string, @Body() dto: CloseCashShiftDto) { return this.parking.closeCashShift(id, dto); }
+  @Get('manual-overrides') @RequirePermission('parkingDevices', 'view') manualOverrides(@Query() query: ParkingListQueryDto) { return this.parking.manualOverrides(query); }
   @Post('manual-overrides') @RequirePermission('parkingDevices', 'approve') override(@Body() dto: ManualOverrideDto) { return this.parking.manualOverride(dto); }
+
+  @Get('subscription-plans') @RequirePermission('parkingTariffs', 'view') subscriptionPlans(@Query() query: ParkingListQueryDto) { return this.parking.subscriptionPlans(query); }
+  @Post('subscription-plans') @RequirePermission('parkingTariffs', 'create') createSubscriptionPlan(@Body() dto: CreateSubscriptionPlanDto) { return this.parking.createSubscriptionPlan(dto); }
+  @Patch('subscription-plans/:id') @RequirePermission('parkingTariffs', 'update') updateSubscriptionPlan(@Param('id') id: string, @Body() dto: UpdateSubscriptionPlanDto) { return this.parking.updateSubscriptionPlan(id, dto); }
+
+  @Get('subscriptions') @RequirePermission('parkingSessions', 'view') subscriptions(@Query() query: ParkingListQueryDto) { return this.parking.subscriptions(query); }
+  @Get('subscriptions/lookup') @RequirePermission('parkingSessions', 'view') lookupPlate(@Query() query: PlateLookupQueryDto) { return this.parking.lookupPlate(query); }
+  @Post('subscriptions') @RequirePermission('parkingSessions', 'create') createSubscription(@Body() dto: CreateSubscriptionDto) { return this.parking.createSubscription(dto); }
+  @Patch('subscriptions/:id') @RequirePermission('parkingSessions', 'update') updateSubscription(@Param('id') id: string, @Body() dto: UpdateSubscriptionDto) { return this.parking.updateSubscription(id, dto); }
+  @Post('subscriptions/:id/renew') @RequirePermission('parkingSessions', 'update') renewSubscription(@Param('id') id: string, @Body() dto: RenewSubscriptionDto) { return this.parking.renewSubscription(id, dto); }
+  @Post('subscriptions/:id/cancel') @RequirePermission('parkingSessions', 'update') cancelSubscription(@Param('id') id: string, @Body() dto: CancelSubscriptionDto) { return this.parking.cancelSubscription(id, dto); }
+
+  @Get('plate-rules') @RequirePermission('parkingDevices', 'view') plateRules(@Query() query: ParkingListQueryDto) { return this.parking.plateRules(query); }
+  @Post('plate-rules') @RequirePermission('parkingDevices', 'create') createPlateRule(@Body() dto: CreatePlateRuleDto) { return this.parking.createPlateRule(dto); }
+  @Delete('plate-rules/:id') @RequirePermission('parkingDevices', 'delete') deletePlateRule(@Param('id') id: string) { return this.parking.deletePlateRule(id); }
+
+  @Get('reports/daily') @RequirePermission('parkingDashboard', 'view') dailyReport(@Query() query: DailyReportQueryDto) { return this.parking.dailyReport(query); }
 
   @Post('access/agents/pairing-codes') @RequirePermission('parkingDevices', 'create') pairing(@Body() dto: CreatePairingCodeDto) { return this.agents.pairingCode(dto); }
   @Get('access/agents') @RequirePermission('parkingDevices', 'view') listAgents() { return this.agents.list(); }
@@ -81,6 +105,7 @@ export class ParkingController {
 @Controller('parking/access/agents')
 export class ParkingAgentEnrollController {
   constructor(private readonly agents: ParkingAgentService) {}
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('enroll') enroll(@Body() dto: EnrollAgentDto) { return this.agents.enroll(dto); }
 }
 

@@ -5,6 +5,7 @@ import { ErrorCode } from '../../../shared/errors/error-codes';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION, TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { publishLive, readPresence, reportPresence, withPresence } from '../../../shared/live/live-hub';
+import { parkingAgentCache } from '../../../shared/auth/auth-cache';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AgentAckDto, AgentEventsBatchDto, AgentHeartbeatDto, CreatePairingCodeDto, EnrollAgentDto } from '../parking.dto';
 import { ParkingService } from '../parking.service';
@@ -19,17 +20,59 @@ export class ParkingAgentService {
     this.devices = new ParkingDeviceStore(firebase);
   }
   private tenantCollection(tenantId: string, name: string) { return this.firebase.db.collection(tenantCollectionPath(tenantId, name)); }
+  private canAccessFacility(id: string): boolean {
+    const user = this.tenant.getStore();
+    return user.role === 'owner' || user.allBranches === true || (user.branchIds ?? []).includes(id);
+  }
   async pairingCode(dto: CreatePairingCodeDto) {
+    const tenantId = this.tenant.getTenantId();
+    const laneIds = [...new Set(dto.laneIds)];
+    const laneSnaps = await Promise.all(laneIds.map((laneId) => this.tenantCollection(tenantId, TENANT_COLLECTION.parkingLanes).doc(laneId).get()));
+    for (const snap of laneSnaps) {
+      const lane = snap.data() as ParkingLane | undefined;
+      if (!snap.exists || !lane || lane.deletedAt) throw new AppException(ErrorCode.PARKING_NOT_FOUND, 'Seçilen şerit bulunamadı.');
+      if (!this.canAccessFacility(lane.facilityId)) throw new AppException(ErrorCode.PARKING_FORBIDDEN, 'Bu şeridin otoparkına erişim yetkiniz yok.');
+    }
     const code = randomBytes(6).toString('base64url').slice(0, 10).toUpperCase(); const hash = createHash('sha256').update(code).digest('hex');
-    await this.firebase.db.collection(ROOT_COLLECTION.parkingAgentPairingCodes).doc(hash).set({ tenantId: this.tenant.getTenantId(), laneIds: [...new Set(dto.laneIds)], expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(), usedAt: null, createdBy: this.tenant.getUserId(), createdAt: new Date().toISOString() });
+    await this.firebase.db.collection(ROOT_COLLECTION.parkingAgentPairingCodes).doc(hash).set({ tenantId, laneIds, expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(), usedAt: null, createdBy: this.tenant.getUserId(), createdAt: new Date().toISOString() });
     return { code, expiresInSeconds: 600 };
   }
   async list() {
     const tenantId = this.tenant.getTenantId();
-    const [snapshot, presence] = await Promise.all([this.tenantCollection(tenantId, TENANT_COLLECTION.parkingDeviceAgents).get(), readPresence(tenantId)]);
-    return snapshot.docs.map((doc) => ({ ...withPresence({ id: doc.id, ...doc.data() }, presence?.[`parking-agent:${doc.id}`], ['lastSeenAt']), tokenHash: undefined }));
+    const [snapshot, lanesSnap, presence] = await Promise.all([
+      this.tenantCollection(tenantId, TENANT_COLLECTION.parkingDeviceAgents).get(),
+      this.tenantCollection(tenantId, TENANT_COLLECTION.parkingLanes).get(),
+      readPresence(tenantId),
+    ]);
+    const allowedLaneIds = new Set(
+      lanesSnap.docs
+        .filter((doc) => !doc.data()?.['deletedAt'] && this.canAccessFacility(String(doc.data()?.['facilityId'] ?? '')))
+        .map((doc) => doc.id),
+    );
+    return snapshot.docs
+      .map((doc) => ({ ...withPresence({ id: doc.id, ...doc.data() }, presence?.[`parking-agent:${doc.id}`], ['lastSeenAt']), tokenHash: undefined }))
+      .filter((agent) => {
+        const laneIds = Array.isArray((agent as Record<string, unknown>)['laneIds']) ? ((agent as Record<string, unknown>)['laneIds'] as string[]) : [];
+        return laneIds.length === 0 || laneIds.some((laneId) => allowedLaneIds.has(laneId));
+      });
   }
-  async revoke(id: string) { const now = new Date().toISOString(); await this.tenantCollection(this.tenant.getTenantId(), TENANT_COLLECTION.parkingDeviceAgents).doc(id).update({ revokedAt: now, updatedAt: now }); await this.firebase.db.collection(ROOT_COLLECTION.parkingAgentIndex).doc(id).delete(); return { id }; }
+  async revoke(id: string) {
+    const tenantId = this.tenant.getTenantId();
+    const ref = this.tenantCollection(tenantId, TENANT_COLLECTION.parkingDeviceAgents).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw new AppException(ErrorCode.PARKING_NOT_FOUND, 'Cihaz ajanı bulunamadı.');
+    const laneIds = Array.isArray(snap.data()?.['laneIds']) ? (snap.data()!['laneIds'] as string[]) : [];
+    if (laneIds.length) {
+      const laneSnaps = await Promise.all(laneIds.map((laneId) => this.tenantCollection(tenantId, TENANT_COLLECTION.parkingLanes).doc(laneId).get()));
+      const hasAccess = laneSnaps.some((s) => s.exists && this.canAccessFacility(String(s.data()?.['facilityId'] ?? '')));
+      if (!hasAccess) throw new AppException(ErrorCode.PARKING_FORBIDDEN, 'Bu cihazı iptal etme yetkiniz yok.');
+    }
+    const now = new Date().toISOString();
+    await ref.update({ revokedAt: now, updatedAt: now });
+    await this.firebase.db.collection(ROOT_COLLECTION.parkingAgentIndex).doc(id).delete();
+    parkingAgentCache.deleteWhere((key) => key.startsWith(`${id}|`));
+    return { id };
+  }
   async enroll(dto: EnrollAgentDto) {
     const codeHash = createHash('sha256').update(dto.code.trim().toUpperCase()).digest('hex'); const codeRef = this.firebase.db.collection(ROOT_COLLECTION.parkingAgentPairingCodes).doc(codeHash); const codeSnap = await codeRef.get(); const code = codeSnap.data();
     if (!codeSnap.exists || code?.['usedAt'] || Date.parse(String(code?.['expiresAt'])) <= Date.now()) throw new AppException(ErrorCode.PARKING_AGENT_PAIRING_INVALID, 'Pairing code is invalid or expired');

@@ -27,6 +27,7 @@ export interface AiLeadListFilters {
   runId?: string;
   priority?: string;
   status?: string;
+  city?: string;
   district?: string;
   segment?: string;
   competitor?: string;
@@ -34,6 +35,8 @@ export interface AiLeadListFilters {
   product?: string;
   /** Araştırma sektörü (gym | vet | hair); sektörü olmayan eski kayıtlar salon sayılır. */
   sector?: string;
+  /** İletişim/dijital hızlı filtresi: mobile | email | nosite. */
+  contact?: string;
   q?: string;
 }
 
@@ -328,6 +331,7 @@ export class PlatformAiResearchService {
       .map((d) => d.data())
       .filter((d) => !f.priority || d.insight?.priority === f.priority)
       .filter((d) => !f.status || (d.pipeline?.status ?? 'new') === f.status)
+      .filter((d) => !f.city || (d.city ?? '') === f.city)
       .filter((d) => !f.district || d.district === f.district)
       .filter((d) => !f.sector || leadSector(d) === f.sector)
       .filter((d) => !f.segment || d.insight?.segment === f.segment)
@@ -344,7 +348,14 @@ export class PlatformAiResearchService {
         return f.product === AI_LEAD_PRODUCT_UNKNOWN ? products.length === 0 : products.includes(f.product);
       })
       .filter((d) => !q || `${d.name} ${d.district ?? ''} ${d.address ?? ''}`.toLocaleLowerCase('tr-TR').includes(q))
-      .map(toListItem);
+      .map(toListItem)
+      .filter((i) => {
+        if (!f.contact) return true;
+        if (f.contact === 'mobile') return Boolean(i.mobile);
+        if (f.contact === 'email') return Boolean(i.email);
+        if (f.contact === 'nosite') return !i.website || i.siteStatus === 'none';
+        return true;
+      });
 
     items.sort(
       (a, b) =>

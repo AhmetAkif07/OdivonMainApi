@@ -52,4 +52,61 @@ describe('parking MVP flow', () => {
       expect((await env.service.dashboard(facility.id)).occupied).toBe(0);
     });
   });
+
+  it('cancels a session and restores capacity, and reverts session status on payment refund', async () => {
+    const env = environment();
+    await env.tenant.run(env.store, async () => {
+      const facility = await env.service.createFacility({ name: 'Pilot Park', code: 'P1', capacity: 5 });
+      const zone = await env.service.createZone({ facilityId: facility.id, name: 'Zemin', code: 'Z', capacity: 5, vehicleCategories: ['car'] });
+      await env.service.createTariff({ facilityId: facility.id, name: 'Standart', vehicleCategories: ['car'], graceMinutes: 0, lostTicketFeeKurus: 30_000, bands: [{ fromMinute: 1, toMinute: null, priceKurus: 5_000 }] });
+      const shift = await env.service.openCashShift({ facilityId: facility.id, openingFloatKurus: 1_000 });
+
+      const entry1 = await env.service.createEntry({ facilityId: facility.id, zoneId: zone.id, plate: '34 ABC 10', vehicleCategory: 'car' }, 'cancel-entry-001');
+      const cancelled = await env.service.cancelSession(entry1.id, { reason: 'Hatalı giriş', version: entry1.version });
+      expect(cancelled.status).toBe('cancelled');
+      expect((await env.service.dashboard(facility.id)).occupied).toBe(0);
+
+      const entry2 = await env.service.createEntry({ facilityId: facility.id, zoneId: zone.id, plate: '34 ABC 20', vehicleCategory: 'car', occurredAt: new Date(Date.now() - 10 * 60_000).toISOString() }, 'refund-entry-001');
+      const quoted = await env.service.quoteSession(entry2.id, {});
+      const payment = await env.service.createPayment({ sessionId: entry2.id, cashShiftId: shift.id, method: 'cash', amountKurus: 5_000, version: quoted.version }, 'refund-pay-001');
+      const refunded = await env.service.refundPayment(payment.id, { reason: 'Yanlış tahsilat' }, 'refund-key-001');
+      expect(refunded.status).toBe('refunded');
+      const sessionsAfter = await env.service.sessions({ facilityId: facility.id, status: 'payment_due' });
+      expect(sessionsAfter.items.some((s) => s.id === entry2.id && s.paidKurus === 0)).toBe(true);
+      expect((await env.service.cashShifts({ facilityId: facility.id })).items.length).toBe(1);
+      expect((await env.service.payments({ facilityId: facility.id })).items.length).toBe(1);
+    });
+  });
+
+  it('supports subscription plans, subscriptions, plate rules (blocked & VIP), and daily reports', async () => {
+    const env = environment();
+    await env.tenant.run(env.store, async () => {
+      const facility = await env.service.createFacility({ name: 'Pilot Park', code: 'P1', capacity: 10 });
+      const zone = await env.service.createZone({ facilityId: facility.id, name: 'Zemin', code: 'Z', capacity: 10, vehicleCategories: ['car'] });
+      await env.service.createTariff({ facilityId: facility.id, name: 'Standart', vehicleCategories: ['car'], graceMinutes: 0, lostTicketFeeKurus: 30_000, bands: [{ fromMinute: 1, toMinute: null, priceKurus: 5_000 }] });
+
+      const plan = await env.service.createSubscriptionPlan({ facilityId: facility.id, name: 'Aylık', durationDays: 30, priceKurus: 150_000, vehicleCategories: ['car'], maxPlates: 2 });
+      const sub = await env.service.createSubscription({ planId: plan.id, customerName: 'Ali Yılmaz', plates: ['34 SUB 01'], payment: { method: 'external_pos' } });
+      expect(sub.state).toBe('active');
+      expect(sub.totalPaidKurus).toBe(150_000);
+
+      const lookup = await env.service.lookupPlate({ facilityId: facility.id, plate: '34 sub 01' });
+      expect(lookup.subscription?.id).toBe(sub.id);
+
+      const subEntry = await env.service.createEntry({ facilityId: facility.id, zoneId: zone.id, plate: '34 SUB 01', vehicleCategory: 'car' }, 'sub-entry-0001');
+      expect(subEntry.subscriptionId).toBe(sub.id);
+      const subQuote = await env.service.quoteSession(subEntry.id, {});
+      expect(subQuote.quote?.totalKurus).toBe(0);
+      expect(subQuote.status).toBe('paid');
+
+      await env.service.createPlateRule({ facilityId: facility.id, plate: '34 BLK 99', kind: 'blocked', reason: 'Ödenmemiş borç' });
+      await expect(env.service.createEntry({ facilityId: facility.id, zoneId: zone.id, plate: '34 BLK 99', vehicleCategory: 'car' }, 'blk-entry-0001')).rejects.toThrow();
+
+      const report = await env.service.dailyReport({ facilityId: facility.id });
+      expect(report.entries).toBe(1);
+      expect(report.subscriberEntries).toBe(1);
+      expect(report.revenue.subscriptionKurus).toBe(150_000);
+      expect(report.hourly.length).toBe(24);
+    });
+  });
 });

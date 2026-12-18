@@ -3,6 +3,8 @@ import { BaseDocument } from '../../shared/firestore/base-document';
 export type VehicleCategory = 'car' | 'motorcycle' | 'bicycle' | 'electric' | 'heavy';
 export type SessionStatus = 'active' | 'payment_due' | 'paid' | 'exited' | 'manual_review' | 'cancelled' | 'lost_ticket';
 export type LaneDirection = 'entry' | 'exit' | 'bidirectional';
+export type PaymentMethod = 'cash' | 'external_pos' | 'bank_transfer';
+export type SubscriptionState = 'active' | 'expiring' | 'expired' | 'scheduled' | 'cancelled';
 
 export interface ParkingFacility extends BaseDocument {
   tenantId: string;
@@ -100,15 +102,20 @@ export interface ParkingSession extends BaseDocument {
   exitedAt: string | null;
   quote: ParkingQuote | null;
   paidKurus: number;
+  subscriptionId?: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
   version: number;
 }
 
 export interface ParkingPayment extends BaseDocument {
   tenantId: string;
   facilityId: string;
-  sessionId: string;
-  cashShiftId: string;
-  method: 'cash' | 'external_pos';
+  sessionId: string | null;
+  subscriptionId?: string | null;
+  kind?: 'parking' | 'subscription';
+  cashShiftId: string | null;
+  method: PaymentMethod;
   amountKurus: number;
   currency: 'TRY';
   status: 'completed' | 'refunded';
@@ -127,5 +134,78 @@ export interface ParkingCashShift extends BaseDocument {
   expectedCashKurus: number | null;
   countedCashKurus: number | null;
   differenceKurus: number | null;
+}
+
+export interface ParkingSubscriptionPlan extends BaseDocument {
+  tenantId: string;
+  facilityId: string;
+  zoneId: string | null;
+  name: string;
+  description: string | null;
+  durationDays: number;
+  priceKurus: number;
+  vehicleCategories: VehicleCategory[];
+  maxPlates: number;
+  active: boolean;
+}
+
+export interface ParkingSubscription extends BaseDocument {
+  tenantId: string;
+  facilityId: string;
+  planId: string;
+  planName: string;
+  zoneId: string | null;
+  customerName: string;
+  phone: string | null;
+  email: string | null;
+  plates: string[];
+  startsAt: string;
+  endsAt: string;
+  priceKurus: number;
+  totalPaidKurus: number;
+  renewals: number;
+  notes: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  version: number;
+}
+
+export interface ParkingSubscriptionView extends ParkingSubscription {
+  state: SubscriptionState;
+  daysLeft: number;
+}
+
+export interface ParkingPlateRule extends BaseDocument {
+  tenantId: string;
+  facilityId: string | null;
+  plate: string;
+  kind: 'blocked' | 'vip';
+  reason: string;
+  expiresAt: string | null;
+  active: boolean;
+}
+
+export interface ParkingDailyReport {
+  date: string;
+  facilityId: string | null;
+  entries: number;
+  exits: number;
+  subscriberEntries: number;
+  lostTickets: number;
+  cancelled: number;
+  manualReview: number;
+  openSessions: number;
+  averageStayMinutes: number;
+  revenue: {
+    totalKurus: number;
+    parkingKurus: number;
+    subscriptionKurus: number;
+    cashKurus: number;
+    posKurus: number;
+    transferKurus: number;
+    refundedKurus: number;
+    paymentCount: number;
+  };
+  hourly: Array<{ hour: number; entries: number; exits: number }>;
 }
 

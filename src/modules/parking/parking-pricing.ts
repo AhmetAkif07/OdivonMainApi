@@ -1,3 +1,5 @@
+import { AppException } from '../../shared/errors/app.exception';
+import { ErrorCode } from '../../shared/errors/error-codes';
 import { ParkingQuote, ParkingTariff } from './parking.types';
 
 export interface QuoteInput {
@@ -14,7 +16,7 @@ export function calculateParkingQuote(
   const entered = Date.parse(input.enteredAt);
   const exited = Date.parse(input.exitedAt);
   if (!Number.isFinite(entered) || !Number.isFinite(exited) || exited < entered) {
-    throw new Error('Exit time must be after entry time');
+    throw new AppException(ErrorCode.PARKING_INVALID, 'Exit time must be after entry time');
   }
   const durationMinutes = Math.max(0, Math.ceil((exited - entered) / 60_000));
   if (input.lostTicket) {
@@ -38,7 +40,7 @@ export function calculateParkingQuote(
 function priceForMinutes(bands: ParkingTariff['bands'], minutes: number): number {
   const ordered = [...bands].sort((a, b) => a.fromMinute - b.fromMinute);
   const band = ordered.find((item) => minutes >= item.fromMinute && (item.toMinute === null || minutes <= item.toMinute));
-  if (!band) throw new Error('No tariff band covers the parking duration');
+  if (!band) throw new AppException(ErrorCode.PARKING_INVALID, 'No tariff band covers the parking duration');
   return band.priceKurus;
 }
 

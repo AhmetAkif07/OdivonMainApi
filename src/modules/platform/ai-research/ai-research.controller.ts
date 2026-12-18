@@ -77,14 +77,16 @@ export class PlatformAiResearchController {
     @Query('runId') runId?: string,
     @Query('priority') priority?: string,
     @Query('status') status?: string,
+    @Query('city') city?: string,
     @Query('district') district?: string,
     @Query('segment') segment?: string,
     @Query('competitor') competitor?: string,
     @Query('product') product?: string,
     @Query('sector') sector?: string,
+    @Query('contact') contact?: string,
     @Query('q') q?: string,
   ) {
-    return this.service.listLeads({ runId, priority, status, district, segment, competitor, product, sector, q });
+    return this.service.listLeads({ runId, priority, status, city, district, segment, competitor, product, sector, contact, q });
   }
 
   @Get('products')
