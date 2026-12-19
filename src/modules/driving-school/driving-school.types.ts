@@ -278,6 +278,25 @@ export interface DrivingSchoolSettings {
   autoReminderChannels?: ('email' | 'sms')[];
   smsProvider?: 'none' | 'netgsm' | 'iletimerkezi';
   smsHeader?: string;
+  // Enterprise V2: e-Fatura / e-Arşiv
+  eInvoiceProvider?: 'none' | 'gib_portal' | 'uyumsoft' | 'parasut' | 'bizimhesap';
+  eInvoiceTaxOffice?: string;
+  eInvoiceTaxNumber?: string;
+  eInvoiceSeries?: string;
+  eInvoiceCounter?: number;
+  eInvoiceApiUser?: string;
+  eInvoiceApiKey?: string;
+  // Enterprise V2: Kursiyer Online Taksit Ödeme (Kurum Sanal POS)
+  onlinePaymentEnabled?: boolean;
+  onlinePaymentProvider?: 'none' | 'paytr';
+  onlinePaymentMerchantId?: string;
+  onlinePaymentMerchantKey?: string;
+  onlinePaymentMerchantSalt?: string;
+  onlinePaymentTestMode?: boolean;
+  // Enterprise V2: Resmî WhatsApp Business Cloud API (WABA)
+  whatsappProvider?: 'link_only' | 'meta_cloud';
+  whatsappPhoneNumberId?: string;
+  whatsappAccessToken?: string;
   updatedAt?: string;
   updatedBy?: string;
 }

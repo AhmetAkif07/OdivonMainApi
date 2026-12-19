@@ -270,6 +270,11 @@ export class AddAccountInstallmentDto {
   @IsOptional() @IsNumber() @Min(0) @Max(100) vatRate?: number;
 }
 
+export class IssueInstallmentInvoiceDto {
+  @IsOptional() @IsNumber() @Min(0) @Max(100) vatRate?: number;
+  @IsOptional() @IsString() description?: string;
+}
+
 export class CreateTransactionDto {
   @IsIn(['income', 'expense']) type!: 'income' | 'expense';
   @IsString() @MinLength(2) category!: string;
@@ -299,6 +304,24 @@ export class UpdateSchoolSettingsDto {
   @IsOptional() @IsArray() @IsString({ each: true }) autoReminderChannels?: ('email' | 'sms')[];
   @IsOptional() @IsIn(['none', 'netgsm', 'iletimerkezi']) smsProvider?: 'none' | 'netgsm' | 'iletimerkezi';
   @IsOptional() @IsString() smsHeader?: string;
+  // Enterprise V2: e-Fatura / e-Arşiv
+  @IsOptional() @IsIn(['none', 'gib_portal', 'uyumsoft', 'parasut', 'bizimhesap']) eInvoiceProvider?: 'none' | 'gib_portal' | 'uyumsoft' | 'parasut' | 'bizimhesap';
+  @IsOptional() @IsString() eInvoiceTaxOffice?: string;
+  @IsOptional() @IsString() eInvoiceTaxNumber?: string;
+  @IsOptional() @IsString() eInvoiceSeries?: string;
+  @IsOptional() @IsString() eInvoiceApiUser?: string;
+  @IsOptional() @IsString() eInvoiceApiKey?: string;
+  // Enterprise V2: Kursiyer Online Taksit Ödeme (Kurum Sanal POS)
+  @IsOptional() @IsBoolean() onlinePaymentEnabled?: boolean;
+  @IsOptional() @IsIn(['none', 'paytr']) onlinePaymentProvider?: 'none' | 'paytr';
+  @IsOptional() @IsString() onlinePaymentMerchantId?: string;
+  @IsOptional() @IsString() onlinePaymentMerchantKey?: string;
+  @IsOptional() @IsString() onlinePaymentMerchantSalt?: string;
+  @IsOptional() @IsBoolean() onlinePaymentTestMode?: boolean;
+  // Enterprise V2: Resmî WhatsApp Business Cloud API (WABA)
+  @IsOptional() @IsIn(['link_only', 'meta_cloud']) whatsappProvider?: 'link_only' | 'meta_cloud';
+  @IsOptional() @IsString() whatsappPhoneNumberId?: string;
+  @IsOptional() @IsString() whatsappAccessToken?: string;
 }
 
 // --- Bulk Student CSV/Excel Import ---

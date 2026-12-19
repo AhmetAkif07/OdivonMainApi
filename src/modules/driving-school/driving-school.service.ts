@@ -31,6 +31,7 @@ import {
   CreateTransactionDto,
   CreateVehicleDto,
   CreateVehicleExpenseDto,
+  IssueInstallmentInvoiceDto,
   ListDrivingSchoolQueryDto,
   ListPracticeQuestionsQueryDto,
   PublicPreRegisterDto,
@@ -472,6 +473,69 @@ export class DrivingSchoolService {
     });
   }
 
+  async issueInstallmentInvoice(accountId: string, installmentId: string, dto: IssueInstallmentInvoiceDto) {
+    const account = await this.get<DrivingSchoolAccount>('drivingSchoolAccounts', accountId);
+    const target = (account.installments ?? []).find((i) => i.id === installmentId);
+    if (!target) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Taksit bulunamadı.');
+
+    const settings = await this.getSettings();
+    const series = (settings.eInvoiceSeries || 'ODV').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'ODV';
+    const year = new Date().getFullYear();
+    const nextCounter = (settings.eInvoiceCounter ?? 0) + 1;
+    const invoiceNo = target.invoiceNo?.trim() || `${series}${year}${String(nextCounter).padStart(9, '0')}`;
+    const vatRate = dto.vatRate ?? target.vatRate ?? 10;
+    const issueDate = new Date().toISOString().slice(0, 10);
+
+    const updatedInstallments = account.installments.map((i) =>
+      i.id === installmentId ? { ...i, invoiceStatus: 'issued' as const, invoiceNo, vatRate } : i,
+    );
+    const updatedAccount = await this.update<DrivingSchoolAccount>('drivingSchoolAccounts', accountId, {
+      installments: updatedInstallments,
+    });
+    if (!target.invoiceNo) {
+      await this.ref('drivingSchoolSettings', 'default').set(
+        { eInvoiceCounter: nextCounter, updatedAt: new Date().toISOString() },
+        { merge: true },
+      );
+    }
+
+    const total = target.amount;
+    const netAmount = +(total / (1 + vatRate / 100)).toFixed(2);
+    const vatAmount = +(total - netAmount).toFixed(2);
+    const desc = dto.description?.trim() || `MTSK Sürücü Kursu Eğitim Hizmeti (${account.licenseClass} Sınıfı - ${target.installmentNo}. Taksit)`;
+    const ublXml = buildGibUblTrXml({
+      invoiceNo,
+      issueDate,
+      sellerName: settings.schoolName || 'Odivon Sürücü Kursu',
+      sellerTaxOffice: settings.eInvoiceTaxOffice || '',
+      sellerTaxNumber: settings.eInvoiceTaxNumber || '1111111111',
+      sellerCity: settings.city || 'İstanbul',
+      sellerDistrict: settings.district || '',
+      sellerAddress: settings.address || '',
+      buyerName: account.studentName,
+      buyerTcNo: account.debtorTcNo || '11111111111',
+      buyerAddress: account.debtorAddress || settings.city || 'Türkiye',
+      lineDescription: desc,
+      netAmount,
+      vatRate,
+      vatAmount,
+      totalAmount: total,
+    });
+
+    await this.audit('DRIVING_SCHOOL_INVOICE_ISSUED', 'drivingSchoolAccounts', `${accountId}:${installmentId}:${invoiceNo}`);
+    return {
+      account: updatedAccount,
+      invoiceNo,
+      provider: settings.eInvoiceProvider ?? 'gib_portal',
+      issueDate,
+      vatRate,
+      netAmount,
+      vatAmount,
+      totalAmount: total,
+      ublXml,
+    };
+  }
+
   transactions(query: ListDrivingSchoolQueryDto) {
     return this.list<DrivingSchoolTransaction>('drivingSchoolTransactions', query);
   }
@@ -884,6 +948,33 @@ export class DrivingSchoolService {
           })
         : { sent: false };
       status = res.sent ? 'sent' : 'failed';
+    } else if (
+      dto.channel === 'whatsapp' &&
+      settings.whatsappProvider === 'meta_cloud' &&
+      settings.whatsappPhoneNumberId?.trim() &&
+      settings.whatsappAccessToken?.trim()
+    ) {
+      const to = normalizeTrPhone(dto.recipientPhone ?? '');
+      if (!to) {
+        throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'WhatsApp API gönderimi için geçerli cep telefonu gereklidir.');
+      }
+      const res = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(settings.whatsappPhoneNumberId.trim())}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${settings.whatsappAccessToken.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to,
+            type: 'text',
+            text: { preview_url: false, body: dto.message.trim() },
+          }),
+        },
+      ).catch(() => null);
+      status = res?.ok ? 'sent' : 'failed';
     }
 
     const ref = this.collection('drivingSchoolReminders').doc();
@@ -1481,4 +1572,88 @@ function formatTrDateTime(iso: string): string {
     minute: '2-digit',
     timeZone: 'Europe/Istanbul',
   }).format(d);
+}
+
+function escapeXmlValue(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildGibUblTrXml(input: {
+  invoiceNo: string;
+  issueDate: string;
+  sellerName: string;
+  sellerTaxOffice: string;
+  sellerTaxNumber: string;
+  sellerCity: string;
+  sellerDistrict: string;
+  sellerAddress: string;
+  buyerName: string;
+  buyerTcNo: string;
+  buyerAddress: string;
+  lineDescription: string;
+  netAmount: number;
+  vatRate: number;
+  vatAmount: number;
+  totalAmount: number;
+}): string {
+  const e = escapeXmlValue;
+  const uuid = randomUUID();
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
+  <cbc:CustomizationID>TR1.2</cbc:CustomizationID>
+  <cbc:ProfileID>EARSIVFATURA</cbc:ProfileID>
+  <cbc:ID>${e(input.invoiceNo)}</cbc:ID>
+  <cbc:CopyIndicator>false</cbc:CopyIndicator>
+  <cbc:UUID>${uuid}</cbc:UUID>
+  <cbc:IssueDate>${e(input.issueDate)}</cbc:IssueDate>
+  <cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode>
+  <cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+  <cbc:LineCountNumeric>1</cbc:LineCountNumeric>
+  <cac:AccountingSupplierParty>
+    <cac:Party>
+      <cac:PartyIdentification><cbc:ID schemeID="VKN">${e(input.sellerTaxNumber)}</cbc:ID></cac:PartyIdentification>
+      <cac:PartyName><cbc:Name>${e(input.sellerName)}</cbc:Name></cac:PartyName>
+      <cac:PostalAddress>
+        <cbc:StreetName>${e(input.sellerAddress || input.sellerCity)}</cbc:StreetName>
+        <cbc:CitySubdivisionName>${e(input.sellerDistrict || '-')}</cbc:CitySubdivisionName>
+        <cbc:CityName>${e(input.sellerCity)}</cbc:CityName>
+        <cac:Country><cbc:Name>Türkiye</cbc:Name></cac:Country>
+      </cac:PostalAddress>
+      <cac:PartyTaxScheme><cac:TaxScheme><cbc:Name>${e(input.sellerTaxOffice || '-')}</cbc:Name></cac:TaxScheme></cac:PartyTaxScheme>
+    </cac:Party>
+  </cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty>
+    <cac:Party>
+      <cac:PartyIdentification><cbc:ID schemeID="TCKN">${e(input.buyerTcNo)}</cbc:ID></cac:PartyIdentification>
+      <cac:PartyName><cbc:Name>${e(input.buyerName)}</cbc:Name></cac:PartyName>
+      <cac:PostalAddress>
+        <cbc:StreetName>${e(input.buyerAddress)}</cbc:StreetName>
+        <cac:Country><cbc:Name>Türkiye</cbc:Name></cac:Country>
+      </cac:PostalAddress>
+    </cac:Party>
+  </cac:AccountingCustomerParty>
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="TRY">${input.vatAmount.toFixed(2)}</cbc:TaxAmount>
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="TRY">${input.netAmount.toFixed(2)}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="TRY">${input.vatAmount.toFixed(2)}</cbc:TaxAmount>
+      <cbc:Percent>${input.vatRate}</cbc:Percent>
+      <cac:TaxCategory><cac:TaxScheme><cbc:Name>KDV</cbc:Name><cbc:TaxTypeCode>0015</cbc:TaxTypeCode></cac:TaxScheme></cac:TaxCategory>
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="TRY">${input.netAmount.toFixed(2)}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="TRY">${input.netAmount.toFixed(2)}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="TRY">${input.totalAmount.toFixed(2)}</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="TRY">${input.totalAmount.toFixed(2)}</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+  <cac:InvoiceLine>
+    <cbc:ID>1</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="TRY">${input.netAmount.toFixed(2)}</cbc:LineExtensionAmount>
+    <cac:Item><cbc:Name>${e(input.lineDescription)}</cbc:Name></cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="TRY">${input.netAmount.toFixed(2)}</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>
+</Invoice>`;
 }

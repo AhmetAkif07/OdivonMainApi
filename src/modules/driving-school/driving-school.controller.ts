@@ -27,6 +27,7 @@ import {
   CreateVehicleDto,
   CreateVehicleExpenseDto,
   InviteDrivingSchoolStaffDto,
+  IssueInstallmentInvoiceDto,
   LessonStatusDto,
   ListDrivingSchoolQueryDto,
   ListPracticeQuestionsQueryDto,
@@ -124,6 +125,7 @@ export class DrivingSchoolController {
   @Delete('finance/accounts/:id') @RequirePermission('drivingSchoolFinance', 'delete') removeAccount(@Param('id') id: string) { return this.service.remove('drivingSchoolAccounts', id); }
   @Post('finance/accounts/:id/installments') @RequirePermission('drivingSchoolFinance', 'update') addAccountInstallment(@Param('id') id: string, @Body() d: AddAccountInstallmentDto) { return this.service.addAccountInstallment(id, d); }
   @Post('finance/accounts/:id/installments/:installmentId/pay') @RequirePermission('drivingSchoolFinance', 'update') payInstallment(@Param('id') id: string, @Param('installmentId') installmentId: string, @Body() d: PayInstallmentDto) { return this.service.payInstallment(id, installmentId, d.method); }
+  @Post('finance/accounts/:id/installments/:installmentId/issue-invoice') @RequirePermission('drivingSchoolFinance', 'update') issueInstallmentInvoice(@Param('id') id: string, @Param('installmentId') installmentId: string, @Body() d: IssueInstallmentInvoiceDto) { return this.service.issueInstallmentInvoice(id, installmentId, d); }
   @Patch('finance/accounts/:id/installments/:installmentId') @RequirePermission('drivingSchoolFinance', 'update') updateInstallmentMeta(@Param('id') id: string, @Param('installmentId') installmentId: string, @Body() d: UpdateInstallmentMetaDto) { return this.service.updateInstallmentMeta(id, installmentId, d); }
 
   // Instructor Payroll & Fleet Cost Analytics
