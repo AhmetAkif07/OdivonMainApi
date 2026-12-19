@@ -185,6 +185,20 @@ export class PaymentsService {
     return result;
   }
 
+  /** Public (unauthenticated) product plan catalog for marketing landing pages. */
+  async publicSaasPlanCatalog(modules: string[]): Promise<SaasPlanPricing[]> {
+    const isApmOnly = modules.length > 0 && modules.every((m) => m === 'apm');
+    const result: SaasPlanPricing[] = [];
+    for (const plan of await this.pricing.activePlans()) {
+      const planModule = SAAS_PLAN_MODULE[plan.id];
+      const available = planModule ? modules.includes(planModule) : !isApmOnly;
+      if (!available) continue;
+      const priced = (await this.pricing.activePlans(pricingProduct(modules, plan.id))).find((item) => item.id === plan.id);
+      if (priced) result.push(priced);
+    }
+    return result;
+  }
+
   private planAvailable(planId: string): boolean {
     const planModule = SAAS_PLAN_MODULE[planId];
     const tenantModules = this.tenant.getStore().modules ?? [];

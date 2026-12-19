@@ -263,6 +263,13 @@ export class UpdateInstallmentMetaDto {
   @IsOptional() @IsString() dueDate?: string;
 }
 
+export class AddAccountInstallmentDto {
+  @IsString() dueDate!: string;
+  @IsNumber() @Min(1) amount!: number;
+  @IsOptional() @IsString() noteNo?: string;
+  @IsOptional() @IsNumber() @Min(0) @Max(100) vatRate?: number;
+}
+
 export class CreateTransactionDto {
   @IsIn(['income', 'expense']) type!: 'income' | 'expense';
   @IsString() @MinLength(2) category!: string;

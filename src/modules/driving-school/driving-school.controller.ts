@@ -9,6 +9,7 @@ import { RequirePermission } from '../../shared/authorization/require-permission
 import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { TenantGuard } from '../../shared/tenancy/tenant.guard';
 import {
+  AddAccountInstallmentDto,
   AddExamCandidateDto,
   BulkImportStudentsDto,
   CreateAccountDto,
@@ -121,6 +122,7 @@ export class DrivingSchoolController {
   @Get('finance/accounts') @RequirePermission('drivingSchoolFinance', 'view') accounts(@Query() q: ListDrivingSchoolQueryDto) { return this.service.accounts(q); }
   @Post('finance/accounts') @RequirePermission('drivingSchoolFinance', 'create') createAccount(@Body() d: CreateAccountDto) { return this.service.createAccount(d); }
   @Delete('finance/accounts/:id') @RequirePermission('drivingSchoolFinance', 'delete') removeAccount(@Param('id') id: string) { return this.service.remove('drivingSchoolAccounts', id); }
+  @Post('finance/accounts/:id/installments') @RequirePermission('drivingSchoolFinance', 'update') addAccountInstallment(@Param('id') id: string, @Body() d: AddAccountInstallmentDto) { return this.service.addAccountInstallment(id, d); }
   @Post('finance/accounts/:id/installments/:installmentId/pay') @RequirePermission('drivingSchoolFinance', 'update') payInstallment(@Param('id') id: string, @Param('installmentId') installmentId: string, @Body() d: PayInstallmentDto) { return this.service.payInstallment(id, installmentId, d.method); }
   @Patch('finance/accounts/:id/installments/:installmentId') @RequirePermission('drivingSchoolFinance', 'update') updateInstallmentMeta(@Param('id') id: string, @Param('installmentId') installmentId: string, @Body() d: UpdateInstallmentMetaDto) { return this.service.updateInstallmentMeta(id, installmentId, d); }
 
@@ -186,7 +188,7 @@ export class DrivingSchoolController {
 
   // MEB Ek-2 Driving Maneuver Evaluation Scorecard
   @Get('driving-evaluations') @RequirePermission('drivingSchoolLessons', 'view') drivingEvaluations(@Query() q: ListDrivingSchoolQueryDto) { return this.service.drivingEvaluations(q); }
-  @Post('driving-evaluations') @RequirePermission('drivingSchoolLessons', 'create') createDrivingEvaluation(@Body() d: CreateDrivingEvaluationDto) { return this.service.createDrivingEvaluation(d); }
+  @Post('driving-evaluations') @RequirePermission('drivingSchoolLessons', 'update') createDrivingEvaluation(@Body() d: CreateDrivingEvaluationDto) { return this.service.createDrivingEvaluation(d); }
   @Patch('driving-evaluations/:id') @RequirePermission('drivingSchoolLessons', 'update') updateDrivingEvaluation(@Param('id') id: string, @Body() d: UpdateDrivingEvaluationDto) { return this.service.updateDrivingEvaluation(id, d); }
   @Delete('driving-evaluations/:id') @RequirePermission('drivingSchoolLessons', 'delete') removeDrivingEvaluation(@Param('id') id: string) { return this.service.remove('drivingSchoolDrivingEvaluations', id); }
 

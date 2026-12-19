@@ -13,6 +13,7 @@ import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { DrivingSchoolMediaService } from './driving-school-media.service';
 import { DrivingSchoolSmsService } from './driving-school-sms.service';
 import {
+  AddAccountInstallmentDto,
   AddExamCandidateDto,
   BulkImportStudentsDto,
   CreateAccountDto,
@@ -448,6 +449,27 @@ export class DrivingSchoolService {
     if (!exists) throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Taksit / senet bulunamadı.');
     const next = account.installments.map((i) => (i.id === installmentId ? { ...i, ...omitUndefined(dto) } : i));
     return this.update<DrivingSchoolAccount>('drivingSchoolAccounts', accountId, { installments: next });
+  }
+
+  async addAccountInstallment(accountId: string, dto: AddAccountInstallmentDto): Promise<DrivingSchoolAccount> {
+    const account = await this.get<DrivingSchoolAccount>('drivingSchoolAccounts', accountId);
+    const existing = account.installments ?? [];
+    const nextNo = existing.reduce((max, item) => Math.max(max, item.installmentNo ?? 0), 0) + 1;
+    const newItem: DrivingSchoolInstallment = {
+      id: randomUUID(),
+      installmentNo: nextNo,
+      dueDate: dto.dueDate,
+      amount: Math.round(dto.amount),
+      status: 'pending',
+      noteStatus: 'portfolio',
+      invoiceStatus: 'pending',
+      vatRate: dto.vatRate ?? 10,
+      ...(dto.noteNo?.trim() ? { noteNo: dto.noteNo.trim() } : {}),
+    };
+    return this.update<DrivingSchoolAccount>('drivingSchoolAccounts', accountId, {
+      totalAmount: Math.round((account.totalAmount ?? 0) + newItem.amount),
+      installments: [...existing, newItem],
+    });
   }
 
   transactions(query: ListDrivingSchoolQueryDto) {
