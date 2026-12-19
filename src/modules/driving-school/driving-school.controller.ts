@@ -12,21 +12,28 @@ import {
   AddExamCandidateDto,
   BulkImportStudentsDto,
   CreateAccountDto,
+  CreateBranchDto,
+  CreateDrivingEvaluationDto,
   CreateExamDto,
   CreateInstructorDto,
   CreateLeadDto,
   CreateLessonDto,
+  CreatePracticeQuestionDto,
   CreateStudentDto,
   CreateTermDto,
+  CreateTheorySessionDto,
   CreateTransactionDto,
   CreateVehicleDto,
   CreateVehicleExpenseDto,
   InviteDrivingSchoolStaffDto,
   LessonStatusDto,
   ListDrivingSchoolQueryDto,
+  ListPracticeQuestionsQueryDto,
   PayInstallmentDto,
   ScheduleQueryDto,
   SendReminderDto,
+  UpdateBranchDto,
+  UpdateDrivingEvaluationDto,
   UpdateDrivingSchoolStaffDto,
   UpdateExamCandidateDto,
   UpdateExamDto,
@@ -34,9 +41,12 @@ import {
   UpdateInstructorDto,
   UpdateLeadDto,
   UpdateLessonDto,
+  UpdatePracticeQuestionDto,
   UpdateSchoolSettingsDto,
   UpdateStudentDto,
   UpdateTermDto,
+  UpdateTheoryAttendanceDto,
+  UpdateTheorySessionDto,
   UpdateVehicleDto,
   UploadStudentDocDto,
 } from './driving-school.dto';
@@ -160,4 +170,29 @@ export class DrivingSchoolController {
   @Get('reminders/candidates') @RequirePermission('drivingSchoolDashboard', 'view') reminderCandidates() { return this.service.reminderCandidates(); }
   @Get('reminders/history') @RequirePermission('drivingSchoolDashboard', 'view') reminderHistory() { return this.service.reminderHistory(); }
   @Post('reminders/send') @RequirePermission('drivingSchoolStudents', 'update') sendReminder(@Body() d: SendReminderDto) { return this.service.sendReminder(d); }
+
+  // Practice Exam Question Bank (DB-backed)
+  @Get('practice/questions') @RequirePermission('drivingSchoolExams', 'view') practiceQuestions(@Query() q: ListPracticeQuestionsQueryDto) { return this.service.practiceQuestions(q); }
+  @Post('practice/questions') @RequirePermission('drivingSchoolExams', 'create') createPracticeQuestion(@Body() d: CreatePracticeQuestionDto) { return this.service.createPracticeQuestion(d); }
+  @Patch('practice/questions/:id') @RequirePermission('drivingSchoolExams', 'update') updatePracticeQuestion(@Param('id') id: string, @Body() d: UpdatePracticeQuestionDto) { return this.service.updatePracticeQuestion(id, d); }
+  @Delete('practice/questions/:id') @RequirePermission('drivingSchoolExams', 'delete') removePracticeQuestion(@Param('id') id: string) { return this.service.remove('drivingSchoolPracticeQuestions', id); }
+
+  // 34-Hour MEB Theory Class Schedule & Attendance
+  @Get('theory-sessions') @RequirePermission('drivingSchoolTerms', 'view') theorySessions(@Query() q: ListDrivingSchoolQueryDto) { return this.service.theorySessions(q); }
+  @Post('theory-sessions') @RequirePermission('drivingSchoolTerms', 'create') createTheorySession(@Body() d: CreateTheorySessionDto) { return this.service.createTheorySession(d); }
+  @Patch('theory-sessions/:id') @RequirePermission('drivingSchoolTerms', 'update') updateTheorySession(@Param('id') id: string, @Body() d: UpdateTheorySessionDto) { return this.service.updateTheorySession(id, d); }
+  @Patch('theory-sessions/:id/attendance') @RequirePermission('drivingSchoolTerms', 'update') setTheoryAttendance(@Param('id') id: string, @Body() d: UpdateTheoryAttendanceDto) { return this.service.setTheoryAttendance(id, d.attendeeIds); }
+  @Delete('theory-sessions/:id') @RequirePermission('drivingSchoolTerms', 'delete') removeTheorySession(@Param('id') id: string) { return this.service.remove('drivingSchoolTheorySessions', id); }
+
+  // MEB Ek-2 Driving Maneuver Evaluation Scorecard
+  @Get('driving-evaluations') @RequirePermission('drivingSchoolLessons', 'view') drivingEvaluations(@Query() q: ListDrivingSchoolQueryDto) { return this.service.drivingEvaluations(q); }
+  @Post('driving-evaluations') @RequirePermission('drivingSchoolLessons', 'create') createDrivingEvaluation(@Body() d: CreateDrivingEvaluationDto) { return this.service.createDrivingEvaluation(d); }
+  @Patch('driving-evaluations/:id') @RequirePermission('drivingSchoolLessons', 'update') updateDrivingEvaluation(@Param('id') id: string, @Body() d: UpdateDrivingEvaluationDto) { return this.service.updateDrivingEvaluation(id, d); }
+  @Delete('driving-evaluations/:id') @RequirePermission('drivingSchoolLessons', 'delete') removeDrivingEvaluation(@Param('id') id: string) { return this.service.remove('drivingSchoolDrivingEvaluations', id); }
+
+  // Multi-Branch Management
+  @Get('branches') @RequirePermission('drivingSchoolSettings', 'view') branches(@Query() q: ListDrivingSchoolQueryDto) { return this.service.branches(q); }
+  @Post('branches') @RequirePermission('drivingSchoolSettings', 'update') createBranch(@Body() d: CreateBranchDto) { return this.service.createBranch(d); }
+  @Patch('branches/:id') @RequirePermission('drivingSchoolSettings', 'update') updateBranch(@Param('id') id: string, @Body() d: UpdateBranchDto) { return this.service.updateBranch(id, d); }
+  @Delete('branches/:id') @RequirePermission('drivingSchoolSettings', 'delete') removeBranch(@Param('id') id: string) { return this.service.removeBranch(id); }
 }

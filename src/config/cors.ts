@@ -22,6 +22,7 @@ export const DEFAULT_CORS_ORIGINS: readonly string[] = [
   'https://odivon-gym-client.dogangns-98.workers.dev',
   'https://odivon-panel.dogangns-98.workers.dev',
   'https://odivonapm.dogangns-98.workers.dev',
+  'https://apm.odivon.com',
   'https://odivonvetclient.dogangns-98.workers.dev',
   'https://odivon-management.dogangns-98.workers.dev',
   'https://odivon-rentacar.dogangns-98.workers.dev',

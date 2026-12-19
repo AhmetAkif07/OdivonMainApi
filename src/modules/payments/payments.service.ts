@@ -42,6 +42,7 @@ const DEFAULT_RETURN_ORIGINS = [
   'https://odivon-gym-client.dogangns-98.workers.dev',
   'https://odivon-panel.dogangns-98.workers.dev',
   'https://odivonapm.dogangns-98.workers.dev',
+  'https://apm.odivon.com',
   'https://rent.odivon.com',
   'https://vet.odivon.com',
   'https://hair.odivon.com',
@@ -64,6 +65,7 @@ const PRODUCT_HOME: Partial<Record<string, string>> = {
   parking: 'https://park.odivon.com',
   diet: 'https://diet.odivon.com',
   drivingschool: 'https://driving.odivon.com',
+  apm: 'https://apm.odivon.com',
 };
 
 /** Gift voucher code (same alphabet as the panel's codes: no 0/O, 1/I/L). */

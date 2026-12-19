@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -15,10 +17,15 @@ import {
   MinLength,
 } from 'class-validator';
 import {
+  DrivingSchoolManeuverKey,
+  DrivingSchoolManeuverRating,
   DrivingSchoolPaymentMethod,
+  DrivingSchoolPracticeQuizMode,
+  DrivingSchoolQuestionCategory,
   DrivingSchoolReminderCategory,
   DrivingSchoolReminderChannel,
   DrivingSchoolStaffMember,
+  DrivingSchoolTheorySubjectKey,
 } from './driving-school.types';
 
 export class ListDrivingSchoolQueryDto {
@@ -396,5 +403,121 @@ export class SubmitPracticeAttemptDto {
   @IsNumber() @Min(0) @Max(100) score!: number;
   @IsInt() @Min(0) correctCount!: number;
   @IsInt() @Min(1) totalCount!: number;
+  @IsOptional() @IsIn(['meb_50', 'quick_15', 'category', 'wrong_review']) mode?: DrivingSchoolPracticeQuizMode;
+  @IsOptional() @IsInt() @Min(0) durationSeconds?: number;
+  @IsOptional() @IsArray() @IsString({ each: true }) wrongQuestionIds?: string[];
   @IsOptional() @IsObject() categoryBreakdown?: Record<string, { correct: number; total: number }>;
+}
+
+const MEB_QUESTION_CATEGORIES: readonly DrivingSchoolQuestionCategory[] = [
+  'Trafik ve Çevre',
+  'İlk Yardım',
+  'Araç Tekniği (Motor)',
+  'Trafik Adabı',
+];
+
+// --- Practice Question Bank (DB-backed) ---
+export class ListPracticeQuestionsQueryDto {
+  @IsOptional() @IsString() category?: string;
+  @IsOptional() @IsString() search?: string;
+  @IsOptional() @IsIn(['meb_50', 'quick_15', 'category', 'wrong_review']) mode?: DrivingSchoolPracticeQuizMode;
+}
+
+export class CreatePracticeQuestionDto {
+  @IsIn(MEB_QUESTION_CATEGORIES) category!: DrivingSchoolQuestionCategory;
+  @IsString() @MinLength(5) prompt!: string;
+  @IsOptional() @IsString() imageUrl?: string | null;
+  @IsOptional() @IsString() videoUrl?: string | null;
+  @IsArray() @ArrayMinSize(4) @ArrayMaxSize(4) @IsString({ each: true }) options!: [string, string, string, string];
+  @IsInt() @Min(0) @Max(3) answerIndex!: 0 | 1 | 2 | 3;
+  @IsOptional() @IsString() explanation?: string;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+
+export class UpdatePracticeQuestionDto {
+  @IsOptional() @IsIn(MEB_QUESTION_CATEGORIES) category?: DrivingSchoolQuestionCategory;
+  @IsOptional() @IsString() @MinLength(5) prompt?: string;
+  @IsOptional() @IsString() imageUrl?: string | null;
+  @IsOptional() @IsString() videoUrl?: string | null;
+  @IsOptional() @IsArray() @ArrayMinSize(4) @ArrayMaxSize(4) @IsString({ each: true }) options?: [string, string, string, string];
+  @IsOptional() @IsInt() @Min(0) @Max(3) answerIndex?: 0 | 1 | 2 | 3;
+  @IsOptional() @IsString() explanation?: string;
+  @IsOptional() @IsBoolean() active?: boolean;
+}
+
+// --- 34-Hour MEB Theory Class Schedule & Attendance ---
+export class CreateTheorySessionDto {
+  @IsOptional() @IsString() termId?: string;
+  @IsIn(['traffic', 'firstAid', 'engine', 'etiquette']) subject!: DrivingSchoolTheorySubjectKey;
+  @IsString() @MinLength(2) title!: string;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() classroom?: string;
+  @IsString() date!: string;
+  @IsOptional() @IsString() startTime?: string;
+  @IsNumber() @Min(1) @Max(12) hours!: number;
+  @IsOptional() @IsArray() @IsString({ each: true }) attendeeIds?: string[];
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateTheorySessionDto {
+  @IsOptional() @IsString() termId?: string;
+  @IsOptional() @IsIn(['traffic', 'firstAid', 'engine', 'etiquette']) subject?: DrivingSchoolTheorySubjectKey;
+  @IsOptional() @IsString() @MinLength(2) title?: string;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() classroom?: string;
+  @IsOptional() @IsString() date?: string;
+  @IsOptional() @IsString() startTime?: string;
+  @IsOptional() @IsNumber() @Min(1) @Max(12) hours?: number;
+  @IsOptional() @IsArray() @IsString({ each: true }) attendeeIds?: string[];
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateTheoryAttendanceDto {
+  @IsArray() @IsString({ each: true }) attendeeIds!: string[];
+}
+
+// --- MEB Ek-2 Driving Maneuver Evaluation Scorecard ---
+export class CreateDrivingEvaluationDto {
+  @IsString() @MinLength(1) studentId!: string;
+  @IsString() @MinLength(2) studentName!: string;
+  @IsOptional() @IsString() licenseClass?: string;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() vehiclePlate?: string;
+  @IsString() date!: string;
+  @IsInt() @Min(1) @Max(50) lessonNo!: number;
+  @IsObject() ratings!: Record<DrivingSchoolManeuverKey, DrivingSchoolManeuverRating>;
+  @IsBoolean() examReady!: boolean;
+  @IsOptional() @IsString() notes?: string;
+}
+
+export class UpdateDrivingEvaluationDto {
+  @IsOptional() @IsString() studentId?: string;
+  @IsOptional() @IsString() studentName?: string;
+  @IsOptional() @IsString() licenseClass?: string;
+  @IsOptional() @IsString() instructorName?: string;
+  @IsOptional() @IsString() vehiclePlate?: string;
+  @IsOptional() @IsString() date?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(50) lessonNo?: number;
+  @IsOptional() @IsObject() ratings?: Record<DrivingSchoolManeuverKey, DrivingSchoolManeuverRating>;
+  @IsOptional() @IsBoolean() examReady?: boolean;
+  @IsOptional() @IsString() notes?: string;
+}
+
+// --- Multi-Branch Management ---
+export class CreateBranchDto {
+  @IsString() @MinLength(2) name!: string;
+  @IsString() @MinLength(2) city!: string;
+  @IsOptional() @IsString() district?: string;
+  @IsOptional() @IsString() mebCode?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsBoolean() isMain?: boolean;
+}
+
+export class UpdateBranchDto {
+  @IsOptional() @IsString() @MinLength(2) name?: string;
+  @IsOptional() @IsString() @MinLength(2) city?: string;
+  @IsOptional() @IsString() district?: string;
+  @IsOptional() @IsString() mebCode?: string;
+  @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsBoolean() isMain?: boolean;
 }

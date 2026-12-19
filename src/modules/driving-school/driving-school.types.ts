@@ -38,6 +38,26 @@ export interface DrivingSchoolStoredDocument extends DrivingSchoolDocFileMeta {
   uploadedBy: string;
 }
 
+export type DrivingSchoolQuestionCategory =
+  | 'Trafik ve Çevre'
+  | 'İlk Yardım'
+  | 'Araç Tekniği (Motor)'
+  | 'Trafik Adabı';
+
+export type DrivingSchoolPracticeQuizMode = 'meb_50' | 'quick_15' | 'category' | 'wrong_review';
+
+export interface DrivingSchoolPracticeQuestion extends DrivingSchoolDocument {
+  category: DrivingSchoolQuestionCategory;
+  prompt: string;
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+  options: [string, string, string, string];
+  answerIndex: 0 | 1 | 2 | 3;
+  explanation: string;
+  scope: 'global' | 'tenant';
+  active: boolean;
+}
+
 export interface DrivingSchoolPracticeAttempt {
   id: string;
   takenAt: string;
@@ -45,6 +65,9 @@ export interface DrivingSchoolPracticeAttempt {
   correctCount: number;
   totalCount: number;
   passed: boolean;
+  mode?: DrivingSchoolPracticeQuizMode;
+  durationSeconds?: number;
+  wrongQuestionIds?: string[];
   categoryBreakdown?: Record<string, { correct: number; total: number }>;
 }
 
@@ -303,4 +326,53 @@ export interface DrivingSchoolReminderRecord {
   status: 'sent' | 'logged' | 'failed';
   sentAt: string;
   sentBy: string;
+}
+
+export type DrivingSchoolTheorySubjectKey = 'traffic' | 'firstAid' | 'engine' | 'etiquette';
+
+export interface DrivingSchoolTheorySession extends DrivingSchoolDocument {
+  termId: string;
+  subject: DrivingSchoolTheorySubjectKey;
+  title: string;
+  instructorName: string;
+  classroom: string;
+  date: string;
+  startTime: string;
+  hours: number;
+  attendeeIds: string[];
+  notes: string;
+}
+
+export type DrivingSchoolManeuverKey =
+  | 'parallelPark'
+  | 'lPark'
+  | 'reverse25m'
+  | 'hillStart'
+  | 'emergencyBrake'
+  | 'laneAndMirror'
+  | 'junctionAndSignal'
+  | 'speedAndDistance';
+
+export type DrivingSchoolManeuverRating = 'pass' | 'warn' | 'red';
+
+export interface DrivingSchoolDrivingEvaluation extends DrivingSchoolDocument {
+  studentId: string;
+  studentName: string;
+  licenseClass: string;
+  instructorName: string;
+  vehiclePlate: string;
+  date: string;
+  lessonNo: number;
+  ratings: Record<DrivingSchoolManeuverKey, DrivingSchoolManeuverRating>;
+  examReady: boolean;
+  notes: string;
+}
+
+export interface DrivingSchoolBranch extends DrivingSchoolDocument {
+  name: string;
+  city: string;
+  district?: string;
+  mebCode?: string;
+  phone?: string;
+  isMain?: boolean;
 }

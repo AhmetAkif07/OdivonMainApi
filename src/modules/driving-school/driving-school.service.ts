@@ -16,36 +16,47 @@ import {
   AddExamCandidateDto,
   BulkImportStudentsDto,
   CreateAccountDto,
+  CreateBranchDto,
   CreateDemoRequestDto,
+  CreateDrivingEvaluationDto,
   CreateExamDto,
   CreateInstructorDto,
   CreateLeadDto,
   CreateLessonDto,
+  CreatePracticeQuestionDto,
   CreateStudentDto,
   CreateTermDto,
+  CreateTheorySessionDto,
   CreateTransactionDto,
   CreateVehicleDto,
   CreateVehicleExpenseDto,
   ListDrivingSchoolQueryDto,
+  ListPracticeQuestionsQueryDto,
   PublicPreRegisterDto,
   SendReminderDto,
+  UpdateBranchDto,
+  UpdateDrivingEvaluationDto,
   UpdateExamCandidateDto,
   UpdateExamDto,
   UpdateInstallmentMetaDto,
   UpdateInstructorDto,
   UpdateLeadDto,
   UpdateLessonDto,
+  UpdatePracticeQuestionDto,
   UpdateSchoolSettingsDto,
   UpdateStudentDto,
   UpdateTermDto,
+  UpdateTheorySessionDto,
   UpdateVehicleDto,
   UploadStudentDocDto,
 } from './driving-school.dto';
 import {
   DrivingSchoolAccount,
+  DrivingSchoolBranch,
   DrivingSchoolDemoRequest,
   DrivingSchoolDocFileMeta,
   DrivingSchoolDocument,
+  DrivingSchoolDrivingEvaluation,
   DrivingSchoolExam,
   DrivingSchoolExamCandidate,
   DrivingSchoolInstallment,
@@ -53,6 +64,7 @@ import {
   DrivingSchoolLead,
   DrivingSchoolLesson,
   DrivingSchoolPaymentMethod,
+  DrivingSchoolPracticeQuestion,
   DrivingSchoolReminderCandidate,
   DrivingSchoolReminderCategory,
   DrivingSchoolReminderRecord,
@@ -60,6 +72,7 @@ import {
   DrivingSchoolStoredDocument,
   DrivingSchoolStudent,
   DrivingSchoolTerm,
+  DrivingSchoolTheorySession,
   DrivingSchoolTransaction,
   DrivingSchoolVehicle,
   DrivingSchoolVehicleExpense,
@@ -67,6 +80,8 @@ import {
   MebDocKey,
 } from './driving-school.types';
 import { writeAuditLog } from '../../shared/audit/audit-log-store';
+
+export const DS_GLOBAL_PRACTICE_QUESTIONS = 'drivingSchoolGlobalQuestions';
 
 type SchoolCollection =
   | 'drivingSchoolStudents'
@@ -82,6 +97,10 @@ type SchoolCollection =
   | 'drivingSchoolSettings'
   | 'drivingSchoolStudentDocs'
   | 'drivingSchoolReminders'
+  | 'drivingSchoolPracticeQuestions'
+  | 'drivingSchoolTheorySessions'
+  | 'drivingSchoolDrivingEvaluations'
+  | 'drivingSchoolBranches'
   | 'drivingSchoolAuditLogs';
 
 const MAX_FIRESTORE_DOC_BYTES = 700 * 1024;
@@ -1090,6 +1109,184 @@ export class DrivingSchoolService {
     }
 
     return { id: lead.id, received: true };
+  }
+
+  // --- Practice Question Bank (DB-backed: tenant + optional global pool) ---
+  async practiceQuestions(query: ListPracticeQuestionsQueryDto): Promise<DrivingSchoolPracticeQuestion[]> {
+    const [tenantSnap, globalSnap] = await Promise.all([
+      this.collection('drivingSchoolPracticeQuestions').limit(500).get(),
+      this.firebase.db.collection(DS_GLOBAL_PRACTICE_QUESTIONS).limit(500).get().catch(() => null),
+    ]);
+    const tenantItems = tenantSnap.docs
+      .map((d) => ({ ...(d.data() as DrivingSchoolPracticeQuestion), id: d.id, scope: 'tenant' as const }))
+      .filter((q) => !q.deletedAt);
+    const globalItems = (globalSnap?.docs ?? [])
+      .map((d) => ({ ...(d.data() as DrivingSchoolPracticeQuestion), id: d.id, scope: 'global' as const }))
+      .filter((q) => !q.deletedAt);
+
+    const search = query.search?.trim().toLocaleLowerCase('tr') ?? '';
+    const category = query.category?.trim() ?? '';
+
+    return [...tenantItems, ...globalItems]
+      .filter((q) => !category || q.category === category)
+      .filter(
+        (q) =>
+          !search ||
+          q.prompt.toLocaleLowerCase('tr').includes(search) ||
+          (q.explanation ?? '').toLocaleLowerCase('tr').includes(search) ||
+          (q.options ?? []).some((opt) => opt.toLocaleLowerCase('tr').includes(search)),
+      )
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }
+
+  createPracticeQuestion(dto: CreatePracticeQuestionDto): Promise<DrivingSchoolPracticeQuestion> {
+    return this.create<DrivingSchoolPracticeQuestion>('drivingSchoolPracticeQuestions', {
+      category: dto.category,
+      prompt: dto.prompt.trim(),
+      imageUrl: dto.imageUrl?.trim() || null,
+      videoUrl: dto.videoUrl?.trim() || null,
+      options: [
+        dto.options[0].trim(),
+        dto.options[1].trim(),
+        dto.options[2].trim(),
+        dto.options[3].trim(),
+      ],
+      answerIndex: dto.answerIndex,
+      explanation: dto.explanation?.trim() ?? '',
+      scope: 'tenant',
+      active: dto.active ?? true,
+    });
+  }
+
+  updatePracticeQuestion(id: string, dto: UpdatePracticeQuestionDto): Promise<DrivingSchoolPracticeQuestion> {
+    return this.update<DrivingSchoolPracticeQuestion>('drivingSchoolPracticeQuestions', id, {
+      ...(dto.category !== undefined ? { category: dto.category } : {}),
+      ...(dto.prompt !== undefined ? { prompt: dto.prompt.trim() } : {}),
+      ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl ? dto.imageUrl.trim() : null } : {}),
+      ...(dto.videoUrl !== undefined ? { videoUrl: dto.videoUrl ? dto.videoUrl.trim() : null } : {}),
+      ...(dto.options !== undefined
+        ? {
+            options: [
+              dto.options[0].trim(),
+              dto.options[1].trim(),
+              dto.options[2].trim(),
+              dto.options[3].trim(),
+            ] as [string, string, string, string],
+          }
+        : {}),
+      ...(dto.answerIndex !== undefined ? { answerIndex: dto.answerIndex } : {}),
+      ...(dto.explanation !== undefined ? { explanation: dto.explanation.trim() } : {}),
+      ...(dto.active !== undefined ? { active: dto.active } : {}),
+    });
+  }
+
+  // --- 34-Hour MEB Theory Class Schedule & Attendance ---
+  theorySessions(query: ListDrivingSchoolQueryDto) {
+    return this.list<DrivingSchoolTheorySession>('drivingSchoolTheorySessions', query);
+  }
+
+  createTheorySession(dto: CreateTheorySessionDto): Promise<DrivingSchoolTheorySession> {
+    return this.create<DrivingSchoolTheorySession>('drivingSchoolTheorySessions', {
+      termId: dto.termId?.trim() ?? '',
+      subject: dto.subject,
+      title: dto.title.trim(),
+      instructorName: dto.instructorName?.trim() ?? '',
+      classroom: dto.classroom?.trim() || 'Derslik 1',
+      date: dto.date,
+      startTime: dto.startTime?.trim() || '18:00',
+      hours: dto.hours,
+      attendeeIds: dto.attendeeIds ?? [],
+      notes: dto.notes?.trim() ?? '',
+    });
+  }
+
+  updateTheorySession(id: string, dto: UpdateTheorySessionDto): Promise<DrivingSchoolTheorySession> {
+    return this.update<DrivingSchoolTheorySession>('drivingSchoolTheorySessions', id, {
+      ...(dto.termId !== undefined ? { termId: dto.termId.trim() } : {}),
+      ...(dto.subject !== undefined ? { subject: dto.subject } : {}),
+      ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+      ...(dto.instructorName !== undefined ? { instructorName: dto.instructorName.trim() } : {}),
+      ...(dto.classroom !== undefined ? { classroom: dto.classroom.trim() } : {}),
+      ...(dto.date !== undefined ? { date: dto.date } : {}),
+      ...(dto.startTime !== undefined ? { startTime: dto.startTime.trim() } : {}),
+      ...(dto.hours !== undefined ? { hours: dto.hours } : {}),
+      ...(dto.attendeeIds !== undefined ? { attendeeIds: dto.attendeeIds } : {}),
+      ...(dto.notes !== undefined ? { notes: dto.notes.trim() } : {}),
+    });
+  }
+
+  setTheoryAttendance(id: string, attendeeIds: string[]): Promise<DrivingSchoolTheorySession> {
+    return this.update<DrivingSchoolTheorySession>('drivingSchoolTheorySessions', id, { attendeeIds });
+  }
+
+  // --- MEB Ek-2 Driving Maneuver Evaluation Scorecard ---
+  drivingEvaluations(query: ListDrivingSchoolQueryDto) {
+    return this.list<DrivingSchoolDrivingEvaluation>('drivingSchoolDrivingEvaluations', query);
+  }
+
+  createDrivingEvaluation(dto: CreateDrivingEvaluationDto): Promise<DrivingSchoolDrivingEvaluation> {
+    return this.create<DrivingSchoolDrivingEvaluation>('drivingSchoolDrivingEvaluations', {
+      studentId: dto.studentId,
+      studentName: dto.studentName.trim(),
+      licenseClass: dto.licenseClass?.trim() || 'B',
+      instructorName: dto.instructorName?.trim() ?? '',
+      vehiclePlate: dto.vehiclePlate ? normalizePlate(dto.vehiclePlate) : '',
+      date: dto.date,
+      lessonNo: dto.lessonNo,
+      ratings: dto.ratings,
+      examReady: dto.examReady,
+      notes: dto.notes?.trim() ?? '',
+    });
+  }
+
+  updateDrivingEvaluation(id: string, dto: UpdateDrivingEvaluationDto): Promise<DrivingSchoolDrivingEvaluation> {
+    return this.update<DrivingSchoolDrivingEvaluation>('drivingSchoolDrivingEvaluations', id, {
+      ...(dto.studentId !== undefined ? { studentId: dto.studentId } : {}),
+      ...(dto.studentName !== undefined ? { studentName: dto.studentName.trim() } : {}),
+      ...(dto.licenseClass !== undefined ? { licenseClass: dto.licenseClass.trim() } : {}),
+      ...(dto.instructorName !== undefined ? { instructorName: dto.instructorName.trim() } : {}),
+      ...(dto.vehiclePlate !== undefined ? { vehiclePlate: normalizePlate(dto.vehiclePlate) } : {}),
+      ...(dto.date !== undefined ? { date: dto.date } : {}),
+      ...(dto.lessonNo !== undefined ? { lessonNo: dto.lessonNo } : {}),
+      ...(dto.ratings !== undefined ? { ratings: dto.ratings } : {}),
+      ...(dto.examReady !== undefined ? { examReady: dto.examReady } : {}),
+      ...(dto.notes !== undefined ? { notes: dto.notes.trim() } : {}),
+    });
+  }
+
+  // --- Multi-Branch Management ---
+  branches(query: ListDrivingSchoolQueryDto) {
+    return this.list<DrivingSchoolBranch>('drivingSchoolBranches', query);
+  }
+
+  createBranch(dto: CreateBranchDto): Promise<DrivingSchoolBranch> {
+    return this.create<DrivingSchoolBranch>('drivingSchoolBranches', {
+      name: dto.name.trim(),
+      city: dto.city.trim(),
+      district: dto.district?.trim() ?? '',
+      mebCode: dto.mebCode?.trim() ?? '',
+      phone: dto.phone?.trim() ?? '',
+      isMain: Boolean(dto.isMain),
+    });
+  }
+
+  updateBranch(id: string, dto: UpdateBranchDto): Promise<DrivingSchoolBranch> {
+    return this.update<DrivingSchoolBranch>('drivingSchoolBranches', id, {
+      ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+      ...(dto.city !== undefined ? { city: dto.city.trim() } : {}),
+      ...(dto.district !== undefined ? { district: dto.district.trim() } : {}),
+      ...(dto.mebCode !== undefined ? { mebCode: dto.mebCode.trim() } : {}),
+      ...(dto.phone !== undefined ? { phone: dto.phone.trim() } : {}),
+      ...(dto.isMain !== undefined ? { isMain: dto.isMain } : {}),
+    });
+  }
+
+  async removeBranch(id: string) {
+    const current = await this.get<DrivingSchoolBranch>('drivingSchoolBranches', id);
+    if (current.isMain) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_INVALID, 'Ana şube silinemez.');
+    }
+    return this.softDelete('drivingSchoolBranches', id);
   }
 
   remove(collection: Exclude<SchoolCollection, 'drivingSchoolAuditLogs' | 'drivingSchoolSettings' | 'drivingSchoolStudentDocs' | 'drivingSchoolReminders'>, id: string) {

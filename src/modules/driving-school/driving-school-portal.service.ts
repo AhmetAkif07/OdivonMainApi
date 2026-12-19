@@ -1,22 +1,24 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Body, Controller, Get, Injectable, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Injectable, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
-import { SubmitPracticeAttemptDto } from './driving-school.dto';
+import { ListPracticeQuestionsQueryDto, SubmitPracticeAttemptDto } from './driving-school.dto';
 import {
   DrivingSchoolAccount,
   DrivingSchoolExam,
   DrivingSchoolLesson,
   DrivingSchoolPracticeAttempt,
+  DrivingSchoolPracticeQuestion,
   DrivingSchoolSettings,
   DrivingSchoolStudent,
   DrivingSchoolTerm,
   MEB_DOC_KEYS,
 } from './driving-school.types';
+import { DS_GLOBAL_PRACTICE_QUESTIONS } from './driving-school.service';
 
 export const DS_PORTAL_TOKENS = 'drivingSchoolPortalTokens';
 
@@ -183,6 +185,35 @@ export class DrivingSchoolPortalService {
     };
   }
 
+  async getPracticeQuestionsByToken(rawToken: string, query?: ListPracticeQuestionsQueryDto): Promise<DrivingSchoolPracticeQuestion[]> {
+    const token = (rawToken ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Geçersiz kursiyer portal bağlantısı.');
+    }
+    const indexSnap = await this.firebase.db.collection(DS_PORTAL_TOKENS).doc(token).get();
+    const entry = indexSnap.data() as { tenantId: string; studentId: string } | undefined;
+    if (!indexSnap.exists || !entry?.tenantId || !entry?.studentId) {
+      throw new AppException(ErrorCode.DRIVING_SCHOOL_NOT_FOUND, 'Portal bağlantısı bulunamadı.');
+    }
+
+    const [tenantSnap, globalSnap] = await Promise.all([
+      this.firebase.db.collection(tenantCollectionPath(entry.tenantId, 'drivingSchoolPracticeQuestions')).limit(500).get(),
+      this.firebase.db.collection(DS_GLOBAL_PRACTICE_QUESTIONS).limit(500).get().catch(() => null),
+    ]);
+
+    const tenantItems = tenantSnap.docs
+      .map((d) => ({ ...(d.data() as DrivingSchoolPracticeQuestion), id: d.id, scope: 'tenant' as const }))
+      .filter((q) => !q.deletedAt && q.active !== false);
+    const globalItems = (globalSnap?.docs ?? [])
+      .map((d) => ({ ...(d.data() as DrivingSchoolPracticeQuestion), id: d.id, scope: 'global' as const }))
+      .filter((q) => !q.deletedAt && q.active !== false);
+
+    const category = query?.category?.trim() ?? '';
+    return [...tenantItems, ...globalItems]
+      .filter((q) => !category || q.category === category)
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }
+
   async recordPracticeAttempt(rawToken: string, dto: SubmitPracticeAttemptDto) {
     const token = (rawToken ?? '').trim();
     if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
@@ -209,6 +240,9 @@ export class DrivingSchoolPortalService {
       correctCount: dto.correctCount,
       totalCount: dto.totalCount,
       passed: dto.score >= 70,
+      ...(dto.mode ? { mode: dto.mode } : {}),
+      ...(dto.durationSeconds !== undefined ? { durationSeconds: dto.durationSeconds } : {}),
+      ...(dto.wrongQuestionIds?.length ? { wrongQuestionIds: dto.wrongQuestionIds.slice(0, 100) } : {}),
       ...(dto.categoryBreakdown ? { categoryBreakdown: dto.categoryBreakdown } : {}),
     };
     const nextScores = [attempt, ...(student.practiceScores ?? [])].slice(0, 20);
@@ -225,6 +259,11 @@ export class DrivingSchoolPortalController {
   @Get(':token')
   view(@Param('token') token: string) {
     return this.portal.viewByToken(token);
+  }
+
+  @Get(':token/practice/questions')
+  practiceQuestions(@Param('token') token: string, @Query() q: ListPracticeQuestionsQueryDto) {
+    return this.portal.getPracticeQuestionsByToken(token, q);
   }
 
   @Post(':token/practice-attempt')
