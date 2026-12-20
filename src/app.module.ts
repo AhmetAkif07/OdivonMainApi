@@ -33,6 +33,7 @@ import { FoodLabelModule } from './modules/food-label/food-label.module';
 import { FireSafeModule } from './modules/fire-safe/fire-safe.module';
 import { FgasModule } from './modules/fgas/fgas.module';
 import { MachineCeModule } from './modules/machine-ce/machine-ce.module';
+import { KidsModule } from './modules/kids/kids.module';
 import { DietModule } from './modules/diet/diet.module';
 import { PartnersModule } from './modules/partners/partners.module';
 import { WhatsappModule } from './modules/platform/whatsapp/whatsapp.module';
@@ -61,6 +62,7 @@ import { WhatsappModule } from './modules/platform/whatsapp/whatsapp.module';
     FireSafeModule,
     FgasModule,
     MachineCeModule,
+    KidsModule,
     DietModule,
     PartnersModule,
     SaasPricingModule,
