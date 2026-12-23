@@ -163,7 +163,7 @@ export class GymDailyCloseService {
 
         if (refType === 'membership') {
           incomeSummary.packageSaleCount++;
-        } else if (refType === 'product-sale' || refType === 'product') {
+        } else if (refType === 'product-sale' || refType === 'product' || refType === 'exit-payment-sale') {
           incomeSummary.shopSaleCount++;
         } else if (refType === 'receivable' || refType === 'installment' || refType === 'debt') {
           incomeSummary.receivableCollectionCount++;
@@ -201,6 +201,9 @@ export class GymDailyCloseService {
 
         let matchedAmount = 0;
         for (const e of dayEntries) {
+          const entryType = String(e['type'] ?? 'income').toLowerCase();
+          const entryMethod = normalizePaymentMethod(String(e['paymentMethod'] ?? 'cash'));
+          if (entryType === 'expense' || entryMethod !== 'posCard') continue;
           if (e['bankId'] === bankId || e['bankName'] === bankName) {
             matchedAmount += Number(e['amount'] || 0);
           }

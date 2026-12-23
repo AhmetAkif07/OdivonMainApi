@@ -13,6 +13,14 @@ import { PackagesRepository } from '../packages/packages.repository';
 import { GymStore } from '../shared/gym-store';
 import { applyPackage } from '../shared/membership';
 import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
+import {
+  allocateReceiptDiscount,
+  calculateSaleLineFinancials,
+  CategorySupplementMeta,
+  istanbulPeriodKey,
+  resolveProductIsSupplement,
+  roundMoney,
+} from './commerce-commission.math';
 
 type Doc = BaseDocument & Record<string, unknown>;
 
@@ -296,6 +304,183 @@ export class GymCommerceService implements OnModuleDestroy {
     });
   }
 
+  private async resolvePaymentBank(
+    method: string,
+    requestedBankId?: string | null,
+    requestedBankName?: string | null,
+  ): Promise<{ bankId: string | null; bankName: string | null }> {
+    const cleanId = requestedBankId?.trim() || null;
+    const cleanName = requestedBankName?.trim() || null;
+    const isCard = method === 'card' || method === 'credit_card' || method === 'pos';
+
+    if (!isCard) {
+      if (!cleanId) {
+        return { bankId: null, bankName: cleanName };
+      }
+    }
+
+    // Load banks only when store.list is available (unit test mocks may omit it).
+    const canList = typeof (this.store as { list?: unknown }).list === 'function';
+    const banks: Doc[] = canList ? await this.store.list<Doc>(TENANT_COLLECTION.gymBanks).catch(() => []) : [];
+    const activePosBanks = banks.filter((b) => b['status'] !== 'inactive' && b['hasPos'] !== false);
+
+    if (cleanId) {
+      const matched = banks.find((b) => b.id === cleanId);
+      if (matched) {
+        if (matched['status'] === 'inactive') {
+          throw new AppException(ErrorCode.VALIDATION_ERROR, 'Seçilen banka/POS hesabı pasif durumda.');
+        }
+        return {
+          bankId: matched.id,
+          bankName: String(matched['bankName'] || cleanName || 'Banka'),
+        };
+      }
+      if (banks.length > 0) {
+        throw new AppException(ErrorCode.VALIDATION_ERROR, 'Seçilen banka/POS hesabı bulunamadı.');
+      }
+      return { bankId: cleanId, bankName: cleanName };
+    }
+
+    if (isCard && activePosBanks.length > 0) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Kredi kartı satışında banka/POS seçimi zorunludur.');
+    }
+
+    return { bankId: null, bankName: cleanName };
+  }
+
+  private async resolveSellerStaff(
+    sellerStaffId?: string | null,
+    fallbackName?: string | null,
+  ): Promise<{ staffId: string; staffName: string } | null> {
+    const cleanId = sellerStaffId?.trim() || '';
+    if (!cleanId) return null;
+
+    if (typeof (this.store as { getOrThrow?: unknown }).getOrThrow === 'function') {
+      const staff = (await this.store
+        .getOrThrow<Doc>(TENANT_COLLECTION.gymStaff, cleanId, ErrorCode.GYM_STAFF_NOT_FOUND, 'Staff not found')
+        .catch(() => null)) as Doc | null;
+      if (staff) {
+        return {
+          staffId: staff.id,
+          staffName: String(staff['displayName'] || fallbackName || 'Antrenör'),
+        };
+      }
+    }
+
+    if (typeof (this.store as { list?: unknown }).list === 'function') {
+      const allStaff = await this.store.list<Doc>(TENANT_COLLECTION.gymStaff).catch(() => []);
+      if (allStaff.length > 0) {
+        const matched = allStaff.find((s) => s.id === cleanId || s['userId'] === cleanId);
+        if (!matched) {
+          throw new AppException(ErrorCode.VALIDATION_ERROR, 'Seçilen satan hoca/personel bulunamadı.');
+        }
+        return {
+          staffId: matched.id,
+          staffName: String(matched['displayName'] || fallbackName || 'Antrenör'),
+        };
+      }
+    }
+
+    return { staffId: cleanId, staffName: fallbackName?.trim() || 'Antrenör' };
+  }
+
+  private async loadShopCategories(): Promise<CategorySupplementMeta[]> {
+    if (typeof (this.store as { list?: unknown }).list !== 'function') return [];
+    const docs = await this.store.list<Doc>(TENANT_COLLECTION.gymShopCategories).catch(() => []);
+    return docs.map((d) => ({
+      id: d.id,
+      key: typeof d['key'] === 'string' ? d['key'] : undefined,
+      name: typeof d['name'] === 'string' ? d['name'] : undefined,
+      isSupplement: typeof d['isSupplement'] === 'boolean' ? d['isSupplement'] : undefined,
+    }));
+  }
+
+  private async createSupplementCommission(params: {
+    seller: { staffId: string; staffName: string };
+    saleId: string;
+    productId: string;
+    productName: string;
+    quantity: number;
+    saleAmount: number;
+    costAmount: number;
+    profitAmount: number;
+    commissionRate: number;
+    commissionAmount: number;
+    saleDate: string;
+    branchId?: string | null;
+  }): Promise<Doc> {
+    return (await this.store.create(TENANT_COLLECTION.gymStaffCommissions, {
+      staffId: params.seller.staffId,
+      staffName: params.seller.staffName,
+      sourceType: 'supplement-sale',
+      saleId: params.saleId,
+      productId: params.productId,
+      productName: params.productName,
+      quantity: params.quantity,
+      saleAmount: params.saleAmount,
+      costAmount: params.costAmount,
+      profitAmount: params.profitAmount,
+      commissionRate: params.commissionRate,
+      commissionAmount: params.commissionAmount,
+      saleDate: params.saleDate,
+      periodKey: istanbulPeriodKey(params.saleDate),
+      status: 'pending',
+      paidAt: null,
+      payoutEntryId: null,
+      branchId: params.branchId ?? null,
+    })) as Doc;
+  }
+
+  private async reverseSaleCommissions(saleId: string, reason: string): Promise<void> {
+    if (typeof (this.store as { list?: unknown }).list !== 'function') return;
+    const all = await this.store.list<Doc>(TENANT_COLLECTION.gymStaffCommissions).catch(() => []);
+    const related = all.filter(
+      (c) => c['saleId'] === saleId && c['sourceType'] === 'supplement-sale' && c['status'] !== 'cancelled',
+    );
+    const nowIso = new Date().toISOString();
+    for (const comm of related) {
+      if (comm['status'] === 'pending') {
+        await this.store.save(TENANT_COLLECTION.gymStaffCommissions, {
+          ...comm,
+          status: 'cancelled',
+          cancelledAt: nowIso,
+          cancelReason: reason,
+        } as Doc);
+      } else if (comm['status'] === 'paid') {
+        const alreadyAdjusted = all.some(
+          (other) => other['sourceType'] === 'supplement-refund-adjustment' && other['originalCommissionId'] === comm.id,
+        );
+        if (!alreadyAdjusted) {
+          const originalAmount = Math.abs(Number(comm['commissionAmount'] ?? 0));
+          if (originalAmount > 0) {
+            await this.store.create(TENANT_COLLECTION.gymStaffCommissions, {
+              staffId: comm['staffId'],
+              staffName: comm['staffName'],
+              sourceType: 'supplement-refund-adjustment',
+              originalCommissionId: comm.id,
+              saleId,
+              productId: comm['productId'],
+              productName: `İade Mahsubu: ${String(comm['productName'] ?? 'Supplement')}`,
+              quantity: comm['quantity'] ?? 1,
+              saleAmount: -Math.abs(Number(comm['saleAmount'] ?? 0)),
+              costAmount: -Math.abs(Number(comm['costAmount'] ?? 0)),
+              profitAmount: -Math.abs(Number(comm['profitAmount'] ?? 0)),
+              commissionRate: Number(comm['commissionRate'] ?? 50),
+              commissionAmount: -originalAmount,
+              saleDate: nowIso,
+              periodKey: istanbulPeriodKey(nowIso),
+              status: 'pending',
+              paidAt: null,
+              payoutEntryId: null,
+              cancelReason: reason,
+              branchId: comm['branchId'] ?? null,
+            });
+          }
+        }
+      }
+    }
+  }
+
   async checkout(dto: GymRecordDto) {
     const lines = (Array.isArray(dto.items) && dto.items.length
       ? dto.items
@@ -315,8 +500,22 @@ export class GymCommerceService implements OnModuleDestroy {
       isPackageIncluded?: boolean;
     }>;
     const method = dto.paymentMethod ?? 'cash';
-    const sales: Doc[] = [];
-    let grandTotal = 0;
+    const bank = await this.resolvePaymentBank(method, dto.bankId, dto.bankName);
+    const seller = await this.resolveSellerStaff(dto.sellerStaffId ?? dto.trainerId, dto.sellerStaffName ?? dto.trainerName);
+    const categories = await this.loadShopCategories();
+
+    // Load & validate products up front so stock errors fail before mutating anything and discount can be allocated.
+    const preparedLines: Array<{
+      productId: string;
+      product: Doc;
+      productName: string;
+      quantity: number;
+      unitPrice: number;
+      isPackageIncluded: boolean;
+      grossTotal: number;
+      isSupplement: boolean;
+    }> = [];
+
     for (const line of lines) {
       const productId = String(line.productId || dto.productId || '');
       const product = (await this.store.getOrThrow(
@@ -330,29 +529,100 @@ export class GymCommerceService implements OnModuleDestroy {
       if (stock < quantity) {
         throw new AppException(ErrorCode.STOCK_INSUFFICIENT, 'Insufficient stock');
       }
-      const unitPrice = line.isPackageIncluded ? 0 : (line.unitPrice ?? Number(product['price'] ?? 0));
-      const lineTotal = unitPrice * quantity;
-      grandTotal += lineTotal;
-      await this.store.save(TENANT_COLLECTION.gymShopProducts, {
-        ...product,
-        stock: stock - quantity,
-      } as Doc);
-      const sale = (await this.store.create(TENANT_COLLECTION.gymShopSales, {
-        userId: dto.userId ?? null,
+      const isPackageIncluded = Boolean(line.isPackageIncluded);
+      const unitPrice = isPackageIncluded ? 0 : (line.unitPrice ?? Number(product['price'] ?? 0));
+      const grossTotal = roundMoney(unitPrice * quantity);
+      const isSupplement = resolveProductIsSupplement(
+        {
+          category: typeof product['category'] === 'string' ? product['category'] : null,
+          isSupplement: typeof product['isSupplement'] === 'boolean' ? product['isSupplement'] : null,
+        },
+        categories,
+      );
+      preparedLines.push({
         productId,
-        productName: line.productName || product['name'],
+        product,
+        productName: String(line.productName || product['name'] || 'Ürün'),
         quantity,
         unitPrice,
-        totalAmount: lineTotal,
+        isPackageIncluded,
+        grossTotal,
+        isSupplement,
+      });
+    }
+
+    const lineDiscounts = allocateReceiptDiscount(
+      preparedLines.map((l) => l.grossTotal),
+      Number(dto.discount ?? 0),
+    );
+    const saleDate = new Date().toISOString();
+    const sales: Doc[] = [];
+    let grandTotal = 0;
+
+    for (let i = 0; i < preparedLines.length; i++) {
+      const item = preparedLines[i];
+      const stock = Number(item.product['stock'] ?? 0);
+      const calc = calculateSaleLineFinancials({
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        unitCost: Number(item.product['cost'] ?? 0),
+        isPackageIncluded: item.isPackageIncluded,
+        isSupplement: item.isSupplement,
+        hasSeller: Boolean(seller),
+        lineDiscount: lineDiscounts[i],
+      });
+      grandTotal += item.grossTotal;
+
+      await this.store.save(TENANT_COLLECTION.gymShopProducts, {
+        ...item.product,
+        stock: stock - item.quantity,
+      } as Doc);
+
+      const sale = (await this.store.create(TENANT_COLLECTION.gymShopSales, {
+        userId: dto.userId ?? null,
+        productId: item.productId,
+        productName: item.productName,
+        category: item.product['category'] ?? null,
+        isSupplement: item.isSupplement,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        unitCost: calc.unitCost,
+        totalCost: calc.totalCost,
+        totalAmount: calc.netTotal,
+        profit: calc.profit,
         paymentMethod: method,
-        discount: 0,
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        sellerStaffId: seller?.staffId ?? null,
+        sellerStaffName: seller?.staffName ?? null,
+        commissionRate: calc.commissionRate,
+        commissionAmount: calc.commissionAmount,
+        discount: calc.lineDiscount,
         notes: dto.notes ?? '',
-        saleDate: new Date().toISOString(),
+        saleDate,
         status: 'completed',
       })) as Doc;
       sales.push(sale);
+
+      if (seller && item.isSupplement && calc.commissionAmount > 0) {
+        await this.createSupplementCommission({
+          seller,
+          saleId: sale.id,
+          productId: item.productId,
+          productName: item.productName,
+          quantity: item.quantity,
+          saleAmount: calc.netTotal,
+          costAmount: calc.totalCost,
+          profitAmount: calc.profit,
+          commissionRate: calc.commissionRate,
+          commissionAmount: calc.commissionAmount,
+          saleDate,
+          branchId: dto.branchId ?? null,
+        });
+      }
     }
-    const totalAmount = Math.max(0, (dto.totalAmount ?? grandTotal) - (dto.discount ?? 0));
+
+    const totalAmount = Math.max(0, roundMoney((dto.totalAmount ?? grandTotal) - (dto.discount ?? 0)));
     if (method === 'wallet' && dto.userId && totalAmount > 0) {
       await this.adjustWallet({
         userId: dto.userId,
@@ -375,7 +645,11 @@ export class GymCommerceService implements OnModuleDestroy {
         referenceId: sales[0]?.id,
         referenceType: 'product-sale',
         paymentMethod: method,
-        entryDate: new Date().toISOString(),
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        sellerStaffId: seller?.staffId ?? null,
+        sellerStaffName: seller?.staffName ?? null,
+        entryDate: saleDate,
         // Product breakdown of the receipt (panel: AccountingEntry.items).
         items: sales.map((sale) => ({
           productId: sale['productId'],
@@ -418,6 +692,7 @@ export class GymCommerceService implements OnModuleDestroy {
         referenceType: 'product',
       });
     }
+    await this.reverseSaleCommissions(id, 'sale-refunded');
     return this.store.update(TENANT_COLLECTION.gymShopSales, id, ErrorCode.GYM_SALE_NOT_FOUND, 'Sale not found', {
       status: 'refunded',
     });
@@ -501,11 +776,14 @@ export class GymCommerceService implements OnModuleDestroy {
     }
 
     const totalAmount = dto.totalAmount != null ? Number(dto.totalAmount) : computedTotal;
+    const seller = await this.resolveSellerStaff(dto.sellerStaffId ?? dto.trainerId, dto.sellerStaffName ?? dto.trainerName);
 
     const record = (await this.store.create(TENANT_COLLECTION.gymExitPayments, {
       note: String((dto as any).note || dto.notes || 'Çıkışta Ödeyecek Misafir'),
       customerName: String((dto as any).customerName || dto.displayName || 'Misafir / Anonim'),
       userId: dto.userId ? String(dto.userId) : null,
+      sellerStaffId: seller?.staffId ?? null,
+      sellerStaffName: seller?.staffName ?? null,
       items,
       totalAmount,
       status: 'open',
@@ -535,6 +813,11 @@ export class GymCommerceService implements OnModuleDestroy {
     if ((dto as any).customerName !== undefined) updates['customerName'] = (dto as any).customerName;
     if (dto.totalAmount !== undefined) updates['totalAmount'] = Number(dto.totalAmount);
     if (dto.userId !== undefined) updates['userId'] = dto.userId;
+    if (dto.sellerStaffId !== undefined) {
+      const seller = await this.resolveSellerStaff(dto.sellerStaffId, dto.sellerStaffName);
+      updates['sellerStaffId'] = seller?.staffId ?? null;
+      updates['sellerStaffName'] = seller?.staffName ?? null;
+    }
 
     return this.store.update(
       TENANT_COLLECTION.gymExitPayments,
@@ -558,6 +841,18 @@ export class GymCommerceService implements OnModuleDestroy {
     }
 
     const method = String(dto.paymentMethod || 'cash');
+    const bank = await this.resolvePaymentBank(method, dto.bankId, dto.bankName);
+    const requestedSellerId =
+      dto.sellerStaffId !== undefined
+        ? dto.sellerStaffId
+        : (typeof tab['sellerStaffId'] === 'string' ? tab['sellerStaffId'] : null);
+    const requestedSellerName =
+      dto.sellerStaffName !== undefined
+        ? dto.sellerStaffName
+        : (typeof tab['sellerStaffName'] === 'string' ? tab['sellerStaffName'] : null);
+    const seller = await this.resolveSellerStaff(requestedSellerId, requestedSellerName);
+    const categories = await this.loadShopCategories();
+
     const totalAmount = Number(dto.totalAmount ?? tab['totalAmount'] ?? 0);
     const userId = dto.userId ? String(dto.userId) : (tab['userId'] ? String(tab['userId']) : null);
     const items = (Array.isArray(tab['items']) ? tab['items'] : []) as Array<{
@@ -568,23 +863,89 @@ export class GymCommerceService implements OnModuleDestroy {
       totalAmount: number;
     }>;
 
+    const grossTotal = roundMoney(items.reduce((sum, i) => sum + Number(i.totalAmount ?? i.unitPrice * i.quantity), 0));
+    const implicitDiscount = Math.max(0, roundMoney(grossTotal - totalAmount));
+    const lineDiscounts = allocateReceiptDiscount(
+      items.map((i) => Number(i.totalAmount ?? i.unitPrice * i.quantity)),
+      implicitDiscount,
+    );
+    const saleDate = new Date().toISOString();
+
     // Create completed shop sale
     const sales: Doc[] = [];
-    for (const item of items) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      let product: Doc | null = null;
+      if (item.productId && typeof (this.store as { getOrThrow?: unknown }).getOrThrow === 'function') {
+        product = (await this.store
+          .getOrThrow<Doc>(
+            TENANT_COLLECTION.gymShopProducts,
+            item.productId,
+            ErrorCode.GYM_PRODUCT_NOT_FOUND,
+            'Product not found',
+          )
+          .catch(() => null)) as Doc | null;
+      }
+      const isSupplement = product
+        ? resolveProductIsSupplement(
+            {
+              category: typeof product['category'] === 'string' ? product['category'] : null,
+              isSupplement: typeof product['isSupplement'] === 'boolean' ? product['isSupplement'] : null,
+            },
+            categories,
+          )
+        : false;
+      const calc = calculateSaleLineFinancials({
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        unitCost: Number(product?.['cost'] ?? 0),
+        isSupplement,
+        hasSeller: Boolean(seller),
+        lineDiscount: lineDiscounts[i],
+      });
+
       const sale = (await this.store.create(TENANT_COLLECTION.gymShopSales, {
         userId,
         productId: item.productId || '',
         productName: item.productName,
+        category: product?.['category'] ?? null,
+        isSupplement,
         quantity: item.quantity,
         unitPrice: item.unitPrice,
-        totalAmount: item.totalAmount,
+        unitCost: calc.unitCost,
+        totalCost: calc.totalCost,
+        totalAmount: calc.netTotal,
+        profit: calc.profit,
         paymentMethod: method,
-        discount: 0,
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        sellerStaffId: seller?.staffId ?? null,
+        sellerStaffName: seller?.staffName ?? null,
+        commissionRate: calc.commissionRate,
+        commissionAmount: calc.commissionAmount,
+        discount: calc.lineDiscount,
         notes: `Çıkışta Tahsilat Fişi: ${tab['note'] || ''}`,
-        saleDate: new Date().toISOString(),
+        saleDate,
         status: 'completed',
       })) as Doc;
       sales.push(sale);
+
+      if (seller && isSupplement && calc.commissionAmount > 0) {
+        await this.createSupplementCommission({
+          seller,
+          saleId: sale.id,
+          productId: item.productId || '',
+          productName: item.productName,
+          quantity: item.quantity,
+          saleAmount: calc.netTotal,
+          costAmount: calc.totalCost,
+          profitAmount: calc.profit,
+          commissionRate: calc.commissionRate,
+          commissionAmount: calc.commissionAmount,
+          saleDate,
+          branchId: dto.branchId ?? null,
+        });
+      }
     }
 
     // Debit wallet if payment method is wallet
@@ -611,7 +972,11 @@ export class GymCommerceService implements OnModuleDestroy {
         referenceId: String(tab['id'] || ''),
         referenceType: 'exit-payment-sale',
         paymentMethod: method,
-        entryDate: new Date().toISOString(),
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        sellerStaffId: seller?.staffId ?? null,
+        sellerStaffName: seller?.staffName ?? null,
+        entryDate: saleDate,
         items: items.map((i) => ({
           productId: i.productId,
           productName: i.productName,
@@ -630,11 +995,15 @@ export class GymCommerceService implements OnModuleDestroy {
       'Exit payment not found',
       {
         status: 'collected',
-        collectedAt: new Date().toISOString(),
+        collectedAt: saleDate,
         paymentMethod: method,
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        sellerStaffId: seller?.staffId ?? null,
+        sellerStaffName: seller?.staffName ?? null,
         collectedAmount: totalAmount,
         userId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: saleDate,
       },
     );
 
@@ -699,8 +1068,196 @@ export class GymCommerceService implements OnModuleDestroy {
     );
   }
 
-  removeSale(id: string) {
+  async removeSale(id: string) {
+    await this.reverseSaleCommissions(id, 'sale-deleted');
     return this.store.softDelete(TENANT_COLLECTION.gymShopSales, id, ErrorCode.GYM_SALE_NOT_FOUND, 'Sale not found');
+  }
+
+  async listStaffCommissions(filters: { period?: string; staffId?: string; status?: string }) {
+    const period = filters.period?.trim() || istanbulPeriodKey();
+    const allCommissions = await this.store.list<Doc>(TENANT_COLLECTION.gymStaffCommissions);
+    const items = allCommissions
+      .filter((item) => {
+        if (period !== 'all' && String(item['periodKey'] || '') !== period) return false;
+        if (filters.staffId && String(item['staffId'] || '') !== filters.staffId) return false;
+        if (filters.status && String(item['status'] || '') !== filters.status) return false;
+        return true;
+      })
+      .sort((a, b) => String(b['saleDate'] || b['createdAt'] || '').localeCompare(String(a['saleDate'] || a['createdAt'] || '')));
+
+    // Load staff-payroll accounting entries for this period so salary payout status persists across refreshes.
+    const payrollEntries = (await this.store.list<Doc>(TENANT_COLLECTION.gymAccountingEntries)).filter(
+      (e) =>
+        e['referenceType'] === 'staff-payroll' &&
+        (period === 'all' || String(e['periodKey'] || '') === period) &&
+        (!filters.staffId || String(e['staffId'] || '') === filters.staffId),
+    );
+
+    const summaries: Record<
+      string,
+      {
+        staffId: string;
+        staffName: string;
+        saleCount: number;
+        totalSaleAmount: number;
+        totalCostAmount: number;
+        totalProfitAmount: number;
+        pendingCommission: number;
+        paidCommission: number;
+        cancelledCommission: number;
+        salaryPaidAmount: number;
+        totalPaidAmount: number;
+        lastPaidAt: string | null;
+      }
+    > = {};
+
+    const ensureSummary = (staffId: string, staffName: string) => {
+      if (!summaries[staffId]) {
+        summaries[staffId] = {
+          staffId,
+          staffName,
+          saleCount: 0,
+          totalSaleAmount: 0,
+          totalCostAmount: 0,
+          totalProfitAmount: 0,
+          pendingCommission: 0,
+          paidCommission: 0,
+          cancelledCommission: 0,
+          salaryPaidAmount: 0,
+          totalPaidAmount: 0,
+          lastPaidAt: null,
+        };
+      }
+      return summaries[staffId];
+    };
+
+    for (const item of items) {
+      const sid = String(item['staffId'] || '');
+      if (!sid) continue;
+      const summary = ensureSummary(sid, String(item['staffName'] || 'Antrenör'));
+      const amount = Number(item['commissionAmount'] ?? 0);
+      const status = String(item['status'] || 'pending');
+      if (status === 'cancelled') {
+        summary.cancelledCommission = roundMoney(summary.cancelledCommission + amount);
+        continue;
+      }
+      if (item['sourceType'] === 'supplement-sale') {
+        summary.saleCount += 1;
+      }
+      summary.totalSaleAmount = roundMoney(summary.totalSaleAmount + Number(item['saleAmount'] ?? 0));
+      summary.totalCostAmount = roundMoney(summary.totalCostAmount + Number(item['costAmount'] ?? 0));
+      summary.totalProfitAmount = roundMoney(summary.totalProfitAmount + Number(item['profitAmount'] ?? 0));
+      if (status === 'paid') {
+        summary.paidCommission = roundMoney(summary.paidCommission + amount);
+      } else {
+        summary.pendingCommission = roundMoney(summary.pendingCommission + amount);
+      }
+    }
+
+    for (const entry of payrollEntries) {
+      const sid = String(entry['staffId'] || '');
+      if (!sid) continue;
+      const summary = ensureSummary(sid, String(entry['staffName'] || 'Personel'));
+      summary.salaryPaidAmount = roundMoney(summary.salaryPaidAmount + Number(entry['salaryAmount'] ?? 0));
+      summary.totalPaidAmount = roundMoney(summary.totalPaidAmount + Number(entry['amount'] ?? 0));
+      const paidDate = String(entry['entryDate'] || entry['createdAt'] || '');
+      if (paidDate && (!summary.lastPaidAt || paidDate > summary.lastPaidAt)) {
+        summary.lastPaidAt = paidDate;
+      }
+    }
+
+    return {
+      period,
+      items,
+      summaries: Object.values(summaries),
+    };
+  }
+
+  async payoutStaffCommissions(
+    staffId: string,
+    dto: {
+      period?: string;
+      salaryAmount?: number;
+      paymentMethod?: 'transfer' | 'cash' | 'card';
+      bankId?: string | null;
+      bankName?: string | null;
+      notes?: string;
+    },
+  ) {
+    const staff = (await this.store.getOrThrow(
+      TENANT_COLLECTION.gymStaff,
+      staffId,
+      ErrorCode.GYM_STAFF_NOT_FOUND,
+      'Staff not found',
+    )) as Doc;
+    const period = dto.period?.trim() || istanbulPeriodKey();
+    const method = dto.paymentMethod ?? 'transfer';
+    const bank = await this.resolvePaymentBank(method, dto.bankId, dto.bankName);
+
+    const allCommissions = await this.store.list<Doc>(TENANT_COLLECTION.gymStaffCommissions);
+    const pending = allCommissions.filter(
+      (c) => String(c['staffId']) === staffId && String(c['periodKey']) === period && c['status'] === 'pending',
+    );
+    const pendingCommissionTotal = roundMoney(pending.reduce((sum, c) => sum + Number(c['commissionAmount'] ?? 0), 0));
+    const salaryAmount = Math.max(0, roundMoney(Number(dto.salaryAmount ?? 0)));
+    const payoutTotal = roundMoney(salaryAmount + pendingCommissionTotal);
+
+    if (payoutTotal <= 0 && pending.length === 0) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Ödenecek maaş veya bekleyen supplement hakedişi bulunmuyor.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const staffName = String(staff['displayName'] || 'Personel');
+    const staffTitle = String(staff['title'] || '');
+    let entry: Doc | null = null;
+
+    if (payoutTotal > 0) {
+      const parts: string[] = [];
+      if (salaryAmount > 0) parts.push(`Maaş ₺${salaryAmount.toLocaleString('tr-TR')}`);
+      if (pendingCommissionTotal !== 0) parts.push(`Supplement Primi ₺${pendingCommissionTotal.toLocaleString('tr-TR')}`);
+      const detail = parts.join(' + ');
+      entry = (await this.store.create(TENANT_COLLECTION.gymAccountingEntries, {
+        type: 'expense',
+        category: 'Personel Maaş & Prim',
+        amount: payoutTotal,
+        description:
+          dto.notes?.trim() ||
+          `${staffName}${staffTitle ? ` (${staffTitle})` : ''} - ${period} Hak Ediş Ödemesi${detail ? ` (${detail})` : ''}`,
+        paymentMethod: method,
+        bankId: bank.bankId,
+        bankName: bank.bankName,
+        staffId,
+        staffName,
+        periodKey: period,
+        salaryAmount,
+        commissionAmount: pendingCommissionTotal,
+        commissionIds: pending.map((c) => c.id),
+        referenceId: staffId,
+        referenceType: 'staff-payroll',
+        entryDate: nowIso,
+      })) as Doc;
+    }
+
+    for (const comm of pending) {
+      await this.store.save(TENANT_COLLECTION.gymStaffCommissions, {
+        ...comm,
+        status: 'paid',
+        paidAt: nowIso,
+        payoutEntryId: entry?.id ?? null,
+      } as Doc);
+    }
+
+    return {
+      staffId,
+      staffName,
+      period,
+      salaryAmount,
+      commissionAmount: pendingCommissionTotal,
+      totalPaid: payoutTotal,
+      paidCommissionCount: pending.length,
+      payoutEntryId: entry?.id ?? null,
+      paidAt: nowIso,
+    };
   }
 
   listSupplierCategories(query: GymListQueryDto) {

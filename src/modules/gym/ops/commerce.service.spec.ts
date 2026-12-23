@@ -169,3 +169,141 @@ describe('GymCommerceService accounting totals', () => {
     expect(query.get).not.toHaveBeenCalled();
   });
 });
+
+describe('GymCommerceService bank selection and supplement commissions', () => {
+  function createHarness() {
+    const db: Record<string, Record<string, Record<string, unknown>>> = {
+      gymShopProducts: {
+        whey: { id: 'whey', name: 'Whey Protein', category: 'protein', price: 1500, cost: 900, stock: 10 },
+        water: { id: 'water', name: 'Su', category: 'drink', price: 20, cost: 5, stock: 50 },
+      },
+      gymShopCategories: {
+        cat1: { id: 'cat1', key: 'protein', name: 'Protein & Tozlar', isSupplement: true },
+        cat2: { id: 'cat2', key: 'drink', name: 'İçecek & Su', isSupplement: false },
+      },
+      gymBanks: {
+        b1: { id: 'b1', bankName: 'Garanti BBVA', hasPos: true, status: 'active' },
+        b2: { id: 'b2', bankName: 'Pasif Banka', hasPos: true, status: 'inactive' },
+      },
+      gymStaff: {
+        coach1: { id: 'coach1', displayName: 'Ahmet Hoca', role: 'trainer', monthlySalary: 20000 },
+      },
+      gymShopSales: {},
+      gymAccountingEntries: {},
+      gymStaffCommissions: {},
+      gymExitPayments: {},
+    };
+    let seq = 1;
+    const store = {
+      userId: jest.fn(() => 'cashier-1'),
+      list: jest.fn(async (col: string) => Object.values(db[col] ?? {})),
+      get: jest.fn(async (col: string, id: string) => db[col]?.[id] ?? null),
+      getOrThrow: jest.fn(async (col: string, id: string, code: string) => {
+        const found = db[col]?.[id];
+        if (!found) throw new AppException(code as ErrorCode, 'not found');
+        return found;
+      }),
+      create: jest.fn(async (col: string, fields: Record<string, unknown>) => {
+        const id = `${col}-${seq++}`;
+        const doc = { id, ...fields };
+        db[col] ??= {};
+        db[col][id] = doc;
+        return doc;
+      }),
+      save: jest.fn(async (col: string, doc: Record<string, unknown>) => {
+        db[col] ??= {};
+        db[col][String(doc['id'])] = doc;
+        return doc;
+      }),
+      update: jest.fn(async (col: string, id: string, code: string, _msg: string, patch: Record<string, unknown>) => {
+        const found = db[col]?.[id];
+        if (!found) throw new AppException(code as ErrorCode, 'not found');
+        const next = { ...found, ...patch };
+        db[col][id] = next;
+        return next;
+      }),
+      softDelete: jest.fn(async (col: string, id: string) => {
+        delete db[col]?.[id];
+        return { id, deleted: true };
+      }),
+    };
+    const service = new GymCommerceService(store as never, {} as never, {} as never, {} as never);
+    return { db, store, service };
+  }
+
+  it('requires bank selection for card sales when active POS banks exist and persists bankId/bankName', async () => {
+    const { db, service } = createHarness();
+    await expect(
+      service.checkout({ paymentMethod: 'card', items: [{ productId: 'water', quantity: 1 }] }),
+    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+
+    await expect(
+      service.checkout({ paymentMethod: 'card', bankId: 'b2', items: [{ productId: 'water', quantity: 1 }] }),
+    ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_ERROR });
+
+    await service.checkout({ paymentMethod: 'card', bankId: 'b1', items: [{ productId: 'water', quantity: 2 }] });
+    const sale = Object.values(db['gymShopSales'])[0];
+    const entry = Object.values(db['gymAccountingEntries'])[0];
+    expect(sale).toMatchObject({ paymentMethod: 'card', bankId: 'b1', bankName: 'Garanti BBVA' });
+    expect(entry).toMatchObject({ paymentMethod: 'card', bankId: 'b1', bankName: 'Garanti BBVA', amount: 40 });
+  });
+
+  it('accrues 50% of profit for supplement sales sold by a trainer, ignores non-supplements, and reverses on refund', async () => {
+    const { db, service } = createHarness();
+    await service.checkout({
+      paymentMethod: 'card',
+      bankId: 'b1',
+      sellerStaffId: 'coach1',
+      items: [
+        { productId: 'whey', quantity: 2 }, // rev 3000, cost 1800, profit 1200 -> 50% = 600
+        { productId: 'water', quantity: 1 }, // non-supplement -> 0
+      ],
+    });
+
+    const commissions = Object.values(db['gymStaffCommissions']);
+    expect(commissions).toHaveLength(1);
+    expect(commissions[0]).toMatchObject({
+      staffId: 'coach1',
+      staffName: 'Ahmet Hoca',
+      sourceType: 'supplement-sale',
+      saleAmount: 3000,
+      costAmount: 1800,
+      profitAmount: 1200,
+      commissionRate: 50,
+      commissionAmount: 600,
+      status: 'pending',
+    });
+
+    // Refund while pending cancels the commission.
+    const wheySale = Object.values(db['gymShopSales']).find((s) => s['productId'] === 'whey')!;
+    await service.refundSale(String(wheySale['id']));
+    expect(db['gymStaffCommissions'][String(commissions[0]['id'])]).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('creates a negative adjustment when refunding an already-paid supplement commission and supports payout', async () => {
+    const { db, service } = createHarness();
+    await service.checkout({
+      paymentMethod: 'cash',
+      sellerStaffId: 'coach1',
+      items: [{ productId: 'whey', quantity: 1 }], // profit 600 -> commission 300
+    });
+    const sale = Object.values(db['gymShopSales'])[0];
+    const comm = Object.values(db['gymStaffCommissions'])[0];
+    const period = String(comm['periodKey']);
+
+    const payout = await service.payoutStaffCommissions('coach1', {
+      period,
+      salaryAmount: 20000,
+      paymentMethod: 'transfer',
+    });
+    expect(payout).toMatchObject({ salaryAmount: 20000, commissionAmount: 300, totalPaid: 20300, paidCommissionCount: 1 });
+    expect(db['gymStaffCommissions'][String(comm['id'])]['status']).toBe('paid');
+
+    await service.refundSale(String(sale['id']));
+    const adjustments = Object.values(db['gymStaffCommissions']).filter(
+      (c) => c['sourceType'] === 'supplement-refund-adjustment',
+    );
+    expect(adjustments).toHaveLength(1);
+    expect(adjustments[0]).toMatchObject({ staffId: 'coach1', commissionAmount: -300, status: 'pending' });
+  });
+});

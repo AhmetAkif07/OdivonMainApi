@@ -934,6 +934,30 @@ export class GymRecordDto {
   pdfUrl?: string;
 
   @IsOptional()
+  @IsString()
+  gateId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  bankId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  bankName?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isSupplement?: boolean | null;
+
+  @IsOptional()
+  @IsString()
+  sellerStaffId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  sellerStaffName?: string | null;
+
+  @IsOptional()
   @Transform(({ value }) => value)
   @Allow()
   extras?: unknown;

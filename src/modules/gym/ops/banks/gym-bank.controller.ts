@@ -31,7 +31,7 @@ export class GymBankController {
 
   @Get()
   @ApiOperation({ summary: 'Anlaşmalı bankalar ve POS cihazları listesi' })
-  @RequirePermission('accounting', 'view')
+  @RequirePermission('shop', 'view')
   list() {
     return this.bankService.list();
   }

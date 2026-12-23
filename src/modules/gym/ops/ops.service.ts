@@ -88,13 +88,45 @@ export class GymOpsService {
   }
 
   async createAccessLog(dto: GymRecordDto) {
-    const cardNo = dto.card?.trim() || dto.rfidCardNumber?.trim() || null;
+    const userId = dto.userId?.trim() || null;
+    let userName = dto.userName?.trim() || '';
+    let userPhoto = dto.userPhoto ?? null;
+    let deviceUserId = dto.deviceUserId?.trim() || null;
+    let cardNo = dto.card?.trim() || dto.rfidCardNumber?.trim() || null;
+
+    if (userId && (!userName || !deviceUserId)) {
+      try {
+        const member = await this.members.getByIdOrThrow(userId);
+        if (!userName) userName = member.displayName || 'Üye';
+        if (!userPhoto) userPhoto = member.photoURL ?? null;
+        if (!deviceUserId && member.memberNumber) deviceUserId = String(member.memberNumber);
+        if (!cardNo && member.rfidCardNumber) cardNo = member.rfidCardNumber.trim() || null;
+      } catch {
+        // Member may not exist if logging with an external ID; fall back to dto fields.
+      }
+    }
+
+    if (!userId && !userName) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Kartsız manuel geçiş için üye veya ziyaretçi adı zorunludur.');
+    }
+
+    const nowIso = new Date().toISOString();
     const log = await this.store.createAccessLog<Doc>({
       ...dto,
+      userId,
+      userName: userName || 'Misafir',
+      userPhoto,
+      deviceUserId,
+      gateId: dto.gateId?.trim() || null,
+      gateName: dto.gateName?.trim() || 'Resepsiyon (Manuel)',
+      direction: dto.direction || 'in',
+      method: dto.method || 'manual',
+      status: dto.status || 'granted',
+      source: dto.source || 'panel',
       card: cardNo,
       rfidCardNumber: cardNo,
-      timestamp: dto.timestamp || new Date().toISOString(),
-      createdAt: new Date().toISOString(),
+      timestamp: dto.timestamp || nowIso,
+      createdAt: nowIso,
     });
     this.trackPresence(log);
     return log;

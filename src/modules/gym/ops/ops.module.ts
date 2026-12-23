@@ -3,6 +3,7 @@ import { GymDailyCloseController } from './daily-close/daily-close.controller';
 import { GymDailyCloseService } from './daily-close/daily-close.service';
 import { GymBankController } from './banks/gym-bank.controller';
 import { GymBankService } from './banks/gym-bank.service';
+import { GymCommissionsController } from './commissions.controller';
 import { Module } from '@nestjs/common';
 import { GymAccessModule } from '../access/access.module';
 import { GymMembersModule } from '../members/members.module';
@@ -62,6 +63,7 @@ import { GymStockService } from './stock/stock.service';
     GymAccountingController,
     GymDailyCloseController,
     GymBankController,
+    GymCommissionsController,
     GymEinvoiceController,
     GymAccessController,
     GymCampaignsController,

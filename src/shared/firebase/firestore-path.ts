@@ -72,6 +72,7 @@ export const TENANT_COLLECTION = {
   gymShopCategories: 'gymShopCategories',
   gymShopProducts: 'gymShopProducts',
   gymShopSales: 'gymShopSales',
+  gymStaffCommissions: 'gymStaffCommissions',
   gymExitPayments: 'gymExitPayments',
   gymAccountingEntries: 'gymAccountingEntries',
   gymAccountingCategories: 'gymAccountingCategories',

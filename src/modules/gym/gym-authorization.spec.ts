@@ -25,6 +25,8 @@ import { MembersController } from './members/members.controller';
 import { GymMemberGuard } from './mobile/gym-member.guard';
 import { GymMobileController } from './mobile/mobile.controller';
 import { GymOnboardingController } from './onboarding/onboarding.controller';
+import { GymBankController } from './ops/banks/gym-bank.controller';
+import { GymCommissionsController } from './ops/commissions.controller';
 import {
   GymAccountingController,
   GymDocumentsController,
@@ -73,6 +75,8 @@ const STAFF_CONTROLLERS: Type[] = [
   GymShopController,
   GymSuppliersController,
   GymAccountingController,
+  GymBankController,
+  GymCommissionsController,
   GymEinvoiceController,
   GymAccessController,
   GymCampaignsController,
@@ -200,12 +204,13 @@ describe('gym route authorization', () => {
     'GET /gym/accounting',
     'POST /gym/sms/send',
     'GET /gym/einvoice/items',
+    'POST /gym/commissions/:staffId/payout',
   ])('denies reception and trainer: %s', (label) => {
     expect(allowed(find(label), reception)).toBe(false);
     expect(allowed(find(label), trainer)).toBe(false);
   });
 
-  it.each(['POST /gym/wallet', 'POST /gym/wallet/purchase', 'POST /gym/shop/checkout', 'POST /gym/members', 'POST /gym/access/scan'])(
+  it.each(['POST /gym/wallet', 'POST /gym/wallet/purchase', 'POST /gym/shop/checkout', 'GET /gym/banks', 'POST /gym/members', 'POST /gym/access/scan', 'POST /gym/access/logs'])(
     'allows reception at the desk: %s',
     (label) => {
       expect(allowed(find(label), reception)).toBe(true);
