@@ -26,8 +26,9 @@ interface UserProfileDoc {
   email: string;
   status: string;
   roleIds?: string[];
-  accountType?: 'gym_member' | 'diet_member' | 'staff';
+  accountType?: 'gym_member' | 'diet_member' | 'pet_owner' | 'staff';
   dietClientId?: string | null;
+  vetCustomerId?: string | null;
   displayName?: string | null;
   phone?: string | null;
   emailVerified?: boolean;
@@ -38,6 +39,11 @@ interface UserProfileDoc {
 interface RoleDoc {
   permissions?: Record<string, unknown>;
   deletedAt?: string | null;
+}
+
+/** The only routes a pet owner account may call. */
+export function isPetOwnerRoute(path: string | undefined): boolean {
+  return /^\/(?:api\/v\d+\/)?vet\/portal(?:\/|$)/.test(path ?? '');
 }
 
 @Injectable()
@@ -82,10 +88,19 @@ export class TenantGuard implements CanActivate {
         .catch(() => undefined);
     }
 
-    // A member account (gym member, diet portal client) is always a plain user without staff
+    // Pet owners are denied by default: many staff routes check only the tenant or the module, so an
+    // owner account passes this guard on the owner routes and nowhere else.
+    if (profile.accountType === 'pet_owner' && !isPetOwnerRoute(request.path)) {
+      throw new AppException(ErrorCode.VET_PORTAL_FORBIDDEN, 'Bu bölüm yalnızca klinik personeline açıktır.');
+    }
+
+    // A member account (gym member, diet portal client, pet owner) is always a plain user without staff
     // permissions, even if its profile was edited to carry another role or roleIds: members only
-    // reach their own /gym/mobile or /diet/portal routes.
-    const isMember = profile.accountType === 'gym_member' || profile.accountType === 'diet_member';
+    // reach their own /gym/mobile, /diet/portal or /vet/portal routes.
+    const isMember =
+      profile.accountType === 'gym_member' ||
+      profile.accountType === 'diet_member' ||
+      profile.accountType === 'pet_owner';
     const role: UserRole = isMember ? 'user' : profile.role;
     const store: TenantStore = {
       tenantId: profile.tenantId,
@@ -95,6 +110,7 @@ export class TenantGuard implements CanActivate {
       email: profile.email ?? decoded.email ?? '',
       accountType: profile.accountType,
       dietClientId: profile.accountType === 'diet_member' ? (profile.dietClientId ?? null) : null,
+      vetCustomerId: profile.accountType === 'pet_owner' ? (profile.vetCustomerId ?? null) : null,
       roleIds: profile.roleIds ?? [],
       displayName: profile.displayName ?? null,
       phone: profile.phone ?? decoded.phone_number ?? null,

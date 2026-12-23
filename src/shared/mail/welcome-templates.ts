@@ -428,6 +428,45 @@ export function buildDietPortalInviteEmail(input: DietPortalInviteInput): { bran
   return { brand, subject, html };
 }
 
+export interface VetPortalInviteInput {
+  to: string;
+  displayName?: string | null;
+  clinicName: string;
+  /** Firebase password reset link; following it sets the first password. */
+  setPasswordLink: string;
+}
+
+/** Invitation for a clinic's customer to the OdivonVet mobile app (pets, vaccines, appointments). */
+export function buildVetPortalInviteEmail(input: VetPortalInviteInput): { brand: string; subject: string; html: string } {
+  const brand = 'OdivonVet';
+  const rawClinicName = input.clinicName.trim() || brand;
+  const clinicName = escapeHtml(rawClinicName);
+  const name = escapeHtml(input.displayName?.trim() || 'Merhaba');
+  const email = escapeHtml(input.to);
+  const link = escapeHtml(input.setPasswordLink);
+  const subject = `${rawClinicName} sizi OdivonVet uygulamasına davet etti`;
+  const html = `
+<!DOCTYPE html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(subject)}</title></head>
+<body style="margin: 0; padding: 0; background: #eef2ff; font-family: Arial, Helvetica, sans-serif; color: #101828;">
+  <div style="padding: 32px 16px;">
+    <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #e4e7ec; border-radius: 24px; padding: 32px;">
+      <div style="font-size: 12px; color: #4f46e5; font-weight: 800; letter-spacing: .08em;">ODIVONVET</div>
+      <h1 style="font-size: 22px; margin: 16px 0 12px;">${name}, hesabınız hazır!</h1>
+      <p style="margin: 0; color: #344054; font-size: 14px; line-height: 1.6;"><strong>${clinicName}</strong> sizin için bir hesap açtı. Dostlarınızın aşılarını, muayenelerini ve randevularını OdivonVet uygulamasından takip edebilirsiniz.</p>
+      <p style="margin: 12px 0 0; color: #475467; font-size: 13px;">Giriş e-postanız: <strong style="color: #101828;">${email}</strong></p>
+      <div style="text-align: center; margin: 28px 0 8px;">
+        <a href="${link}" target="_blank" style="display: inline-block; background: #4f46e5; color: #ffffff; font-size: 14px; font-weight: 800; text-decoration: none; padding: 14px 36px; border-radius: 12px;">Şifremi belirle</a>
+      </div>
+      <p style="margin: 16px 0 0; color: #98a2b3; font-size: 12px; line-height: 1.6;">Bağlantı bir süre sonra geçersiz olur. Süresi dolarsa kliniğinizden daveti yeniden göndermesini isteyebilirsiniz. Bu daveti beklemiyorsanız e-postayı yok sayabilirsiniz.</p>
+    </div>
+  </div>
+</body>
+</html>`;
+  return { brand, subject, html };
+}
+
 export interface DietNoticeInput {
   /** Shown as the eyebrow and sender name, usually the clinic's name. */
   clinicName: string;

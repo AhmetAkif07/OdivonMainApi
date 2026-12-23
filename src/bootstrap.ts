@@ -19,6 +19,7 @@ import { CrmCampaignsService } from './modules/platform/crm/crm-campaigns.servic
 import { SalesReportService } from './modules/platform/sales/sales-report.service';
 import { SalesSequencesService } from './modules/platform/sales/sales-sequences.service';
 import { ErrorLogService } from './shared/errors/error-log.service';
+import { VetRemindersService } from './modules/vet/portal/vet-reminders.service';
 import { setBackgroundRunner } from './shared/http/background';
 import { installFastRouteRegistration } from './shared/http/fast-route-registration';
 import { OpsDatabase, setOpsDatabase } from './shared/ops-db/ops-db';
@@ -151,6 +152,12 @@ export async function runHairJobs(): Promise<void> {
     throw new Error('Application is not bootstrapped');
   }
   await application.get(HairJobsService).runReminders();
+  // Vet: appointment and vaccine reminders to pet owners' phones.
+  try {
+    await application.get(VetRemindersService).runAllTenants();
+  } catch (error) {
+    console.error('Vet reminder job failed', error);
+  }
   // CRM: start due scheduled campaigns and continue ones the panel left unfinished.
   try {
     await application.get(CrmCampaignsService).runJobs();

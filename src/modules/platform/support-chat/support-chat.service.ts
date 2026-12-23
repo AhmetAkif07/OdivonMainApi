@@ -184,7 +184,7 @@ function preview(body: string): string {
 
 /** Gym / diet portal members talk to their business, not to Odivon. */
 function staffOnly(user: TenantStore): void {
-  if (user.accountType === 'gym_member' || user.accountType === 'diet_member') {
+  if (user.accountType === 'gym_member' || user.accountType === 'diet_member' || user.accountType === 'pet_owner') {
     throw new ForbiddenException('Canlı destek yalnızca işletme kullanıcıları içindir.');
   }
 }

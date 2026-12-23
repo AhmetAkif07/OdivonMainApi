@@ -11,9 +11,11 @@ export interface TenantStore {
   role: UserRole;
   modules: ProductModule[];
   email: string;
-  accountType?: 'gym_member' | 'diet_member' | 'staff';
+  accountType?: 'gym_member' | 'diet_member' | 'pet_owner' | 'staff';
   /** Set for OdivonDiet portal members: the client record they may read. */
   dietClientId?: string | null;
+  /** Set for OdivonVet pet owner accounts: the customer record they may read. */
+  vetCustomerId?: string | null;
   roleIds?: string[];
   displayName?: string | null;
   phone?: string | null;

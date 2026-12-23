@@ -9,10 +9,12 @@ import {
   type DietNoticeInput,
   buildModuleWelcomeEmail,
   buildStaffInviteEmail,
+  buildVetPortalInviteEmail,
   DietPortalInviteInput,
   escapeHtml,
   ModuleWelcomeInput,
   StaffInviteInput,
+  VetPortalInviteInput,
   WelcomeModule,
 } from './welcome-templates';
 import { ProductModule } from '../authorization/constants';
@@ -403,6 +405,25 @@ export class MailService {
       return true;
     } catch (error: any) {
       this.logger.error(`Danışan portal daveti gönderim hatası (${input.to}): ${error?.message || error}`);
+      return false;
+    }
+  }
+
+  /** OdivonVet mobile app invitation for a pet owner. Awaited; resolves false when it cannot be sent. */
+  async sendVetPortalInvite(input: VetPortalInviteInput): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Müşteri mobil daveti gönderilemedi (${input.to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    try {
+      const { brand, subject, html } = buildVetPortalInviteEmail(input);
+      await this.sendMessage({ from: { name: brand, address: fromAddress() }, to: input.to, subject, html });
+      return true;
+    } catch (error) {
+      this.logger.error(`Müşteri mobil daveti gönderim hatası (${input.to}): ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
   }

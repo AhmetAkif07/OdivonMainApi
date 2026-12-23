@@ -77,7 +77,7 @@ export class CrmDirectoryService {
     for (const user of users) {
       const email = (user.email || '').toLowerCase();
       if (!wanted.has(email) || result.has(email)) continue;
-      if ((user as { accountType?: string }).accountType === 'gym_member') continue;
+      if (isEndCustomer(user)) continue;
       const tenant = tenants.get(user.tenantId);
       result.set(email, {
         email,
@@ -98,7 +98,7 @@ export class CrmDirectoryService {
   async tenantContacts(tenantId: string): Promise<{ email: string; name: string | null; role: string | null }[]> {
     const { users } = await this.load();
     return users
-      .filter((u) => u.tenantId === tenantId && u.email && (u as { accountType?: string }).accountType !== 'gym_member')
+      .filter((u) => u.tenantId === tenantId && u.email && !isEndCustomer(u))
       .map((u) => ({ email: u.email, name: u.displayName ?? null, role: u.role ?? null }));
   }
 
@@ -108,7 +108,7 @@ export class CrmDirectoryService {
     const byTenant = new Map<string, (UserProfile & { uid: string })[]>();
     for (const u of users) {
       if (!u.tenantId || !u.email) continue;
-      if ((u as { accountType?: string }).accountType === 'gym_member') continue;
+      if (isEndCustomer(u)) continue;
       if (u.status && u.status !== 'active') continue;
       const list = byTenant.get(u.tenantId) ?? [];
       list.push(u);
@@ -152,4 +152,10 @@ export function matchesAudience(
   if (audience.modules?.length && !(tenant.modules ?? []).some((m) => audience.modules!.includes(m))) return false;
   if (audience.membership?.length && !audience.membership.includes(tenant.membershipStatus ?? ('' as never))) return false;
   return true;
+}
+
+/** Customers of our customers (gym members, pet owners): never contacted by platform mail. */
+function isEndCustomer(user: object): boolean {
+  const { accountType } = user as { accountType?: string };
+  return accountType === 'gym_member' || accountType === 'pet_owner';
 }

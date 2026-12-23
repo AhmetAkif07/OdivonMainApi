@@ -1,7 +1,7 @@
 import { ExecutionContext } from '@nestjs/common';
 import { AUTHENTICATED_USER_KEY } from '../auth/firebase-auth.guard';
 import { TenantContext, TenantStore } from './tenant.context';
-import { TenantGuard } from './tenant.guard';
+import { isPetOwnerRoute, TenantGuard } from './tenant.guard';
 
 function setup(profile: Record<string, unknown>, rolePermissions: Record<string, unknown> = {}) {
   const getAll = jest.fn(async () => [{ exists: true, data: () => ({ permissions: rolePermissions }) }]);
@@ -66,5 +66,40 @@ describe('TenantGuard', () => {
     const store = request.currentUser as TenantStore;
     expect(store).toMatchObject({ role: 'user', accountType: 'diet_member', dietClientId: 'client-1', permissions: {}, allBranches: false });
     expect(getAll).not.toHaveBeenCalled();
+  });
+
+  describe('pet owner accounts', () => {
+    const profile = {
+      tenantId: 't1',
+      role: 'owner',
+      accountType: 'pet_owner',
+      vetCustomerId: 'c1',
+      modules: [],
+      email: 'a@b.com',
+      status: 'active',
+      roleIds: ['vet-doctor'],
+    };
+
+    it('reach the owner routes without any permission', async () => {
+      const { guard, context, request, getAll } = setup(profile, { customers: ['view'] });
+      request.path = '/api/v1/vet/portal/me';
+      await guard.canActivate(context);
+      expect(request.currentUser).toMatchObject({ role: 'user', vetCustomerId: 'c1', permissions: {}, modules: [] });
+      expect(getAll).not.toHaveBeenCalled();
+    });
+
+    it.each(['/api/v1/vet/customers', '/api/v1/vet/ai/chat', '/api/v1/identity/me', '/api/v1/vet/portal-x', undefined])(
+      'are refused on %s',
+      async (path) => {
+        const { guard, context, request } = setup(profile);
+        request.path = path;
+        await expect(guard.canActivate(context)).rejects.toMatchObject({ code: 'VET_PORTAL_FORBIDDEN' });
+      },
+    );
+
+    it('cannot smuggle the owner path into another route', () => {
+      expect(isPetOwnerRoute('/api/v1/vet/customers/vet/portal/')).toBe(false);
+      expect(isPetOwnerRoute('/x/api/v1/vet/portal')).toBe(false);
+    });
   });
 });
