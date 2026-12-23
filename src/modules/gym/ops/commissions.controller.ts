@@ -10,6 +10,7 @@ import { RoleGuard } from '../../../shared/authorization/role.guard';
 import { Roles } from '../../../shared/authorization/roles.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { GymCommerceService } from './commerce.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 export class StaffPayoutDto {
   @IsOptional()
@@ -41,7 +42,7 @@ export class StaffPayoutDto {
 @ApiTags('gym-commissions')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/commissions')
 export class GymCommissionsController {
   constructor(private readonly commerce: GymCommerceService) {}

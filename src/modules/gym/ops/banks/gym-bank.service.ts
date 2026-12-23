@@ -85,9 +85,12 @@ export class GymBankService {
   async create(dto: CreateGymBankDto): Promise<GymBank> {
     const payload = {
       bankName: dto.bankName.trim(),
+      code: dto.code?.trim() || '',
+      branchCode: dto.branchCode?.trim() || '',
       branchName: dto.branchName?.trim() || '',
       accountNumber: dto.accountNumber?.trim() || '',
       iban: dto.iban?.trim() || '',
+      currency: dto.currency?.trim() || 'TRY',
       hasPos: Boolean(dto.hasPos ?? true),
       posTerminalNo: dto.posTerminalNo?.trim() || '',
       posModel: dto.posModel?.trim() || '',
@@ -95,6 +98,8 @@ export class GymBankService {
       isDefaultPos: Boolean(dto.isDefaultPos ?? false),
       status: dto.status || 'active',
       colorTag: dto.colorTag || 'indigo',
+      icon: dto.icon?.trim() || 'account_balance',
+      notes: dto.notes?.trim() || '',
     };
 
     const created = await this.store.create(TENANT_COLLECTION.gymBanks, payload);
@@ -116,6 +121,11 @@ export class GymBankService {
     if (dto.isDefaultPos !== undefined) updatePayload['isDefaultPos'] = Boolean(dto.isDefaultPos);
     if (dto.status !== undefined) updatePayload['status'] = dto.status;
     if (dto.colorTag !== undefined) updatePayload['colorTag'] = dto.colorTag;
+    if (dto.code !== undefined) updatePayload['code'] = dto.code.trim();
+    if (dto.branchCode !== undefined) updatePayload['branchCode'] = dto.branchCode.trim();
+    if (dto.currency !== undefined) updatePayload['currency'] = dto.currency.trim();
+    if (dto.icon !== undefined) updatePayload['icon'] = dto.icon.trim();
+    if (dto.notes !== undefined) updatePayload['notes'] = dto.notes.trim();
 
     await this.store.update(
       TENANT_COLLECTION.gymBanks,

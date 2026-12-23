@@ -10,8 +10,9 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { AccessSettingsDto, GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 import { GymOpsService } from './ops.service';
+import { AllowExpiredGym, GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-access')
 @ApiBearerAuth()
@@ -159,6 +160,7 @@ export class GymSmsController {
 @ApiBearerAuth()
 @RequireModule('gym')
 @UseGuards(...Guards)
+@AllowExpiredGym() // the subscription screen of an expired salon
 @Controller('gym/saas')
 export class GymSaasController {
   constructor(private readonly ops: GymOpsService) {}

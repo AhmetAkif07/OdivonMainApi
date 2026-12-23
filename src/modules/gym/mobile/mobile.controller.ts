@@ -40,8 +40,9 @@ import {
   WaterQueryDto,
 } from './mobile.dto';
 import { GymMobileService } from './mobile.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, GymMemberGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, GymMemberGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-mobile')
 @ApiBearerAuth()

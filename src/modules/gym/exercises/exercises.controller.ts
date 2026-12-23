@@ -8,11 +8,12 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { CreateExerciseDto, ExerciseQueryDto, UpdateExerciseDto } from './exercise.dto';
 import { GymExercisesService } from './exercises.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-exercises')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/exercises')
 export class GymExercisesController {
   constructor(private readonly exercises: GymExercisesService) {}

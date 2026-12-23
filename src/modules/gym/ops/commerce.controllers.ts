@@ -11,8 +11,9 @@ import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { ChangesQueryDto, RangeQueryDto } from '../shared/changes';
 import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 import { GymCommerceService } from './commerce.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-documents')
 @ApiBearerAuth()

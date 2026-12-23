@@ -10,16 +10,18 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { PatchGymInfoDto } from './gym-info.dto';
 import { GymInfoService } from './gym-info.service';
+import { AllowExpiredGym, GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-info')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/info')
 export class GymInfoController {
   constructor(private readonly info: GymInfoService) {}
 
   @Get()
+  @AllowExpiredGym() // the locked panel still shows the salon's name
   @RequirePermission('gymInfo', 'view')
   @ApiOperation({ summary: 'Get gym info for the current tenant' })
   get() {

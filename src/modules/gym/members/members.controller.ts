@@ -16,11 +16,12 @@ import {
   UpdateMemberDto,
 } from './member.dto';
 import { MembersService } from './members.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-members')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/members')
 export class MembersController {
   constructor(private readonly members: MembersService) {}

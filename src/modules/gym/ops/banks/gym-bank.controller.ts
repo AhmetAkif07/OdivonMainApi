@@ -18,8 +18,9 @@ import { RoleGuard } from '../../../../shared/authorization/role.guard';
 import { TenantGuard } from '../../../../shared/tenancy/tenant.guard';
 import { CreateGymBankDto, UpdateGymBankDto } from './gym-bank.dto';
 import { GymBankService } from './gym-bank.service';
+import { GymSubscriptionGuard } from '../../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-banks')
 @ApiBearerAuth()

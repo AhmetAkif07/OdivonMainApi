@@ -10,11 +10,12 @@ import { TenantStore } from '../../../shared/tenancy/tenant.context';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { BranchReportQueryDto, ChurnQueryDto, HourlyOccupancyQueryDto } from './reports.dto';
 import { GymReportsService } from './reports.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-reports')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/reports')
 export class GymReportsController {
   constructor(private readonly reports: GymReportsService) {}

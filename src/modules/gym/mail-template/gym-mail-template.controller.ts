@@ -10,11 +10,12 @@ import { Roles } from '../../../shared/authorization/roles.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { UpdateGymMailTemplateDto } from './gym-mail-template.dto';
 import { GymMailTemplateService } from './gym-mail-template.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-mail-template')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/mail-template')
 export class GymMailTemplateController {
   constructor(private readonly service: GymMailTemplateService) {}

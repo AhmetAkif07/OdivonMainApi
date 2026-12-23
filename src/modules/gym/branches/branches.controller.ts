@@ -11,16 +11,18 @@ import { PagingQueryDto } from '../../../shared/http/paging.dto';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { CreateBranchDto, UpdateBranchDto } from './branch.dto';
 import { BranchesService } from './branches.service';
+import { AllowExpiredGym, GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-branches')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/branches')
 export class BranchesController {
   constructor(private readonly branches: BranchesService) {}
 
   @Get()
+  @AllowExpiredGym() // the panel shell loads branches before it shows the locked screen
   @RequirePermission('branches', 'view')
   @ApiOperation({ summary: 'List gym branches' })
   list(@Query() query: PagingQueryDto) {

@@ -8,12 +8,13 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { LogMemberContactDto, ResendWelcomeDto } from './member-crm.dto';
 import { MemberCrmService } from './member-crm.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 /** Member detail → "CRM" tab: messages sent to the member and the welcome e-mail resend. */
 @ApiTags('gym-members')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/members')
 export class MemberCrmController {
   constructor(private readonly crm: MemberCrmService) {}

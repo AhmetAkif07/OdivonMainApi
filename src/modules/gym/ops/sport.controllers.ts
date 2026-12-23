@@ -11,8 +11,9 @@ import { GymListQueryDto, GymRecordDto } from '../shared/ops.dto';
 import { AttendanceDto, PromoteDto, SessionQueryDto, StaffBookingDto, StaffWaitlistDto } from './class-booking.dto';
 import { GymClassBookingService } from './class-booking.service';
 import { GymSportService } from './sport.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-classes')
 @ApiBearerAuth()

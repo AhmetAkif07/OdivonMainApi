@@ -22,8 +22,9 @@ import {
 } from './access.dto';
 import { AgentAuthGuard } from './agent-auth.guard';
 import { AgentPrincipal, CurrentAgent } from './agent-principal';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const AdminGuards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard] as const;
+const AdminGuards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, GymSubscriptionGuard] as const;
 
 /** Rate-limits enrollment per client IP, also outside production where the global guard is off. */
 @Injectable()

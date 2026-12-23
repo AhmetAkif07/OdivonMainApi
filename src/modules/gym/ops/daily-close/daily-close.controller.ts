@@ -23,8 +23,9 @@ import {
   VerifyDailyCloseDto,
   UpdateDailyCloseReminderSettingsDto,
 } from './daily-close.dto';
+import { GymSubscriptionGuard } from '../../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-daily-close')
 @ApiBearerAuth()

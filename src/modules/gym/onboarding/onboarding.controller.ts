@@ -10,11 +10,12 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { CompleteOnboardingDto } from './onboarding.dto';
 import { GymOnboardingService } from './onboarding.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-onboarding')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Roles('owner', 'admin')
 @Controller('gym/onboarding')
 export class GymOnboardingController {

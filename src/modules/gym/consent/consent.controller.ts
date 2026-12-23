@@ -14,8 +14,9 @@ import {
   UpsertConsentTextDto,
 } from './consent.dto';
 import { GymConsentService } from './consent.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 @ApiTags('gym-consents')
 @ApiBearerAuth()

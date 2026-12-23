@@ -11,11 +11,12 @@ import { PagingQueryDto } from '../../../shared/http/paging.dto';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { CreateStaffDto, UpdateStaffDto } from './staff.dto';
 import { StaffService } from './staff.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-staff')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/staff')
 export class StaffController {
   constructor(private readonly staff: StaffService) {}

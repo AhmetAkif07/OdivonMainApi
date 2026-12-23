@@ -10,8 +10,9 @@ import { RegisterDeviceDto, UnregisterDeviceDto } from '../mobile/mobile.dto';
 import { ResolveProgramRequestDto } from '../ops/program-request.dto';
 import { CoachMembersQueryDto, CoachRequestsQueryDto, CoachSessionsQueryDto } from './coach.dto';
 import { GymCoachService } from './coach.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
-const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard] as const;
+const Guards = [FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard] as const;
 
 /**
  * Trainer mode of the gym app (and the panel's training tab): who is in the gym, what they are

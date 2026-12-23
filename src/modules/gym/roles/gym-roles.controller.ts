@@ -10,6 +10,7 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { UpdateGymRoleDto } from './gym-roles.dto';
 import { GymRolesService } from './gym-roles.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 /**
  * Salonun personel rolleri (Genel Müdür, Resepsiyon, Antrenör) ve izin matrisi.
@@ -19,7 +20,7 @@ import { GymRolesService } from './gym-roles.service';
 @ApiTags('gym-roles')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/roles')
 export class GymRolesController {
   constructor(private readonly roles: GymRolesService) {}

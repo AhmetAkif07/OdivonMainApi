@@ -17,12 +17,13 @@ import {
   UpdateStockCountDto,
 } from './stock.dto';
 import { GymStockService } from './stock.service';
+import { GymSubscriptionGuard } from '../../shared/gym-subscription.guard';
 
 /** Stock count and low stock follow the shop permission; purchase orders the supplier permission. */
 @ApiTags('gym-stock')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/stock')
 export class GymStockController {
   constructor(private readonly stock: GymStockService) {}

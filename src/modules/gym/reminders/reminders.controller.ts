@@ -10,11 +10,12 @@ import { Roles } from '../../../shared/authorization/roles.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { ListRemindersQueryDto, ReminderSettingsDto, RunRemindersDto } from './reminders.dto';
 import { GymRemindersService } from './reminders.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-reminders')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/reminders')
 export class GymRemindersController {
   constructor(private readonly reminders: GymRemindersService) {}

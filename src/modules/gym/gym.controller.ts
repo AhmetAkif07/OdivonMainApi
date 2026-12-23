@@ -4,11 +4,13 @@ import { FirebaseAuthGuard } from '../../shared/auth/firebase-auth.guard';
 import { RequireModule } from '../../shared/authorization/module.decorator';
 import { ModuleGuard } from '../../shared/authorization/module.guard';
 import { TenantGuard } from '../../shared/tenancy/tenant.guard';
+import { AllowExpiredGym, GymSubscriptionGuard } from './shared/gym-subscription.guard';
 
 @ApiTags('gym')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, GymSubscriptionGuard)
+@AllowExpiredGym()
 @Controller('gym')
 export class GymController {
   @Get('health')

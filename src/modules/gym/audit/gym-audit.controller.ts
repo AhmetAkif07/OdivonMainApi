@@ -10,13 +10,14 @@ import { Roles } from '../../../shared/authorization/roles.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { ListGymAuditQueryDto } from './gym-audit.dto';
 import { GymAuditService } from './gym-audit.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 /** Read-only: audit entries are written by GymAuditInterceptor and can never be edited or deleted via the API. */
 @ApiTags('gym-audit')
 @ApiBearerAuth()
 @RequireModule('gym')
 @Roles('owner', 'admin')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/audit-logs')
 export class GymAuditController {
   constructor(private readonly audit: GymAuditService) {}

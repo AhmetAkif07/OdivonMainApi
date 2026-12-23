@@ -6,9 +6,12 @@ import { BaseDocument } from '../../../../shared/firestore/base-document';
 export interface GymBank extends BaseDocument {
   tenantId?: string;
   bankName: string;
+  code?: string;
+  branchCode?: string;
   branchName?: string;
   accountNumber?: string;
   iban?: string;
+  currency?: string;
   hasPos: boolean;
   posTerminalNo?: string;
   posModel?: string;
@@ -16,9 +19,62 @@ export interface GymBank extends BaseDocument {
   isDefaultPos?: boolean;
   status: 'active' | 'inactive';
   colorTag?: string;
+  icon?: string;
+  notes?: string;
 }
 
-export class CreateGymBankDto {
+/** Fields shared by create and update. */
+class GymBankExtraFieldsDto {
+  @ApiPropertyOptional({ example: '0062', description: 'Banka kodu' })
+  @IsOptional()
+  @IsString()
+  code?: string;
+
+  @ApiPropertyOptional({ example: '123', description: 'Şube kodu' })
+  @IsOptional()
+  @IsString()
+  branchCode?: string;
+
+  @ApiPropertyOptional({ example: 'TRY' })
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @ApiPropertyOptional({ example: 'account_balance' })
+  @IsOptional()
+  @IsString()
+  icon?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  // Older panel versions send these next to the real fields (bankName, hasPos, posCommissionRate,
+  // status). They are accepted so the request is not rejected, and never stored.
+  @ApiPropertyOptional({ deprecated: true, description: 'bankName kullanın' })
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @ApiPropertyOptional({ deprecated: true, description: 'hasPos kullanın' })
+  @IsOptional()
+  @IsBoolean()
+  hasPosDevice?: boolean;
+
+  @ApiPropertyOptional({ deprecated: true, description: 'posCommissionRate kullanın' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  commissionRate?: number;
+
+  @ApiPropertyOptional({ deprecated: true, description: 'status kullanın' })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class CreateGymBankDto extends GymBankExtraFieldsDto {
   @ApiProperty({ example: 'Garanti BBVA', description: 'Banka adı' })
   @IsString()
   bankName!: string;
@@ -76,7 +132,7 @@ export class CreateGymBankDto {
   colorTag?: string;
 }
 
-export class UpdateGymBankDto {
+export class UpdateGymBankDto extends GymBankExtraFieldsDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

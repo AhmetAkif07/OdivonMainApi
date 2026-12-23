@@ -10,11 +10,12 @@ import { Roles } from '../../../shared/authorization/roles.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { ConvertLeadDto, FunnelQueryDto, LeadStageDto, RecordReferralDto, ReferralSettingsDto } from './leads.dto';
 import { GymLeadsService } from './leads.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 @ApiTags('gym-leads')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/leads')
 export class GymLeadsController {
   constructor(private readonly leads: GymLeadsService) {}
@@ -46,7 +47,7 @@ export class GymLeadsController {
 @ApiTags('gym-referrals')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, RoleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/referrals')
 export class GymReferralsController {
   constructor(private readonly leads: GymLeadsService) {}

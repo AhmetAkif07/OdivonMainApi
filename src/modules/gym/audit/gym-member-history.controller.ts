@@ -8,6 +8,7 @@ import { RequirePermission } from '../../../shared/authorization/require-permiss
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
 import { MemberHistoryQueryDto } from './gym-audit.dto';
 import { GymAuditService } from './gym-audit.service';
+import { GymSubscriptionGuard } from '../shared/gym-subscription.guard';
 
 /**
  * A member's change history (the "Geçmiş" tab): read from the same `gymAuditLogs` the interceptor
@@ -16,7 +17,7 @@ import { GymAuditService } from './gym-audit.service';
 @ApiTags('gym-members')
 @ApiBearerAuth()
 @RequireModule('gym')
-@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard)
+@UseGuards(FirebaseAuthGuard, TenantGuard, ModuleGuard, PermissionGuard, GymSubscriptionGuard)
 @Controller('gym/members')
 export class GymMemberHistoryController {
   constructor(private readonly audit: GymAuditService) {}
