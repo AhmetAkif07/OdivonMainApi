@@ -224,7 +224,9 @@ export class DietReferralService {
       status: 'new',
     };
     await ref.set(record);
-    const to = process.env.SALES_NOTIFICATION_EMAIL?.trim() || process.env.DIET_SALES_EMAIL?.trim();
+    // Falls back to OdivonDiet's own inbox so a demo request never sits unnoticed in Firestore.
+    const to =
+      process.env.SALES_NOTIFICATION_EMAIL?.trim() || process.env.DIET_SALES_EMAIL?.trim() || 'infodiet@odivon.com';
     if (to && this.mail) {
       await this.mail.sendDietNotice(to, {
         clinicName: 'OdivonDiet',
