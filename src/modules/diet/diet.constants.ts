@@ -12,6 +12,7 @@ export const DIET_COLLECTIONS = {
   requests: TENANT_COLLECTION.dietRequests,
   devices: TENANT_COLLECTION.dietDevices,
   notificationPrefs: TENANT_COLLECTION.dietNotificationPrefs,
+  notifications: TENANT_COLLECTION.dietNotifications,
   mealLogs: TENANT_COLLECTION.dietMealLogs,
   surveys: TENANT_COLLECTION.dietSurveys,
   consentForms: TENANT_COLLECTION.dietConsentForms,

@@ -215,6 +215,9 @@ export interface DietDevice extends BaseDocument {
 
 export interface DietNotificationPrefs {
   messages: boolean;
+  mealLogs: boolean;
+  measurements: boolean;
+  surveys: boolean;
   requests: boolean;
   tasks: boolean;
   consultationReminders: boolean;
@@ -225,6 +228,9 @@ export interface DietNotificationPrefs {
 
 export const DEFAULT_DIET_NOTIFICATION_PREFS: DietNotificationPrefs = {
   messages: true,
+  mealLogs: true,
+  measurements: true,
+  surveys: true,
   requests: true,
   tasks: true,
   consultationReminders: true,
@@ -232,3 +238,27 @@ export const DEFAULT_DIET_NOTIFICATION_PREFS: DietNotificationPrefs = {
   quietHoursStart: null,
   quietHoursEnd: null,
 };
+
+/** What a client did in the portal or the app that the clinic hears about. */
+export const DIET_NOTIFICATION_KINDS = ['meal_log', 'message', 'measurement', 'task_done', 'request', 'survey', 'consent'] as const;
+export type DietNotificationKind = (typeof DIET_NOTIFICATION_KINDS)[number];
+
+/**
+ * One entry of the clinic's notification inbox ("Ayşe öğün fotoğrafı gönderdi"). Read state is
+ * per staff member (`readBy` holds user ids). Messages of one client collapse into a single entry
+ * (`id = message-<clientId>`, `count` grows) so a chat does not flood the inbox.
+ */
+export interface DietNotification extends BaseDocument {
+  clientId: string;
+  clientName: string;
+  kind: DietNotificationKind;
+  title: string;
+  body: string;
+  /** Id of the record behind it (meal log, measurement, task, request, survey, consent form). */
+  refId: string | null;
+  /** Stored image of the record (`r2:<key>`; data URLs are not copied here). Served as a signed link. */
+  image: string | null;
+  count: number;
+  at: string;
+  readBy: string[];
+}

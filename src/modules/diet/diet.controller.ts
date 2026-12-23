@@ -24,9 +24,11 @@ import {
   ListDietClientsQueryDto,
   ListDietConsultationsQueryDto,
   ListDietMessagesQueryDto,
+  ListDietNotificationsQueryDto,
   ListDietPlansQueryDto,
   ListDietRequestsQueryDto,
   ListDietTasksQueryDto,
+  ReadAllDietNotificationsDto,
   RegisterDietDeviceDto,
   SendDietMessageDto,
   UnregisterDietDeviceDto,
@@ -39,6 +41,7 @@ import {
   UpdateDietTaskDto,
 } from './diet.dto';
 import { DietService } from './diet.service';
+import { DietNotificationsService } from './diet-notifications.service';
 
 /**
  * OdivonDiet staff API (dietitian / clinic manager), shared by the Angular panel and the mobile app.
@@ -63,6 +66,7 @@ export class DietController {
     private readonly service: DietService,
     private readonly portal: DietPortalService,
     private readonly staff: DietStaffService,
+    private readonly notifications: DietNotificationsService,
   ) {}
 
   @Get('roles/templates')
@@ -290,6 +294,34 @@ export class DietController {
   @Patch('requests/:id') @RequirePermission('dietMessages', 'update')
   updateRequest(@Param('id') id: string, @Body() dto: UpdateDietRequestDto) {
     return this.service.updateRequest(id, dto);
+  }
+
+  // ---------- client notification inbox (meal photos, weigh-ins, messages, ...) ----------
+
+  @Get('notifications')
+  @RequirePermission('dietClients', 'view')
+  @ApiOperation({ summary: 'Danışanlardan gelen bildirimler (öğün fotoğrafı, ölçüm, mesaj, görev, talep, anket, onam)' })
+  notificationsList(@Query() query: ListDietNotificationsQueryDto) {
+    return this.notifications.list(query);
+  }
+
+  @Get('notifications/summary')
+  @RequirePermission('dietClients', 'view')
+  @ApiOperation({ summary: 'Okunmamış bildirim sayıları (toplam, türe ve danışana göre)' })
+  notificationsSummary() {
+    return this.notifications.summary();
+  }
+
+  @Post('notifications/read-all') @HttpCode(200)
+  @RequirePermission('dietClients', 'view')
+  notificationsReadAll(@Body() dto: ReadAllDietNotificationsDto) {
+    return this.notifications.markAllRead(dto);
+  }
+
+  @Post('notifications/:id/read') @HttpCode(200)
+  @RequirePermission('dietClients', 'view')
+  notificationRead(@Param('id') id: string) {
+    return this.notifications.markRead(id);
   }
 
   // ---------- devices & notification preferences (any signed-in staff member) ----------

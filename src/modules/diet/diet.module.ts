@@ -21,6 +21,7 @@ import { DietMediaController } from './diet-media.controller';
 import { DietMediaService } from './diet-media.service';
 import { DietEngageService } from './diet-engage.service';
 import { DietNotifyService } from './diet-notify.service';
+import { DietNotificationsService } from './diet-notifications.service';
 import { DietPortalController } from './diet-portal.controller';
 import { DietPublicService } from './diet-public.service';
 import { DietDemoRequestController, DietReferralController, DietSalesThrottlerGuard } from './diet-referral.controller';
@@ -47,6 +48,7 @@ import { DietService } from './diet.service';
     DietMediaService,
     DietPublicService,
     DietNotifyService,
+    DietNotificationsService,
     DietReferralService,
     DietWorkspaceService,
     DietSalesThrottlerGuard,

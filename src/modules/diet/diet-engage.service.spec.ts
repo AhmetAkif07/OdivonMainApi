@@ -4,6 +4,7 @@ import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context'
 import { DietDomainService } from './diet-domain.service';
 import { DietMediaService } from './diet-media.service';
 import { DietEngageService, isoToIstanbul, istanbulToIso } from './diet-engage.service';
+import { DietNotificationsService } from './diet-notifications.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietNotifyService } from './diet-notify.service';
 import { DietPublicService } from './diet-public.service';
@@ -43,10 +44,12 @@ function setup() {
   const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true), sendDietNotice: jest.fn().mockResolvedValue(true) };
   const repo = new DietRepository({ db } as never, tenant, audit as never);
   const diet = new DietService(repo, tenant, identity as never);
-  const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never);
+  const media = new DietMediaService(tenant);
+  const notifications = new DietNotificationsService(repo, tenant, { db } as never, media);
+  const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never, notifications);
   const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
   const domains = new DietDomainService({ db } as never, tenant);
-  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains, new DietMediaService(tenant));
+  const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains, media, notifications);
   const payments = {
     hook: null as null | ((tenantId: string, orderId: string) => Promise<void>),
     onDietOrderPaid: jest.fn(function (this: { hook: unknown }, hook: never) {
@@ -57,7 +60,7 @@ function setup() {
     dietOrderSession: jest.fn(),
   };
   const publicSite = new DietPublicService(repo, engage, tenant, tenants as never, { db } as never, notify, payments as never);
-  return { tenant, diet, portal, engage, publicSite, mail, payments, repo };
+  return { tenant, diet, portal, engage, publicSite, mail, payments, repo, notifications };
 }
 
 async function withMember(ctx: ReturnType<typeof setup>) {
@@ -110,6 +113,8 @@ describe('DietEngageService', () => {
     );
     await ctx.tenant.run(owner, async () => {
       expect(await ctx.engage.staffMealLogs({ pending: 'true' })).toHaveLength(1);
+      const [notice] = (await ctx.notifications.list({ kind: 'meal_log' })).items;
+      expect(notice).toMatchObject({ clientId, clientName: 'Elif Kaya', refId: log.id, title: expect.stringContaining('fotoğrafı gönderdi'), read: false });
       const reviewed = await ctx.engage.reviewMealLog(log.id, { rating: 'attention', comment: 'Pilavı yarıya indirelim' });
       expect(reviewed).toMatchObject({ rating: 'attention', comment: 'Pilavı yarıya indirelim' });
       expect(await ctx.engage.staffMealLogs({ pending: 'true', clientId })).toHaveLength(0);

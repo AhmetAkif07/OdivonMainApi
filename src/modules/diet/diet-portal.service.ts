@@ -17,6 +17,7 @@ import {
   SendDietMessageDto,
 } from './diet.dto';
 import { DietRepository } from './diet.repository';
+import { DietNotificationsService } from './diet-notifications.service';
 import { DietService, fullName, goalProgressPct } from './diet.service';
 import {
   DietClient,
@@ -66,6 +67,7 @@ export class DietPortalService {
     private readonly users: IdentityRepository,
     private readonly tenants: TenantService,
     private readonly mail: MailService,
+    private readonly notifications: DietNotificationsService,
   ) {}
 
   // ---------- staff: invite / disable ----------
@@ -293,6 +295,17 @@ export class DietPortalService {
       source: 'member',
     });
     await this.diet.syncLatestMeasurement(client);
+    const extras = [measurement.bodyFatPct != null ? `yağ %${measurement.bodyFatPct}` : '', measurement.waistCm != null ? `bel ${measurement.waistCm} cm` : '']
+      .filter(Boolean)
+      .join(' · ');
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'measurement',
+      title: 'Yeni tartı ölçümü',
+      body: `${measurement.weightKg} kg${extras ? ` · ${extras}` : ''}${measurement.note ? ` · ${measurement.note}` : ''}`,
+      refId: measurement.id,
+    });
     return measurement;
   }
 
@@ -317,7 +330,15 @@ export class DietPortalService {
     const attachments = dto.attachments ?? [];
     if (!body && attachments.length === 0)
       throw new AppException(ErrorCode.DIET_RECORD_INVALID, 'Boş mesaj gönderilemez.');
-    return this.diet.postMessage(client.id, 'member', fullName(client), body, { attachments });
+    const message = await this.diet.postMessage(client.id, 'member', fullName(client), body, { attachments });
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'message',
+      title: 'Yeni mesaj',
+      body: body || '📎 Ek dosya',
+    });
+    return message;
   }
 
   async markRead() {
@@ -359,6 +380,14 @@ export class DietPortalService {
       taskId: saved.id,
       attachments: dto.attachments ?? [],
     });
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'task_done',
+      title: 'Görevi tamamladı',
+      body: `${saved.title}${note}`,
+      refId: saved.id,
+    });
     return saved;
   }
 
@@ -385,6 +414,14 @@ export class DietPortalService {
     await this.diet.postMessage(client.id, 'member', fullName(client), `📝 Yeni talep: ${request.subject}`, {
       requestId: request.id,
     });
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'request',
+      title: 'Yeni talep',
+      body: request.subject,
+      refId: request.id,
+    });
     return request;
   }
 
@@ -393,6 +430,12 @@ export class DietPortalService {
     const client = await this.memberClient();
     if (client.consentAt) return { consentAt: client.consentAt };
     const saved = await this.repo.save(C.clients, { ...client, consentAt: new Date().toISOString() });
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'consent',
+      title: 'KVKK onayı verdi',
+    });
     return { consentAt: saved.consentAt };
   }
 

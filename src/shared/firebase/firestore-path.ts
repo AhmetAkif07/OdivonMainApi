@@ -289,6 +289,7 @@ export const TENANT_COLLECTION = {
   dietRequests: 'dietRequests',
   dietDevices: 'dietDevices',
   dietNotificationPrefs: 'dietNotificationPrefs',
+  dietNotifications: 'dietNotifications',
   dietMealLogs: 'dietMealLogs',
   dietSurveys: 'dietSurveys',
   dietConsentForms: 'dietConsentForms',

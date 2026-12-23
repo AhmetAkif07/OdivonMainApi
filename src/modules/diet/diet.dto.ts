@@ -25,6 +25,7 @@ import {
   DIET_CLIENT_STATUSES,
   DIET_CONSULTATION_STATUSES,
   DIET_DEVICE_PLATFORMS,
+  DIET_NOTIFICATION_KINDS,
   DIET_PLAN_STATUSES,
   DIET_PROGRAMS,
   DIET_REQUEST_STATUSES,
@@ -251,10 +252,28 @@ export class UnregisterDietDeviceDto {
 
 export class UpdateDietNotificationPrefsDto {
   @IsOptional() @IsBoolean() messages?: boolean;
+  @IsOptional() @IsBoolean() mealLogs?: boolean;
+  @IsOptional() @IsBoolean() measurements?: boolean;
+  @IsOptional() @IsBoolean() surveys?: boolean;
   @IsOptional() @IsBoolean() requests?: boolean;
   @IsOptional() @IsBoolean() tasks?: boolean;
   @IsOptional() @IsBoolean() consultationReminders?: boolean;
   @IsOptional() @IsBoolean() billing?: boolean;
   @IsOptional() @Matches(TIME) quietHoursStart?: string | null;
   @IsOptional() @Matches(TIME) quietHoursEnd?: string | null;
+}
+
+// ---------- Notification inbox ----------
+
+export class ListDietNotificationsQueryDto {
+  @IsOptional() @IsString() @Length(1, 120) clientId?: string;
+  @IsOptional() @IsIn(DIET_NOTIFICATION_KINDS) kind?: (typeof DIET_NOTIFICATION_KINDS)[number];
+  @IsOptional() @IsIn(['true', 'false']) unread?: 'true' | 'false';
+  @IsOptional() @IsDateString() before?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
+export class ReadAllDietNotificationsDto {
+  @IsOptional() @IsString() @Length(1, 120) clientId?: string;
+  @IsOptional() @IsIn(DIET_NOTIFICATION_KINDS) kind?: (typeof DIET_NOTIFICATION_KINDS)[number];
 }

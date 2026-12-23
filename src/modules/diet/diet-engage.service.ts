@@ -8,6 +8,7 @@ import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { DietDomainService, normalizeDomain } from './diet-domain.service';
 import { DietMediaService } from './diet-media.service';
 import { DietNotifyService } from './diet-notify.service';
+import { DietNotificationsService } from './diet-notifications.service';
 import {
   AdjustDietLoyaltyDto,
   CreateDietMealLogDto,
@@ -157,6 +158,7 @@ export class DietEngageService {
     private readonly notify: DietNotifyService,
     private readonly domains: DietDomainService,
     private readonly media: DietMediaService,
+    private readonly notifications: DietNotificationsService,
   ) {}
 
   // ---------- meal diary ----------
@@ -192,6 +194,15 @@ export class DietEngageService {
       fullName(client),
       `📸 Öğün günlüğü: ${SLOT_LABELS[log.slot]}${log.time ? ` (${log.time})` : ''}${note ? ` · ${note}` : ''}`,
     );
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'meal_log',
+      title: log.photo ? `${SLOT_LABELS[log.slot]} fotoğrafı gönderdi` : `${SLOT_LABELS[log.slot]} notu gönderdi`,
+      body: [log.date, log.time, note].filter(Boolean).join(' · '),
+      refId: log.id,
+      image: log.photo,
+    });
     return this.presentLog(log);
   }
 
@@ -276,6 +287,14 @@ export class DietEngageService {
     if (site.loyalty.enabled && site.loyalty.pointsPerSurvey > 0) {
       await this.addLoyalty(client.id, site.loyalty.pointsPerSurvey, 0, 'Memnuniyet anketi');
     }
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'survey',
+      title: `Memnuniyet anketi: ${survey.score}/5`,
+      body: survey.comment,
+      refId: survey.id,
+    });
     return { survey, googleReviewUrl: reviewOffered ? site.googleReviewUrl : null };
   }
 
@@ -329,6 +348,14 @@ export class DietEngageService {
     });
     if (!client.consentAt) await this.repo.save(C.clients, { ...client, consentAt: signedAt });
     await this.diet.postMessage(client.id, 'system', 'Odivon', `✍️ ${form.fullName} "${form.formTitle}" belgesini dijital olarak imzaladı.`);
+    await this.notifications.record({
+      clientId: client.id,
+      clientName: fullName(client),
+      kind: 'consent',
+      title: 'Onam formunu imzaladı',
+      body: form.formTitle,
+      refId: form.id,
+    });
     return this.consentSummary(form);
   }
 

@@ -1,6 +1,8 @@
 import { FakeFirestore } from '../../shared/testing/fake-firestore';
 import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
 import { DietMemberGuard, DietStaffGuard } from './diet-access.guards';
+import { DietMediaService } from './diet-media.service';
+import { DietNotificationsService, inQuietHours } from './diet-notifications.service';
 import { DietPortalService } from './diet-portal.service';
 import { DietRepository } from './diet.repository';
 import { DietService } from './diet.service';
@@ -57,6 +59,8 @@ function setup() {
   const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true) };
   const repo = new DietRepository({ db } as never, tenant, audit as never);
   const diet = new DietService(repo, tenant, identity as never);
+  const messaging = { sendEachForMulticast: jest.fn(async (m: { tokens: string[] }) => ({ responses: m.tokens.map(() => ({ success: true })) })) };
+  const notifications = new DietNotificationsService(repo, tenant, { db, messaging } as never, new DietMediaService(tenant));
   const portal = new DietPortalService(
     repo,
     diet,
@@ -65,8 +69,9 @@ function setup() {
     identity as never,
     tenants as never,
     mail as never,
+    notifications,
   );
-  return { tenant, diet, portal, auth, mail, profiles };
+  return { tenant, diet, portal, auth, mail, profiles, notifications, messaging };
 }
 
 const newClient = {
@@ -184,6 +189,73 @@ describe('DietPortalService', () => {
       expect(await diet.getClient(clientId)).toMatchObject({ currentWeightKg: 79.4 });
       expect((await diet.listMeasurements(clientId))[0]).toMatchObject({ source: 'member' });
     });
+  });
+
+  it('collects what the client did in the staff notification inbox', async () => {
+    const { tenant, diet, portal, notifications, messaging } = setup();
+    let clientId = '';
+    let taskId = '';
+    await tenant.run(owner, async () => {
+      clientId = (await diet.createClient(newClient)).id;
+      await portal.invite(clientId);
+      taskId = (await diet.createTask(clientId, { title: 'Su takibi', category: 'water' })).id;
+      await diet.registerDevice({ token: 'fcm-token-owner-phone-1', platform: 'android' });
+    });
+    await tenant.run(member('member-1', clientId), async () => {
+      await portal.sendMessage({ body: 'Merhaba' });
+      await portal.sendMessage({ body: 'Bugün kahvaltı yapamadım' });
+      await portal.completeTask(taskId, {});
+      await portal.createRequest({ type: 'question', subject: 'Kahve içebilir miyim?' });
+      await portal.addMeasurement({ weightKg: 79.4, waistCm: 88 });
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    await tenant.run(owner, async () => {
+      const summary = await notifications.summary();
+      expect(summary).toMatchObject({ unread: 5, byKind: { message: 2, task_done: 1, request: 1, measurement: 1 } });
+      expect(summary.byClient).toEqual([expect.objectContaining({ clientId, clientName: 'Elif Kaya', unread: 5 })]);
+      const { items, unread } = await notifications.list({});
+      expect(unread).toBe(4);
+      expect(items.map((n) => n.kind).sort()).toEqual(['measurement', 'message', 'request', 'task_done']);
+      const byKind = Object.fromEntries(items.map((n) => [n.kind, n]));
+      expect(byKind['measurement']).toMatchObject({ title: 'Yeni tartı ölçümü', body: '79.4 kg · bel 88 cm', read: false });
+      expect(byKind['message']).toMatchObject({ title: '2 yeni mesaj', count: 2, body: 'Bugün kahvaltı yapamadım' });
+
+      await notifications.markRead(byKind['measurement'].id);
+      expect((await notifications.list({ unread: 'true' })).items).toHaveLength(3);
+      expect(await notifications.markAllRead({ clientId })).toEqual({ updated: 3 });
+      expect((await notifications.summary()).unread).toBe(0);
+    });
+    // A new message after reading starts a fresh count.
+    await tenant.run(member('member-1', clientId), () => portal.sendMessage({ body: 'Bir sorum daha var' }));
+    await tenant.run(owner, async () => {
+      expect((await notifications.list({ kind: 'message' })).items[0]).toMatchObject({ title: 'Yeni mesaj', count: 1, read: false });
+    });
+    expect(messaging.sendEachForMulticast).toHaveBeenCalledWith(
+      expect.objectContaining({ tokens: ['fcm-token-owner-phone-1'], notification: expect.objectContaining({ title: 'Elif Kaya · Yeni talep' }) }),
+    );
+  });
+
+  it('skips pushes the staff member turned off', async () => {
+    const { tenant, diet, portal, messaging } = setup();
+    let clientId = '';
+    await tenant.run(owner, async () => {
+      clientId = (await diet.createClient(newClient)).id;
+      await portal.invite(clientId);
+      await diet.registerDevice({ token: 'fcm-token-owner-phone-1', platform: 'android' });
+      await diet.updateNotificationPrefs({ measurements: false });
+    });
+    await tenant.run(member('member-1', clientId), () => portal.addMeasurement({ weightKg: 79 }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(messaging.sendEachForMulticast).not.toHaveBeenCalled();
+  });
+
+  it('knows quiet hours in Istanbul time, also across midnight', () => {
+    const at = (iso: string) => new Date(iso);
+    expect(inQuietHours({ quietHoursStart: '22:00', quietHoursEnd: '08:00' }, at('2026-12-01T20:30:00Z'))).toBe(true); // 23:30
+    expect(inQuietHours({ quietHoursStart: '22:00', quietHoursEnd: '08:00' }, at('2026-12-01T04:30:00Z'))).toBe(true); // 07:30
+    expect(inQuietHours({ quietHoursStart: '22:00', quietHoursEnd: '08:00' }, at('2026-12-01T09:00:00Z'))).toBe(false); // 12:00
+    expect(inQuietHours({ quietHoursStart: '13:00', quietHoursEnd: '14:00' }, at('2026-12-01T10:30:00Z'))).toBe(true); // 13:30
+    expect(inQuietHours({ quietHoursStart: null, quietHoursEnd: null })).toBe(false);
   });
 
   it('disables the portal and blocks the member afterwards', async () => {
