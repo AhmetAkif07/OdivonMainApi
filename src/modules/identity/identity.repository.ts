@@ -28,10 +28,13 @@ export class IdentityRepository {
     return snapshot.data() as UserProfile;
   }
 
+  /** Users of the tenant. Pet owners are clinic customers, not users: never in staff lists or seat limits. */
   async listByCurrentTenant(): Promise<UserProfile[]> {
     const tenantId = this.tenantContext.getTenantId();
     const snapshot = await this.collection().where('tenantId', '==', tenantId).get();
-    return snapshot.docs.map((doc) => doc.data() as UserProfile);
+    return snapshot.docs
+      .map((doc) => doc.data() as UserProfile)
+      .filter((profile) => profile.accountType !== 'pet_owner');
   }
 
   async findByVerificationToken(token: string): Promise<UserProfile | null> {

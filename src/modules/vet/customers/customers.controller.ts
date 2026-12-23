@@ -6,6 +6,7 @@ import { ModuleGuard } from '../../../shared/authorization/module.guard';
 import { PermissionGuard } from '../../../shared/authorization/permission.guard';
 import { RequirePermission } from '../../../shared/authorization/require-permission.decorator';
 import { TenantGuard } from '../../../shared/tenancy/tenant.guard';
+import { CustomerPortalAccessDto } from './dto/customer-portal-access.dto';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { ListCustomersQueryDto } from './dto/list-customers.query.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
@@ -61,12 +62,13 @@ export class CustomersController {
   }
 
   @Post(':id/portal-access')
+  @RequirePermission('customers', 'update')
   @ApiOperation({ summary: 'Müşteri mobil portal erişimini aç/kapat veya parola güncelle' })
   async setPortalAccess(
     @Param('id') id: string,
-    @Body() body: { portalAccess: boolean; password?: string; sendPortalInvite?: boolean },
+    @Body() dto: CustomerPortalAccessDto,
   ) {
-    return this.customers.setPortalAccess(id, body);
+    return this.customers.setPortalAccess(id, dto);
   }
 
 }

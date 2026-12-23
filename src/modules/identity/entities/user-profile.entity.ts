@@ -4,7 +4,7 @@ export type UserStatus = 'active' | 'inactive';
 
 export type MembershipStatus = 'trial' | 'active' | 'expired' | 'cancelled';
 
-export type AccountType = 'gym_member' | 'diet_member' | 'staff';
+export type AccountType = 'gym_member' | 'diet_member' | 'pet_owner' | 'staff';
 
 export interface UserProfile {
   uid: string;
@@ -24,6 +24,8 @@ export interface UserProfile {
   roleIds?: string[];
   /** OdivonDiet portal account: the diet client this member is. */
   dietClientId?: string | null;
+  /** OdivonVet mobile account: the clinic customer this pet owner is. */
+  vetCustomerId?: string | null;
   branchIds?: string[];
   allBranches?: boolean;
   status: UserStatus;

@@ -3,7 +3,9 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
 import { isDeleted } from '../../../shared/firestore/base-document';
+import { VaccineSchedule } from '../definitions/vaccine-schedules/vaccine-schedule.entity';
 import { Patient } from './entities/patient.entity';
+import { vaccineView } from './vaccine-view';
 import { liveSnapshot } from '../../../shared/firestore/live-docs';
 
 @ApiTags('vet-public-passport')
@@ -38,16 +40,19 @@ export class PatientPublicController {
     );
 
     const vaccines = vaccinesSnap.docs
-      .map((d) => d.data())
-      .filter((v: any) => !isDeleted(v) && v.patientId === patientId)
-      .map((v: any) => ({
-        id: v.id,
-        vaccineName: v.vaccineName || 'Aşı',
-        applicationDate: v.date,
-        dueDate: v.dueDate,
-        status: v.status || 'completed',
-        appliedBy: v.doctorName || 'Veteriner Hekim',
-      }));
+      .map((d) => d.data() as VaccineSchedule)
+      .filter((v) => !isDeleted(v) && v.patientId === patientId)
+      .map((v) => {
+        const view = vaccineView(v);
+        return {
+          id: view.id,
+          vaccineName: view.vaccineName,
+          applicationDate: view.doneAt,
+          dueDate: view.dueAt,
+          status: view.status,
+          appliedBy: view.done ? 'Veteriner Hekim' : null,
+        };
+      });
 
     return {
       success: true,

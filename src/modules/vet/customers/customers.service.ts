@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../../shared/firebase/firestore-path';
-import { createBaseFields } from '../../../shared/firestore/base-document';
+import { createBaseFields, omitUndefined } from '../../../shared/firestore/base-document';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AuditService } from '../../../shared/audit/audit.service';
 import { AuditAction } from '../../../shared/audit/audit.types';
 import { PatientsRepository } from '../patients/patients.repository';
+import { AppException } from '../../../shared/errors/app.exception';
+import { CustomerPortalAccountsService } from './customer-portal-accounts.service';
+import { CustomerPortalAccessDto } from './dto/customer-portal-access.dto';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { ListCustomersQueryDto } from './dto/list-customers.query.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
@@ -24,15 +27,12 @@ export class CustomersService {
     private readonly firebase: FirebaseService,
     private readonly tenantContext: TenantContext,
     private readonly audit: AuditService,
+    private readonly accounts: CustomerPortalAccountsService,
   ) {}
 
-  async create(dto: CreateCustomerDto): Promise<{ customer: Customer; patient?: Patient }> {
+  async create(dto: CreateCustomerDto): Promise<{ customer: Customer; patient?: Patient; portalError?: string }> {
     if (!dto.initialPatient) {
-      const customer = await this.customers.create(dto);
-      if (dto.portalAccess && dto.password) {
-        await this.syncAuthCredentials(customer, dto.password);
-      }
-      return { customer };
+      return this.openPortal(await this.customers.create(dto), dto);
     }
 
     const tenantId = this.tenantContext.getTenantId();
@@ -55,8 +55,8 @@ export class CustomersService {
       discountRate: dto.discountRate ?? 0,
       isArchive: false,
       branchId: dto.branchId ?? null,
-      portalAccess: Boolean(dto.portalAccess),
-      portalStatus: dto.portalAccess ? (dto.portalStatus ?? 'active') : 'disabled',
+      portalAccess: false,
+      portalStatus: 'disabled',
       portalUid: null,
       lastMobileLoginAt: null,
     };
@@ -70,10 +70,6 @@ export class CustomersService {
     batch.set(patientRef, patient);
     await batch.commit();
 
-    if (dto.portalAccess && dto.password) {
-      await this.syncAuthCredentials(customer, dto.password);
-    }
-
     await this.audit.record({
       action: AuditAction.CUSTOMER_CREATED,
       entity: 'customer',
@@ -85,7 +81,25 @@ export class CustomersService {
       entityId: patient.id,
     });
 
-    return { customer, patient };
+    return { ...(await this.openPortal(customer, dto)), patient };
+  }
+
+  /**
+   * Opens the mobile account of a customer that was just created. The customer stays when that
+   * fails (say, the e-mail belongs to another Odivon account); `portalError` tells the panel why.
+   */
+  private async openPortal(
+    customer: Customer,
+    dto: CreateCustomerDto,
+  ): Promise<{ customer: Customer; portalError?: string }> {
+    if (!dto.portalAccess) return { customer };
+    try {
+      const { portal } = await this.accounts.open(customer, dto);
+      return { customer: { ...customer, ...portal } };
+    } catch (error) {
+      if (error instanceof AppException) return { customer, portalError: error.message };
+      throw error;
+    }
   }
 
   getById(id: string) {
@@ -120,81 +134,42 @@ export class CustomersService {
   }
 
   async update(id: string, dto: UpdateCustomerDto) {
-    const updated = await this.customers.update(id, dto);
-    if (dto.portalAccess !== undefined || dto.password) {
-      if (dto.portalAccess && dto.password) {
-        await this.syncAuthCredentials(updated, dto.password);
-      } else if (dto.portalAccess === false && updated.portalUid) {
-        await this.firebase.auth.updateUser(updated.portalUid, { disabled: true }).catch(() => {});
+    // Portal state is decided here, not copied from the form.
+    const { portalAccess, portalStatus: _status, password, sendPortalInvite, ...fields } = dto;
+    if (portalAccess !== undefined || password) {
+      const current = await this.customers.getByIdOrThrow(id);
+      const wanted = portalAccess ?? current.portalAccess ?? false;
+      // The panel sends the whole form on every save: touch the account only when something changes.
+      const changed =
+        wanted !== Boolean(current.portalAccess) ||
+        Boolean(password) ||
+        Boolean(sendPortalInvite) ||
+        (wanted && (!current.portalUid || (fields.email !== undefined && fields.email !== current.email)));
+      if (changed) {
+        // The account first: if it cannot be opened, nothing is saved and the panel shows the reason.
+        if (wanted) {
+          await this.accounts.open({ ...current, ...omitUndefined(fields) }, { password, sendPortalInvite });
+        } else {
+          await this.accounts.close(current);
+        }
       }
     }
-    return updated;
+    return this.customers.update(id, fields);
   }
 
-  softDelete(id: string) {
-    return this.customers.softDelete(id);
+  async softDelete(id: string) {
+    const customer = await this.customers.findById(id);
+    await this.customers.softDelete(id);
+    if (customer?.portalUid) await this.accounts.close(customer);
   }
 
-  async setPortalAccess(
-    id: string,
-    body: { portalAccess: boolean; password?: string; sendPortalInvite?: boolean },
-  ): Promise<Customer> {
+  async setPortalAccess(id: string, dto: CustomerPortalAccessDto) {
     const customer = await this.customers.getByIdOrThrow(id);
-    let portalUid = customer.portalUid ?? null;
-
-    if (body.portalAccess && body.password) {
-      portalUid = await this.syncAuthCredentials(customer, body.password);
-    } else if (!body.portalAccess && portalUid) {
-      await this.firebase.auth.updateUser(portalUid, { disabled: true }).catch(() => {});
+    if (!dto.portalAccess) {
+      return { ...customer, ...(await this.accounts.close(customer)) };
     }
-
-    const updated = await this.customers.update(id, {
-      portalAccess: body.portalAccess,
-      portalStatus: body.portalAccess ? 'active' : 'disabled',
-    });
-    if (portalUid && portalUid !== customer.portalUid) {
-      await this.firebase.db
-        .collection(tenantCollectionPath(this.tenantContext.getTenantId(), TENANT_COLLECTION.customers))
-        .doc(id)
-        .set({ portalUid }, { merge: true });
-      updated.portalUid = portalUid;
-    }
-    return updated;
-  }
-
-  private async syncAuthCredentials(customer: Customer, password: string): Promise<string | null> {
-    const tenantId = this.tenantContext.getTenantId();
-    const email = customer.email?.trim() || `${customer.phone.replace(/\D/g, '')}@odivonmobile.internal`;
-    let uid = customer.portalUid;
-    try {
-      if (!uid) {
-        const userRecord = await this.firebase.auth.createUser({
-          email,
-          password,
-          displayName: `${customer.firstName} ${customer.lastName}`.trim(),
-        });
-        uid = userRecord.uid;
-        await this.firebase.auth.setCustomUserClaims(uid, {
-          tenantId,
-          role: 'customer',
-          accountType: 'pet_owner',
-          customerId: customer.id,
-          branchId: customer.branchId ?? null,
-        });
-        await this.firebase.db
-          .collection(tenantCollectionPath(tenantId, TENANT_COLLECTION.customers))
-          .doc(customer.id)
-          .set({ portalUid: uid }, { merge: true });
-      } else {
-        await this.firebase.auth.updateUser(uid, {
-          password,
-          disabled: false,
-        });
-      }
-      return uid;
-    } catch {
-      return uid ?? null;
-    }
+    const { portal, setPasswordLink, emailSent } = await this.accounts.open(customer, dto);
+    return { ...customer, ...portal, setPasswordLink, emailSent };
   }
 }
 

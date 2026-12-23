@@ -28,6 +28,7 @@ describe('CustomersService', () => {
   const repo = {
     create: jest.fn(),
     getByIdOrThrow: jest.fn(),
+    findById: jest.fn(),
     list: jest.fn(),
     collect: jest.fn(),
     update: jest.fn(),
@@ -37,6 +38,7 @@ describe('CustomersService', () => {
   const firebase = { db: { collection: jest.fn(), batch: jest.fn() } };
   const tenantContext = { getTenantId: jest.fn().mockReturnValue('tenant-a'), getUserId: jest.fn().mockReturnValue('u1') };
   const audit = { record: jest.fn() };
+  const accounts = { open: jest.fn(), close: jest.fn() };
   let service: CustomersService;
 
   beforeEach(() => {
@@ -49,6 +51,7 @@ describe('CustomersService', () => {
       firebase as never,
       tenantContext as never,
       audit as never,
+      accounts as never,
     );
   });
 
@@ -61,6 +64,30 @@ describe('CustomersService', () => {
     });
     expect(result.customer.id).toBe('c1');
     expect(result.patient).toBeUndefined();
+  });
+
+  it('keeps the customer and reports why when the mobile account cannot be opened', async () => {
+    repo.create.mockResolvedValue(customer());
+    accounts.open.mockRejectedValue(new AppException(ErrorCode.VET_PORTAL_CONFLICT, 'e-posta kullanımda'));
+    const result = await service.create({ firstName: 'A', lastName: 'B', phone: '555', portalAccess: true });
+    expect(result).toMatchObject({ customer: { id: 'c1' }, portalError: 'e-posta kullanımda' });
+  });
+
+  it('touches the mobile account only when the portal state changes', async () => {
+    const open = { portalAccess: true, portalUid: 'p1', email: 'a@x.com' };
+    repo.getByIdOrThrow.mockResolvedValue(customer(open));
+    repo.update.mockResolvedValue(customer(open));
+    await service.update('c1', { firstName: 'Ali', email: 'a@x.com', portalAccess: true });
+    expect(accounts.open).not.toHaveBeenCalled();
+    await service.update('c1', { email: 'b@x.com', portalAccess: true });
+    expect(accounts.open).toHaveBeenCalledWith(expect.objectContaining({ email: 'b@x.com' }), expect.anything());
+    await service.update('c1', { portalAccess: false });
+    expect(accounts.close).toHaveBeenCalledTimes(1);
+    // Sign-in fields never travel on to the stored document.
+    for (const [, dto] of repo.update.mock.calls) {
+      expect(dto).not.toHaveProperty('portalAccess');
+      expect(dto).not.toHaveProperty('password');
+    }
   });
 
   it('gets a customer', async () => {
