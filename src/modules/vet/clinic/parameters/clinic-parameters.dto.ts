@@ -42,6 +42,13 @@ export class UpdateClinicParametersDto {
   @Max(168)
   agendaReminderHours?: number;
 
+  @ApiPropertyOptional({ description: 'Mobil uygulamadan aynı saate alınabilecek randevu sayısı; 0 kapatır' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  onlineBookingCapacity?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()

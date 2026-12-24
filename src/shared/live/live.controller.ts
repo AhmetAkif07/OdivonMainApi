@@ -42,7 +42,7 @@ export function allowedLiveTopics(user: TenantStore, wanted: string[]): string[]
     const own = user.dietClientId ? `diet.messages:${user.dietClientId}` : null;
     return wanted.filter((topic) => topic === own);
   }
-  if (user.accountType === 'gym_member') return [];
+  if (user.accountType === 'gym_member' || user.accountType === 'pet_owner') return [];
   return wanted.filter((topic) => {
     // Canlı destek: any staff user of any product; the REST routes check the conversation is theirs.
     // support.inbox is the management panel's topic (hub `__platform__`), never a tenant's.

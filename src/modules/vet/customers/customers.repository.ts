@@ -48,6 +48,11 @@ export class CustomersRepository {
       note: dto.note ?? null,
       discountRate: dto.discountRate ?? 0,
       isArchive: false,
+      branchId: dto.branchId ?? null,
+      portalAccess: false,
+      portalStatus: 'disabled',
+      portalUid: null,
+      lastMobileLoginAt: null,
     };
     await ref.set(customer);
     await this.audit.record({
@@ -63,7 +68,7 @@ export class CustomersRepository {
     if (!snapshot.exists) {
       return null;
     }
-    const customer = snapshot.data() as Customer;
+    const customer = toCustomer(snapshot.data());
     if (isDeleted(customer)) {
       return null;
     }
@@ -89,7 +94,7 @@ export class CustomersRepository {
       if (!snapshot.exists) {
         continue;
       }
-      const customer = snapshot.data() as Customer;
+      const customer = toCustomer(snapshot.data());
       if (isDeleted(customer)) {
         continue;
       }
@@ -106,14 +111,15 @@ export class CustomersRepository {
     if (typeof query.isArchive === 'boolean') {
       firestoreQuery = firestoreQuery.where('isArchive', '==', query.isArchive);
     }
-    return paginateQuery<Customer>(firestoreQuery, query.limit, query.cursor);
+    const page = await paginateQuery<Customer>(firestoreQuery, query.limit, query.cursor);
+    return new PaginatedResult(page.items.map(toCustomer), page.limit, page.nextCursor);
   }
 
   async collect(query: ListCustomersQueryDto): Promise<Customer[]> {
     const snapshot = await liveSnapshot(this.collection());
     const term = query.q ? normalizeSearch(query.q) : '';
     return snapshot.docs
-      .map((doc) => doc.data() as Customer)
+      .map((doc) => toCustomer(doc.data()))
       .filter((customer) => !isDeleted(customer))
       .filter((customer) => (typeof query.isArchive === 'boolean' ? customer.isArchive === query.isArchive : true))
       .filter((customer) => customerMatches(customer, term))
@@ -128,9 +134,11 @@ export class CustomersRepository {
 
   async update(id: string, dto: UpdateCustomerDto): Promise<Customer> {
     const current = await this.getByIdOrThrow(id);
+    // Sign-in fields never reach the document: the account lives in Firebase Auth.
+    const { password: _password, sendPortalInvite: _invite, ...fields } = dto;
     const updated: Customer = {
       ...current,
-      ...omitUndefined(dto),
+      ...omitUndefined(fields),
       email: dto.email ?? current.email,
       address: dto.address ?? current.address,
       note: dto.note ?? current.note,
@@ -144,6 +152,16 @@ export class CustomersRepository {
       entityId: id,
     });
     return updated;
+  }
+
+  /** Portal state only; written by the account service and the owner's own app, without an audit record. */
+  async updatePortal(
+    id: string,
+    patch: Partial<Pick<Customer, 'portalAccess' | 'portalStatus' | 'portalUid' | 'lastMobileLoginAt'>>,
+  ): Promise<void> {
+    await this.collection()
+      .doc(id)
+      .update({ ...patch, ...touchBaseFields(this.tenantContext.getUserId()) });
   }
 
   async softDelete(id: string): Promise<void> {
@@ -160,6 +178,15 @@ export class CustomersRepository {
       entityId: id,
     });
   }
+}
+
+/** Older versions saved the portal password on the customer document; it must never be returned. */
+function toCustomer(data: unknown): Customer {
+  const { password: _password, sendPortalInvite: _invite, ...customer } = data as Customer & {
+    password?: string;
+    sendPortalInvite?: boolean;
+  };
+  return customer;
 }
 
 function normalizeSearch(value: string): string {

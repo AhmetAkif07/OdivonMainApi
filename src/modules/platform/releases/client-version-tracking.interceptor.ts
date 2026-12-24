@@ -29,7 +29,7 @@ export class ClientVersionTrackingInterceptor implements NestInterceptor {
 
   private track(request: TrackedRequest) {
     const user = request.currentUser;
-    if (!user?.tenantId || user.accountType === 'gym_member') return;
+    if (!user?.tenantId || user.accountType === 'gym_member' || user.accountType === 'pet_owner') return;
     const raw = request.headers?.[CLIENT_VERSION_HEADER];
     const version = Array.isArray(raw) ? raw[0] : raw;
     if (!version) return;

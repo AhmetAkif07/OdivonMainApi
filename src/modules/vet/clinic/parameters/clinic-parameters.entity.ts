@@ -9,6 +9,8 @@ export interface ClinicParameters extends BaseDocument {
   sessionDuration: number;
   appointmentReminderHours: number;
   agendaReminderHours: number;
+  /** How many appointments may overlap when owners pick a time in the app; 0 closes online requests. */
+  onlineBookingCapacity?: number;
   displayVetNo: boolean;
   autoSms: boolean;
   animalBreedsRequired: boolean;
@@ -33,6 +35,7 @@ export function defaultClinicParameters(id: string, userId: string, now = new Da
     sessionDuration: 20,
     appointmentReminderHours: 24,
     agendaReminderHours: 2,
+    onlineBookingCapacity: 1,
     displayVetNo: false,
     autoSms: false,
     animalBreedsRequired: false,

@@ -20,6 +20,7 @@ import { StaffModule } from './staff/staff.module';
 import { SurveysModule } from './surveys/surveys.module';
 import { InsightsModule } from './insights/insights.module';
 import { SurgeriesModule } from './surgeries/surgeries.module';
+import { VetPortalModule } from './portal/vet-portal.module';
 import { PagingModule } from './paging/paging.module';
 
 @Module({
@@ -46,6 +47,7 @@ import { PagingModule } from './paging/paging.module';
     InsightsModule,
     SurgeriesModule,
     PagingModule,
+    VetPortalModule,
   ],
 })
 export class VetModule {}

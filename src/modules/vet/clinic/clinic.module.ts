@@ -28,6 +28,7 @@ import { ClinicParametersService } from './parameters/clinic-parameters.service'
     ClinicParametersRepository,
     ClinicParametersService,
   ],
+  exports: [ClinicParametersRepository],
 })
 export class ClinicModule {}
 
