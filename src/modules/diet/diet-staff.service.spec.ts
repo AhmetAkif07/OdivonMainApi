@@ -30,7 +30,6 @@ function setup() {
     deleteUser: jest.fn().mockResolvedValue(undefined),
     setCustomUserClaims: jest.fn().mockResolvedValue(undefined),
     revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
-    generatePasswordResetLink: jest.fn(async (email: string) => `https://reset.test/?email=${email}`),
   };
   const mail = { sendStaffInvite: jest.fn().mockResolvedValue(true) };
   const service = new DietStaffService(
@@ -39,6 +38,7 @@ function setup() {
     users as never,
     { getById: jest.fn().mockResolvedValue({ name: 'Arslan Beslenme' }) } as never,
     mail as never,
+    { createLink: async (email: string, product: string) => `https://link.test/${product}?email=${email}` } as never,
   );
   return { db, tenant, service, auth, mail, profiles };
 }
@@ -51,7 +51,7 @@ describe('DietStaffService', () => {
       expect(result).toMatchObject({ emailSent: true, staff: { uid: 'staff-1', roleKey: 'diet-reception', roleLabel: 'Ön Büro / Klinik Sekreteri' } });
       expect(auth.createUser).toHaveBeenCalledWith(expect.objectContaining({ email: 'ayse@klinik.com', emailVerified: true }));
       expect(profiles.get('staff-1')).toMatchObject({ accountType: 'staff', roleIds: ['diet-reception'], role: 'user' });
-      expect(mail.sendStaffInvite).toHaveBeenCalledWith(expect.objectContaining({ module: 'diet', tenantName: 'Arslan Beslenme' }));
+      expect(mail.sendStaffInvite).toHaveBeenCalledWith(expect.objectContaining({ module: 'diet', tenantName: 'Arslan Beslenme', setPasswordLink: 'https://link.test/diet?email=ayse@klinik.com' }));
       const role = (await db.collection('tenants/clinic-a/roles').doc('diet-reception').get()).data();
       expect(role).toMatchObject({ name: 'Ön Büro / Klinik Sekreteri', permissions: { dietClients: ['view', 'create', 'update'] } });
 

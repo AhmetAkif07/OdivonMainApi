@@ -6,6 +6,7 @@ import { UserProfile } from '../../identity/entities/user-profile.entity';
 import { IdentityRepository } from '../../identity/identity.repository';
 import { TenantService } from '../../tenant/tenant.service';
 import { MailService } from '../../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../../shared/password-links/password-link.service';
 import { DEFAULT_STAFF_COLOR } from '../core/hair-core.service';
 import { involvesStaff } from '../appointments/hair-appointments.service';
 import { addDays, isOpenStatus, weekday } from '../shared/appointment-plan';
@@ -44,6 +45,7 @@ export class HairStaffService {
     private readonly users: IdentityRepository,
     private readonly mail: MailService,
     private readonly tenants: TenantService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   // ── Staff cards ──
@@ -221,7 +223,7 @@ export class HairStaffService {
         { userId: uid, email, inviteStatus: 'invited', invitedAt: now },
         STAFF_NOT_FOUND,
       );
-      resetLink = await this.store.auth.generatePasswordResetLink(email);
+      resetLink = await this.passwordLinks.createLink(email, 'hair');
     } catch (error) {
       if (uid) {
         if (profileCreated) await this.users.hardDelete(uid).catch((err) => this.logger.error(err));
@@ -246,7 +248,7 @@ export class HairStaffService {
       throw hairPrecondition('Bu personel hesabına zaten giriş yaptı.');
     }
     if (!user.emailVerified) await this.store.auth.updateUser(uid, { emailVerified: true });
-    const resetLink = await this.store.auth.generatePasswordResetLink(email);
+    const resetLink = await this.passwordLinks.createLink(email, 'hair');
     await this.store.update(
       TENANT_COLLECTION.hairStaff,
       'hairStaff',

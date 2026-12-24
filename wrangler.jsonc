@@ -111,6 +111,10 @@
     "APP_URL_PARKING": "https://park.odivon.com",
     "APP_URL_DRIVINGSCHOOL": "https://driving.odivon.com",
     "PUBLIC_API_URL": "https://mainapi.odivon.com",
+    // Products whose released web app has the /sifre-belirle page (comma separated, e.g. "gym,spa").
+    // Password links of the others open the shared page of this API. Add a product only after its
+    // web app with that page is live.
+    "PASSWORD_PAGE_PRODUCTS": "",
     "SMTP_HOST": "smtp.hostinger.com",
     "SMTP_PORT": "465",
     "SMTP_SECURE": "true",

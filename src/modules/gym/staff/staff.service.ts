@@ -6,6 +6,7 @@ import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { IdentityRepository } from '../../identity/identity.repository';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
 import { MailService } from '../../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../../shared/password-links/password-link.service';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { GymInfoService } from '../info/gym-info.service';
@@ -25,6 +26,7 @@ export class StaffService {
     private readonly tenantContext: TenantContext,
     private readonly mail: MailService,
     private readonly gymInfo: GymInfoService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   async create(dto: CreateStaffDto) {
@@ -274,11 +276,7 @@ export class StaffService {
       const tenantName = gymInfo?.businessName || 'Spor Salonu';
       const appUrl = process.env.APP_URL_GYM || process.env.APP_URL || 'https://gym.odivon.com';
 
-      const resetLink = await this.firebase.auth
-        .generatePasswordResetLink(staff.email, {
-          url: `${appUrl.replace(/\/+$/, '')}/auth/login`,
-        })
-        .catch(() => null);
+      const resetLink = await this.passwordLinks.createLink(staff.email, 'gym').catch(() => null);
 
       await this.mail.sendGymStaffWelcomeEmail({
         to: staff.email,

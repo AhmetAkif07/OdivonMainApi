@@ -12,6 +12,8 @@ export const PARTNER_COLLECTION = {
   referrals: 'partnerReferrals',
   commissions: 'partnerCommissions',
   payouts: 'partnerPayouts',
+  /** Single-use password links of the panel; document id = SHA-256 of the token. */
+  passwordLinks: 'partnerPasswordLinks',
 } as const;
 
 /** platformSettings/{PARTNER_SETTINGS_DOC}: values the management panel can change. */

@@ -37,6 +37,18 @@ export class PartnerApplicationDto {
   @ApiProperty({ description: 'KVKK aydınlatma metni okundu ve onaylandı' }) @IsBoolean() @Equals(true) kvkkAccepted!: boolean;
 }
 
+export class PartnerPasswordRequestDto {
+  @ApiProperty() @IsEmail() @MaxLength(254) email!: string;
+}
+
+export class PartnerPasswordCheckDto {
+  @ApiProperty({ description: 'E-postadaki bağlantının `kod` değeri' }) @IsString() @MaxLength(128) token!: string;
+}
+
+export class PartnerPasswordCompleteDto extends PartnerPasswordCheckDto {
+  @ApiProperty({ minLength: 8, maxLength: 128 }) @IsString() @MinLength(8) @MaxLength(128) password!: string;
+}
+
 export class ClaimPartnerCodeDto {
   @ApiProperty({ example: 'PK7M2QXA' }) @IsString() @MinLength(4) @MaxLength(32) code!: string;
   @ApiPropertyOptional({ enum: ['link', 'code'], description: 'link: kod satış ortağı bağlantısından geldi' })

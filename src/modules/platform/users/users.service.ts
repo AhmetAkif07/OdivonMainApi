@@ -4,6 +4,7 @@ import { TtlCache } from '../../../shared/cache/ttl-cache';
 import { FirebaseService } from '../../../shared/firebase/firebase.service';
 import { ROOT_COLLECTION } from '../../../shared/firebase/firestore-path';
 import { onDocumentsWritten } from '../../../shared/firestore/firestore-usage';
+import { PasswordLinkService } from '../../../shared/password-links/password-link.service';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
@@ -36,6 +37,7 @@ export class PlatformUsersService implements OnModuleDestroy {
   constructor(
     private readonly firebase: FirebaseService,
     private readonly audit: PlatformAuditService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {
     this.unsubscribeWrites = onDocumentsWritten((paths) => {
       if (paths.some((path) => path.startsWith('users/'))) this.directoryCache.clear();
@@ -404,7 +406,7 @@ export class PlatformUsersService implements OnModuleDestroy {
     const user = await this.getByUid(uid);
     let link = '';
     try {
-      link = await this.firebase.auth.generatePasswordResetLink(user.email);
+      link = await this.passwordLinks.createLink(user.email, user.modules?.[0] ?? 'gym', 'reset');
     } catch (err) {
       throw new AppException(ErrorCode.VALIDATION_ERROR, `Password reset link failed: ${(err as Error).message}`);
     }

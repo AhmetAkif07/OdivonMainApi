@@ -14,6 +14,7 @@ import { Module } from '@nestjs/common';
 import { PlatformBackendsService } from './backends/backends.service';
 import { PlatformBackendsController } from './backends/backends.controller';
 import { MailModule } from '../../shared/mail/mail.module';
+import { PasswordLinksModule } from '../../shared/password-links/password-links.module';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { PlatformReleasesService } from './releases/releases.service';
 import { PlatformReleasesController } from './releases/releases.controller';
@@ -75,7 +76,7 @@ import { PlatformWhatsappMonitorController } from './whatsapp/whatsapp-monitor.c
 import { WhatsappMonitorService } from './whatsapp/whatsapp-monitor.service';
 
 @Module({
-  imports: [MailModule, WhatsappModule],
+  imports: [MailModule, PasswordLinksModule, WhatsappModule],
   controllers: [
     SupportTicketsController,
     PlatformTicketsController,

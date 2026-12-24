@@ -339,7 +339,7 @@ export interface StaffInviteInput {
   displayName?: string | null;
   tenantName: string;
   module: WelcomeModule;
-  /** Firebase password reset link; following it sets the first password and verifies the e-mail. */
+  /** Single-use link of `PasswordLinkService`; following it sets the first password and verifies the e-mail. */
   setPasswordLink: string;
   loginUrl: string | null;
 }
@@ -386,7 +386,7 @@ export interface DietPortalInviteInput {
   tenantName: string;
   /** Name of the dietitian who follows the client, shown in the greeting. */
   dietitianName?: string | null;
-  /** Firebase password reset link; following it sets the first password. */
+  /** Single-use link of `PasswordLinkService`; following it sets the first password. */
   setPasswordLink: string;
   loginUrl: string | null;
 }

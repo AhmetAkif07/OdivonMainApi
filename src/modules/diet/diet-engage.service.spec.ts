@@ -38,7 +38,6 @@ function setup() {
     updateUser: jest.fn(),
     setCustomUserClaims: jest.fn(),
     revokeRefreshTokens: jest.fn(),
-    generatePasswordResetLink: jest.fn(async () => 'https://reset.test'),
   };
   const tenants = { getById: jest.fn().mockResolvedValue({ name: 'Arslan Beslenme', status: 'active', modules: ['diet'] }) };
   const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true), sendDietNotice: jest.fn().mockResolvedValue(true) };
@@ -46,7 +45,7 @@ function setup() {
   const diet = new DietService(repo, tenant, identity as never);
   const media = new DietMediaService(tenant);
   const notifications = new DietNotificationsService(repo, tenant, { db } as never, media);
-  const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never, notifications);
+  const portal = new DietPortalService(repo, diet, tenant, { auth, db } as never, identity as never, tenants as never, mail as never, notifications, { createLink: async () => 'https://reset.test' } as never);
   const notify = new DietNotifyService(mail as never, tenant, tenants as never, identity as never);
   const domains = new DietDomainService({ db } as never, tenant);
   const engage = new DietEngageService(repo, diet, portal, tenant, { db } as never, notify, domains, media, notifications);

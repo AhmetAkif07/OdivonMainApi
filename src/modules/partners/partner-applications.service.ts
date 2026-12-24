@@ -3,6 +3,7 @@ import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { MailService } from '../../shared/mail/mail.service';
+import { PartnerPasswordService } from './partner-password.service';
 import {
   ApplicationStatus,
   newPartnerCode,
@@ -29,7 +30,6 @@ export interface PartnerApplicationInput {
   kvkkAccepted: boolean;
 }
 
-const BRAND = 'Odivon Satış Ortaklığı';
 /** Shortest gap between two approval e-mails of the same application. */
 const RESEND_INTERVAL_MS = 60_000;
 const trimOrNull = (value: string | undefined) => value?.trim() || null;
@@ -41,6 +41,7 @@ export class PartnerApplicationsService {
 
   constructor(
     private readonly firebase: FirebaseService,
+    private readonly passwords: PartnerPasswordService,
     @Optional() private readonly mail?: MailService,
   ) {}
 
@@ -95,20 +96,18 @@ export class PartnerApplicationsService {
     };
     await ref.set(application);
 
-    this.mail?.sendDietNotice(email, {
-      clinicName: BRAND,
+    this.mail?.sendPartnerMail(email, {
       subject: 'Satış ortaklığı başvurunuz alındı',
       heading: 'Başvurunuz bize ulaştı',
-      intro: `Merhaba ${application.name}, Odivon Satış Ortaklığı Programı başvurunuz için teşekkürler. Başvurunuzu en geç 5 iş günü içinde değerlendirip size e-postayla döneceğiz.`,
-      footer: 'Bu e-postayı odivon.com/partnerlik formundan başvuru yaptığınız için aldınız.',
+      body: [`Merhaba ${application.name},`, 'Odivon Satış Ortaklığı Programı başvurunuz için teşekkürler. Başvurunuzu en geç 5 iş günü içinde değerlendirip size e-postayla döneceğiz.'],
+      note: 'Bu e-postayı odivon.com/partnerlik formundan başvuru yaptığınız için aldınız.',
     });
     const inbox = process.env.PARTNER_NOTIFICATION_EMAIL?.trim() || process.env.SALES_NOTIFICATION_EMAIL?.trim();
     if (inbox) {
-      this.mail?.sendDietNotice(inbox, {
-        clinicName: BRAND,
+      this.mail?.sendPartnerMail(inbox, {
         subject: `Yeni satış ortaklığı başvurusu: ${application.companyName ?? application.name}`,
         heading: 'Yeni satış ortaklığı başvurusu',
-        intro: 'odivon.com/partnerlik formundan yeni bir başvuru geldi. Yönetim panelinde Satış Ortaklığı > Başvurular ekranından değerlendirin.',
+        body: ['odivon.com/partnerlik formundan yeni bir başvuru geldi. Yönetim panelinde Satış Ortaklığı > Başvurular ekranından değerlendirin.'],
         rows: [
           ['Tür', application.type === 'company' ? 'Kurumsal' : 'Bireysel'],
           ['Ad soyad', application.name],
@@ -223,23 +222,40 @@ export class PartnerApplicationsService {
     return { email: partner.email, ...patch };
   }
 
-  /** Code, panel address and a password link; true once the mail provider accepted the message. */
+  /** Code, panel address and the way in; true once the mail provider accepted the message. */
   private async sendApprovalMail(application: PartnerApplication, partner: Partner): Promise<boolean> {
     if (!this.mail) return false;
-    let setupUrl = partnerAppUrl();
-    try {
-      setupUrl = await this.firebase.auth.generatePasswordResetLink(partner.email, { url: partnerAppUrl() });
-    } catch (error) {
-      this.logger.warn(`Satış ortağı şifre bağlantısı üretilemedi (${partner.id}): ${(error as Error).message}`);
-    }
-    return this.mail.sendDietNotice(partner.email, {
-      clinicName: BRAND,
+    const contractSteps = ['Panelde satış ortaklığı sözleşmesini onaylayın.', 'Kodunuz açılır; bağlantınızı paylaşmaya başlayın.'];
+    const shared = {
       subject: 'Satış ortaklığı başvurunuz onaylandı',
       heading: 'Odivon satış ortağı oldunuz',
-      intro: `Merhaba ${application.name}, başvurunuz onaylandı. Aşağıdaki bağlantıdan şifrenizi belirleyip satış ortağı panelinize girin; satış ortaklığı sözleşmesini onayladığınızda kodunuz kullanıma açılır.`,
-      rows: [['Satış ortağı kodunuz', partner.code], ['Satış ortağı paneli', partnerAppUrl()]],
-      ctaUrl: setupUrl,
-      ctaLabel: 'Şifremi belirle',
+      rows: [['Satış ortağı kodunuz', partner.code], ['Giriş e-postanız', partner.email]] as const,
+    };
+    // An existing Odivon customer keeps the password they already use.
+    if (await this.passwords.hasPassword(partner).catch(() => false)) {
+      return this.mail.sendPartnerMail(partner.email, {
+        ...shared,
+        preview: 'Mevcut Odivon şifrenizle satış ortağı panelinize girin.',
+        body: [`Merhaba ${application.name},`, 'Başvurunuzu onayladık. Bu e-postayla zaten bir Odivon hesabınız var; satış ortağı panelinize aynı şifreyle girebilirsiniz.'],
+        cta: { url: partnerAppUrl(), label: 'Panele giriş yap' },
+        steps: contractSteps,
+        note: 'Şifrenizi hatırlamıyorsanız giriş sayfasındaki "Şifremi unuttum" bağlantısını kullanın.',
+      });
+    }
+    let url: string;
+    try {
+      url = await this.passwords.createLink(partner, 'setup');
+    } catch (error) {
+      this.logger.error(`Satış ortağı şifre bağlantısı üretilemedi (${partner.id}): ${(error as Error).message}`);
+      return false;
+    }
+    return this.mail.sendPartnerMail(partner.email, {
+      ...shared,
+      preview: 'Şifrenizi belirleyip satış ortağı panelinize girin.',
+      body: [`Merhaba ${application.name},`, 'Başvurunuzu onayladık. Şifrenizi belirleyin, satış ortağı paneliniz hemen açılsın.'],
+      cta: { url, label: 'Şifremi belirle' },
+      steps: ['Şifrenizi belirleyin.', ...contractSteps],
+      note: 'Bağlantı 7 gün geçerlidir ve bir kez kullanılabilir. Süresi dolarsa partner.odivon.com giriş sayfasındaki "Şifremi unuttum" ile yenisini isteyebilirsiniz.',
     });
   }
 
@@ -251,13 +267,12 @@ export class PartnerApplicationsService {
     const now = new Date().toISOString();
     const patch = { status: 'rejected' as const, reviewedAt: now, reviewedBy: by, rejectReason: reason.trim() };
     await this.applications().doc(id).update(patch);
-    this.mail?.sendDietNotice(application.email, {
-      clinicName: BRAND,
+    this.mail?.sendPartnerMail(application.email, {
       subject: 'Satış ortaklığı başvurunuz hakkında',
       heading: 'Başvurunuzu değerlendirdik',
-      intro: `Merhaba ${application.name}, Odivon Satış Ortaklığı Programı başvurunuzu şu an için kabul edemiyoruz.`,
+      body: [`Merhaba ${application.name},`, 'Odivon Satış Ortaklığı Programı başvurunuzu şu an için kabul edemiyoruz.'],
       rows: [['Gerekçe', patch.rejectReason]],
-      footer: 'Durumunuz değiştiğinde odivon.com/partnerlik üzerinden yeniden başvurabilirsiniz.',
+      note: 'Durumunuz değiştiğinde odivon.com/partnerlik üzerinden yeniden başvurabilirsiniz.',
     });
     return { ...application, ...patch };
   }

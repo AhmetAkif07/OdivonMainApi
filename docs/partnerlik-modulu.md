@@ -28,6 +28,15 @@ Sözleşme sürümü `PARTNER_CONTRACT_VERSION` (`2027-01`). Sürüm değişince
 6. Ay sonunda yönetici `POST /platform/partners/payouts { period }` ile hakedişleri oluşturur; finans ödemeyi sistem dışında yapar ve `POST /platform/partners/payouts/:id/paid` ile işaretler.
 7. İade: `POST /platform/partners/commissions/:id/cancel`. Ödenmemiş komisyon iptal olur; ödenmiş olan için `<id>_reversal` kimlikli negatif bir kayıt açılır ve sonraki hakedişten düşer.
 
+## Şifre bağlantıları
+
+Satış ortakları için Firebase'in kendi şifre e-postası ve sayfası kullanılmaz. `PartnerPasswordService` tek kullanımlık bağlantı üretir; e-postalar `MailService.sendPartnerMail` ile info@odivon.com adresinden, `shared/mail/partner-templates.ts` şablonuyla gider.
+
+- Onay e-postasındaki bağlantı 7 gün, "Şifremi unuttum" bağlantısı 1 saat geçerlidir.
+- Şifre belirlenince satış ortağının açık bütün bağlantıları silinir. Hesabın e-postası değişmişse eski bağlantı çalışmaz.
+- Bir satış ortağına dakikada en fazla bir, aynı anda en fazla beş açık yenileme bağlantısı gider.
+- Aynı e-postayla zaten şifreli bir Odivon hesabı varsa onay e-postası şifre istemez, doğrudan panele yönlendirir.
+
 ## Uçlar
 
 Yanıtlar her uçta `{ success, data, meta }` zarfındadır.
@@ -36,6 +45,9 @@ Yanıtlar her uçta `{ success, data, meta }` zarfındadır.
 | --- | --- | --- |
 | `POST /public/partners/applications` | Yok (IP başına 10 dk'da 3) | Başvuru |
 | `GET /public/partners/codes/:code` | Yok | `{ valid }` |
+| `POST /public/partners/password/request` | Yok (IP başına 15 dk'da 5) | `{ email }`: şifre yenileme e-postası; yanıt her adres için aynı |
+| `POST /public/partners/password/check` | Yok | `{ token }` → `{ valid, purpose, name, email }` |
+| `POST /public/partners/password/complete` | Yok (IP başına 15 dk'da 10) | `{ token, password }`; geçersiz bağlantı 410 `PARTNER_LINK_INVALID` |
 | `GET /partners/attribution` | İşletme owner/admin | Bağlı partner |
 | `POST /partners/attribution/claim` | İşletme owner | `{ code, source? }` → `{ claimed, partner? , reason? }` |
 | `GET /partners/me` | Partner | Profil, bağlantı, sözleşme, program kuralları, bakiyeler |
@@ -65,6 +77,7 @@ Yönetici işlemlerinin tümü `platformAuditLogs`'a `targetType: partner` ile y
 | `partnerApplications` | otomatik | Başvuru, durum, değerlendiren |
 | `partners` | otomatik | Partner, `uid`, `code`, durum, `commissionUntil`, sözleşme sürümü |
 | `partnerCodes` | kod | `partnerId` |
+| `partnerPasswordLinks` | token'ın SHA-256 özeti | Şifre bağlantısı: `partnerId`, `email`, `purpose`, `expiresAt` |
 | `partnerReferrals` | tenantId | Hangi partnere bağlı, ilk/son ödeme |
 | `partnerCommissions` | ödeme oturumu kimliği | Tutar, net, oran, pay, `availableAt`, durum, `payoutId` |
 | `partnerPayouts` | `<partnerId>_<YYYY-MM>` | Komisyon listesi, toplam, ödeme referansı |
@@ -74,7 +87,7 @@ Hepsi kök koleksiyondur ve yalnız MainApi (Admin SDK) erişir.
 ## Ortam değişkenleri
 
 - `PARTNER_NOTIFICATION_EMAIL`: yeni başvuru bildirimi (yoksa `SALES_NOTIFICATION_EMAIL`).
-- `PARTNER_APP_URL`: partner paneli (varsayılan `https://partner.odivon.com`), şifre belirleme bağlantısının dönüş adresi.
+- `PARTNER_APP_URL`: partner paneli (varsayılan `https://partner.odivon.com`), şifre bağlantıları `<adres>/sifre-belirle?kod=…` sayfasını açar.
 - `ODIVON_SITE_URL`: partner bağlantısının sitesi (varsayılan `https://odivon.com`; bağlantı `/urunler?ref=KOD`).
 
 ## Açık konular

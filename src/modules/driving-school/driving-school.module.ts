@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { MailModule } from '../../shared/mail/mail.module';
+import { PasswordLinksModule } from '../../shared/password-links/password-links.module';
 import { IdentityModule } from '../identity/identity.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { TenantModule } from '../tenant/tenant.module';
@@ -15,7 +16,7 @@ import { DrivingSchoolController } from './driving-school.controller';
 import { DrivingSchoolService } from './driving-school.service';
 
 @Module({
-  imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
+  imports: [IdentityModule, TenantModule, MailModule, PasswordLinksModule, PaymentsModule],
   controllers: [
     DrivingSchoolPublicController,
     DrivingSchoolMediaController,

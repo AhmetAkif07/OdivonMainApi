@@ -53,10 +53,10 @@ function setup() {
     deleteUser: jest.fn().mockResolvedValue(undefined),
     setCustomUserClaims: jest.fn().mockResolvedValue(undefined),
     revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
-    generatePasswordResetLink: jest.fn(async (email: string) => `https://reset.test/?email=${email}`),
   };
   const tenants = { getById: jest.fn().mockResolvedValue({ name: 'Arslan Beslenme' }) };
   const mail = { sendDietPortalInvite: jest.fn().mockResolvedValue(true) };
+  const passwordLinks = { createLink: jest.fn(async (email: string) => `https://link.test/?email=${email}`) };
   const repo = new DietRepository({ db } as never, tenant, audit as never);
   const diet = new DietService(repo, tenant, identity as never);
   const messaging = { sendEachForMulticast: jest.fn(async (m: { tokens: string[] }) => ({ responses: m.tokens.map(() => ({ success: true })) })) };
@@ -70,8 +70,9 @@ function setup() {
     tenants as never,
     mail as never,
     notifications,
+    passwordLinks as never,
   );
-  return { tenant, diet, portal, auth, mail, profiles, notifications, messaging };
+  return { tenant, diet, portal, auth, mail, passwordLinks, profiles, notifications, messaging };
 }
 
 const newClient = {
@@ -87,10 +88,11 @@ const newClient = {
 
 describe('DietPortalService', () => {
   it('invites a client: member account, claims, set-password mail', async () => {
-    const { tenant, diet, portal, auth, mail, profiles } = setup();
+    const { tenant, diet, portal, auth, mail, passwordLinks, profiles } = setup();
     await tenant.run(owner, async () => {
       const { id } = await diet.createClient(newClient);
       const result = await portal.invite(id);
+      expect(passwordLinks.createLink).toHaveBeenCalledWith('elif@ornek.com', 'diet');
       expect(result).toMatchObject({ emailSent: true, portal: { status: 'invited', uid: 'member-1', email: 'elif@ornek.com' } });
       expect(auth.createUser).toHaveBeenCalledWith(expect.objectContaining({ email: 'elif@ornek.com', emailVerified: true }));
       expect(auth.setCustomUserClaims).toHaveBeenCalledWith('member-1', {

@@ -316,6 +316,8 @@ export const ROOT_COLLECTION = {
   gymAgentIndex: 'gymAgentIndex',
   gymAgentPairingCodes: 'gymAgentPairingCodes',
   platformAdmins: 'platformAdmins',
+  // Tek kullanımlık şifre bağlantıları (belge kimliği token'ın SHA-256 özeti).
+  accountPasswordLinks: 'accountPasswordLinks',
   platformErrorLogs: 'platformErrorLogs',
   platformAuditLogs: 'platformAuditLogs',
   platformSettings: 'platformSettings',

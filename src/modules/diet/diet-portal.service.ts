@@ -4,6 +4,7 @@ import { AppException } from '../../shared/errors/app.exception';
 import { ErrorCode } from '../../shared/errors/error-codes';
 import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { MailService } from '../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../shared/password-links/password-link.service';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { UserProfile } from '../identity/entities/user-profile.entity';
 import { IdentityRepository } from '../identity/identity.repository';
@@ -68,6 +69,7 @@ export class DietPortalService {
     private readonly tenants: TenantService,
     private readonly mail: MailService,
     private readonly notifications: DietNotificationsService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   // ---------- staff: invite / disable ----------
@@ -100,7 +102,7 @@ export class DietPortalService {
       uid = await this.createMemberAccount(client, email, displayName, now, current.tenantId);
     }
 
-    const setPasswordLink = await this.firebase.auth.generatePasswordResetLink(email);
+    const setPasswordLink = await this.passwordLinks.createLink(email, 'diet');
     const portal: DietClientPortal = {
       status: client.portal?.status === 'active' ? 'active' : 'invited',
       uid,

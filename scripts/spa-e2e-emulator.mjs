@@ -138,11 +138,12 @@ try {
   step('cash day close totals, closed-day lock, reopen');
 
   const invite = await ok('POST', '/spa/staff/invite', t, { email: 'terapist@spa.test', ad: 'Terapist', role: 'therapist' });
-  const oobCode = new URL(invite.resetLink).searchParams.get('oobCode');
-  await fetch(`${AUTH}/accounts:resetPassword?key=fake`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ oobCode, newPassword: 'Terapist123!' }),
-  });
+  const token = new URL(invite.resetLink).searchParams.get('kod');
+  const invited = await ok('POST', '/identity/password/check', undefined, { token });
+  // `purpose` is not checked here: unlike Firebase, the emulator gives a new account a last sign-in time.
+  assert.equal(invited.valid, true); assert.equal(invited.email, 'terapist@spa.test');
+  await ok('POST', '/identity/password/complete', undefined, { token, password: 'Terapist123!' });
+  assert.equal((await call('POST', '/identity/password/complete', undefined, { token, password: 'Baska12345!' })).status, 410);
   const tt = await signIn('terapist@spa.test', 'Terapist123!');
   const tme = await ok('GET', '/spa/me', tt);
   assert.equal(tme.role, 'therapist');

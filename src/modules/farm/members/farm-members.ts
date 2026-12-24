@@ -14,6 +14,8 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags 
 import { IsEmail, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { RequireModule } from '../../../shared/authorization/module.decorator';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { MailService } from '../../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../../shared/password-links/password-link.service';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
 import { IdentityRepository } from '../../identity/identity.repository';
@@ -107,9 +109,14 @@ export class FarmMembersService {
     private readonly users: IdentityRepository,
     private readonly core: FarmCoreService,
     private readonly tenants: TenantService,
+    private readonly mail: MailService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
-  /** Creates the Auth user, MainApi profile and member card; returns a password-set link. */
+  /**
+   * Creates the Auth user, MainApi profile and member card, and e-mails the invitee a link to set
+   * their password. `resetLink` is also returned so it can be passed on by hand (`emailSent: false`).
+   */
   async invite(dto: InviteFarmMemberDto) {
     await this.store.assertAdmin();
     await this.assertUserLimit();
@@ -118,6 +125,8 @@ export class FarmMembersService {
     const displayName = dto.displayName.trim();
     let uid: string | undefined;
     let profileCreated = false;
+    let member: Awaited<ReturnType<FarmStore['create']>>;
+    let resetLink: string;
 
     try {
       // Never shown to anyone — the invitee sets their own password through the reset link.
@@ -148,7 +157,7 @@ export class FarmMembersService {
         role: 'user',
         modules: current.modules,
       });
-      const member = await this.store.create(
+      member = await this.store.create(
         TENANT_COLLECTION.farmMembers,
         {
           uid,
@@ -164,8 +173,7 @@ export class FarmMembersService {
         },
         uid,
       );
-      const resetLink = await this.store.auth.generatePasswordResetLink(email);
-      return { id: uid, member, resetLink };
+      resetLink = await this.passwordLinks.createLink(email, 'farm');
     } catch (error) {
       if (uid) {
         if (profileCreated) await this.users.hardDelete(uid).catch((err) => this.logger.error(err));
@@ -178,6 +186,17 @@ export class FarmMembersService {
         );
       }
       throw error;
+    }
+    return { id: uid, member, resetLink, emailSent: await this.sendInviteMail(email, displayName, resetLink) };
+  }
+
+  private async sendInviteMail(to: string, displayName: string, setPasswordLink: string): Promise<boolean> {
+    try {
+      const tenant = await this.tenants.getById(this.tenantContext.getStore().tenantId);
+      return await this.mail.sendStaffInvite({ module: 'farm', to, displayName, tenantName: tenant?.name ?? '', setPasswordLink });
+    } catch (err) {
+      this.logger.error(`Üye davet maili gönderilemedi (${to})`, err as Error);
+      return false;
     }
   }
 

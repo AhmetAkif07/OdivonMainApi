@@ -7,6 +7,7 @@ import { PartnerAccountService } from './partner-account.service';
 import { PartnerApplicationsService } from './partner-applications.service';
 import { PartnerAttributionService } from './partner-attribution.service';
 import { PartnerCommissionService } from './partner-commission.service';
+import { PartnerPasswordService } from './partner-password.service';
 import { PartnerProgramService } from './partner-program.service';
 import { PartnerGuard } from './partner.guard';
 import {
@@ -23,6 +24,7 @@ import { PlatformPartnersController } from './platform-partners.controller';
   controllers: [PartnerPublicController, PartnerAttributionController, PartnerMeController, PlatformPartnersController],
   providers: [
     PartnerProgramService,
+    PartnerPasswordService,
     PartnerApplicationsService,
     PartnerAttributionService,
     PartnerCommissionService,

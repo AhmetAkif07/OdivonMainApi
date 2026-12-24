@@ -1,3 +1,4 @@
+import type { PartnerMailInput } from '../../shared/mail/partner-templates';
 import { FakeFirestore } from '../../shared/testing/fake-firestore';
 import { TenantContext, TenantStore } from '../../shared/tenancy/tenant.context';
 import { DIET_REFERRALS } from '../diet/diet-referral.service';
@@ -6,6 +7,7 @@ import { PartnerAccountService } from './partner-account.service';
 import { PartnerApplicationInput, PartnerApplicationsService } from './partner-applications.service';
 import { PartnerAttributionService } from './partner-attribution.service';
 import { PartnerCommissionService } from './partner-commission.service';
+import { PartnerPasswordService } from './partner-password.service';
 import { PartnerProgramService } from './partner-program.service';
 import {
   computeCommission,
@@ -68,7 +70,9 @@ describe('Partner program services', () => {
   let commissions: PartnerCommissionService;
   let accounts: PartnerAccountService;
   let hook: ((tenantId: string, product: string | null, payment: SaasActivatedPayment) => Promise<void>) | null;
-  let mails: { to: string; subject: string }[];
+  let passwords: PartnerPasswordService;
+  let mails: { to: string; subject: string; url?: string; label?: string }[];
+  let users: Map<string, Record<string, unknown>>;
   let mailOk: boolean;
 
   const payment = (sessionId: string, overrides: Partial<SaasActivatedPayment> = {}): SaasActivatedPayment => ({
@@ -95,16 +99,28 @@ describe('Partner program services', () => {
     hook = null;
     mails = [];
     mailOk = true;
+    users = new Map();
     const auth = {
       getUserByEmail: async () => { throw Object.assign(new Error('none'), { code: 'auth/user-not-found' }); },
-      createUser: async ({ email }: { email: string }) => ({ uid: `uid-${email}` }),
-      generatePasswordResetLink: async () => 'https://reset.example/link',
+      createUser: async ({ email }: { email: string }) => {
+        users.set(`uid-${email}`, { email, metadata: {}, providerData: [] });
+        return { uid: `uid-${email}` };
+      },
+      getUser: async (uid: string) => users.get(uid),
+      updateUser: async (uid: string, patch: Record<string, unknown>) => users.set(uid, { ...users.get(uid), ...patch }),
     };
     const firebase = { db, auth } as never;
-    const mail = { sendDietNotice: async (to: string, input: { subject: string }) => { if (!mailOk) return false; mails.push({ to, subject: input.subject }); return true; } };
+    const mail = {
+      sendPartnerMail: async (to: string, input: PartnerMailInput) => {
+        if (!mailOk) return false;
+        mails.push({ to, subject: input.subject, url: input.cta?.url, label: input.cta?.label });
+        return true;
+      },
+    };
     const payments = { onSaasActivated: (h: typeof hook) => (hook = h) };
     program = new PartnerProgramService(firebase);
-    applications = new PartnerApplicationsService(firebase, mail as never);
+    passwords = new PartnerPasswordService(firebase, mail as never);
+    applications = new PartnerApplicationsService(firebase, passwords, mail as never);
     attribution = new PartnerAttributionService(firebase, tenant, program);
     commissions = new PartnerCommissionService(firebase, program, payments as never);
     accounts = new PartnerAccountService(firebase, program, attribution, commissions);
@@ -148,7 +164,7 @@ describe('Partner program services', () => {
     await ref.update({ approvalMailSentAt: new Date(Date.now() - 2 * 60_000).toISOString() });
     const before = mails.length;
     await expect(applications.resendApprovalMail(submitted!.id)).resolves.toMatchObject({ email: 'ayse@demirspor.com', approvalMailCount: 2 });
-    expect(mails.slice(before)).toEqual([{ to: 'ayse@demirspor.com', subject: 'Satış ortaklığı başvurunuz onaylandı' }]);
+    expect(mails.slice(before)).toMatchObject([{ to: 'ayse@demirspor.com', subject: 'Satış ortaklığı başvurunuz onaylandı' }]);
 
     await ref.update({ approvalMailSentAt: new Date(Date.now() - 2 * 60_000).toISOString() });
     mailOk = false;
@@ -164,6 +180,67 @@ describe('Partner program services', () => {
     expect(approved).toMatchObject({ status: 'approved', approvalMailSentAt: null, approvalMailCount: 0 });
     mailOk = true;
     await expect(applications.resendApprovalMail(submitted!.id)).resolves.toMatchObject({ approvalMailCount: 1 });
+  });
+
+  describe('password links', () => {
+    const tokenOf = (url?: string) => new URL(url!).searchParams.get('kod')!;
+    const links = () => db.collection(PARTNER_COLLECTION.passwordLinks);
+
+    async function approved() {
+      await applications.submit(application(), null);
+      const [submitted] = await applications.list();
+      const { partner } = await applications.approve(submitted!.id, 'admin');
+      return { partner, applicationId: submitted!.id, token: tokenOf(mails.at(-1)?.url) };
+    }
+
+    it('sends the approved partner to the panel page and works once', async () => {
+      const { partner, token } = await approved();
+      expect(mails.at(-1)).toMatchObject({ label: 'Şifremi belirle', url: `https://partner.odivon.com/sifre-belirle?kod=${token}` });
+      await expect(passwords.check(token)).resolves.toEqual({ valid: true, purpose: 'setup', name: 'Ayşe Demir', email: 'ayse@demirspor.com' });
+      const [stored] = (await links().get()).docs;
+      expect(stored!.id).not.toBe(token);
+      expect(JSON.stringify(stored!.data())).not.toContain(token);
+      expect(Date.parse(String(stored!.data()!['expiresAt'])) - Date.now()).toBeGreaterThan(6.9 * DAY);
+
+      await expect(passwords.complete(token, 'uzun-bir-sifre')).resolves.toEqual({ email: 'ayse@demirspor.com' });
+      expect(users.get(partner.uid)).toMatchObject({ password: 'uzun-bir-sifre', emailVerified: true });
+      await expect(passwords.check(token)).resolves.toEqual({ valid: false });
+      await expect(passwords.complete(token, 'baska-bir-sifre')).rejects.toThrow('süresi dolmuş');
+      expect(users.get(partner.uid)).toMatchObject({ password: 'uzun-bir-sifre' });
+    });
+
+    it('sends a reset only to partners, at most once a minute, and voids older links when used', async () => {
+      const { token: setupToken } = await approved();
+      const before = mails.length;
+      await expect(passwords.sendReset('someone@else.com')).resolves.toBe(false);
+      await expect(passwords.sendReset(' Ayse@Demirspor.com ')).resolves.toBe(true);
+      await expect(passwords.sendReset('ayse@demirspor.com')).resolves.toBe(false);
+      expect(mails.slice(before)).toMatchObject([{ to: 'ayse@demirspor.com', label: 'Yeni şifre belirle' }]);
+      expect(passwords.request('someone@else.com')).toEqual(passwords.request('ayse@demirspor.com'));
+
+      await passwords.complete(tokenOf(mails.at(-1)?.url), 'uzun-bir-sifre');
+      await expect(passwords.check(setupToken)).resolves.toEqual({ valid: false });
+    });
+
+    it('refuses expired and malformed links, and links of an account whose e-mail changed', async () => {
+      const { partner, token } = await approved();
+      await expect(passwords.check('../partners/x')).resolves.toEqual({ valid: false });
+      await expect(passwords.check('a'.repeat(64))).resolves.toEqual({ valid: false });
+      users.set(partner.uid, { ...users.get(partner.uid), email: 'yeni@adres.com' });
+      await expect(passwords.complete(token, 'uzun-bir-sifre')).rejects.toThrow('süresi dolmuş');
+      users.set(partner.uid, { ...users.get(partner.uid), email: partner.email });
+      const [stored] = (await links().get()).docs;
+      await links().doc(stored!.id).update({ expiresAt: new Date(Date.now() - 1000).toISOString() });
+      await expect(passwords.check(token)).resolves.toEqual({ valid: false });
+    });
+
+    it('points a partner who already has a password to the panel instead', async () => {
+      const { partner, applicationId } = await approved();
+      users.set(partner.uid, { ...users.get(partner.uid), metadata: { lastSignInTime: 'x' }, providerData: [{ providerId: 'password' }] });
+      await db.doc(`${PARTNER_COLLECTION.applications}/${applicationId}`).update({ approvalMailSentAt: null });
+      await applications.resendApprovalMail(applicationId);
+      expect(mails.at(-1)).toMatchObject({ label: 'Panele giriş yap', url: 'https://partner.odivon.com' });
+    });
   });
 
   it('rejects with a reason', async () => {

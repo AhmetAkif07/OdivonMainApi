@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { FirebaseAppCheckGuard } from '../../shared/auth/firebase-app-check.guard';
 import { SubscriptionGuard } from '../../shared/authorization/subscription.guard';
 import { MailModule } from '../../shared/mail/mail.module';
+import { PasswordLinksModule } from '../../shared/password-links/password-links.module';
 import { IdentityModule } from '../identity/identity.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { TenantModule } from '../tenant/tenant.module';
@@ -36,7 +37,7 @@ import { DietRepository } from './diet.repository';
 import { DietService } from './diet.service';
 
 @Module({
-  imports: [IdentityModule, TenantModule, MailModule, PaymentsModule],
+  imports: [IdentityModule, TenantModule, MailModule, PasswordLinksModule, PaymentsModule],
   controllers: [DietClientErrorController, DietDemoRequestController, DietReferralController, DietPublicController, DietPublicDomainController, DietMediaController, DietPortalEngageController, DietPortalController, DietPaymentSettingsController, DietDeskController, DietEngageController, DietWorkspaceController, DietController],
   providers: [
     DietService,

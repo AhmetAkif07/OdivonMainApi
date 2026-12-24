@@ -18,6 +18,7 @@ function setup() {
   const service = new PlatformUsersService(
     { db, auth } as unknown as FirebaseService,
     audit as unknown as PlatformAuditService,
+    { createLink: jest.fn() } as never,
   );
   db.docs.set('users/u1', {
     uid: 'u1', tenantId: 't1', role: 'user', email: 'eski@x.com', displayName: 'Eski', phone: null, status: 'active',

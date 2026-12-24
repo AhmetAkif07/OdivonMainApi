@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MailModule } from '../../shared/mail/mail.module';
+import { PasswordLinksModule } from '../../shared/password-links/password-links.module';
 import { IdentityModule } from '../identity/identity.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { SpaAppointmentsController } from './appointments/spa-appointments.controller';
@@ -40,7 +41,7 @@ import { SpaStaffService } from './staff/spa-staff.service';
 
 /** Spa & wellness product module — replaces the SPA client's direct Firestore access. */
 @Module({
-  imports: [IdentityModule, TenantModule, MailModule],
+  imports: [IdentityModule, TenantModule, MailModule, PasswordLinksModule],
   controllers: [
     SpaCoreController,
     SpaOnboardingController,

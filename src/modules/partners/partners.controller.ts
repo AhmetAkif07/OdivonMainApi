@@ -7,18 +7,25 @@ import { RoleGuard } from '../../shared/authorization/role.guard';
 import { Roles } from '../../shared/authorization/roles.decorator';
 import { ClientThrottlerGuard, clientAddress } from '../../shared/http/client-throttler.guard';
 import { TenantGuard } from '../../shared/tenancy/tenant.guard';
-import { ClaimPartnerCodeDto, PartnerApplicationDto } from './dto';
+import {
+  ClaimPartnerCodeDto,
+  PartnerApplicationDto,
+  PartnerPasswordCheckDto,
+  PartnerPasswordCompleteDto,
+  PartnerPasswordRequestDto,
+} from './dto';
 import { PartnerAccountService } from './partner-account.service';
 import { PartnerApplicationsService } from './partner-applications.service';
 import { PartnerAttributionService } from './partner-attribution.service';
 import { PartnerCommissionService } from './partner-commission.service';
+import { PartnerPasswordService } from './partner-password.service';
 import { CurrentPartner, PartnerGuard } from './partner.guard';
 import type { Partner } from './partner.types';
 
 @Injectable()
 export class PartnerPublicThrottlerGuard extends ClientThrottlerGuard {}
 
-/** odivon.com/partnerlik and the product sign-up forms; no sign-in. */
+/** odivon.com/partnerlik, the product sign-up forms and the panel's password pages; no sign-in. */
 @ApiTags('partners-public')
 @UseGuards(PartnerPublicThrottlerGuard)
 @Controller('public/partners')
@@ -26,6 +33,7 @@ export class PartnerPublicController {
   constructor(
     private readonly applications: PartnerApplicationsService,
     private readonly attribution: PartnerAttributionService,
+    private readonly passwords: PartnerPasswordService,
   ) {}
 
   @Post('applications')
@@ -41,6 +49,30 @@ export class PartnerPublicController {
   @ApiOperation({ summary: 'Satış ortağı kodu geçerli mi? (yalnız evet/hayır)' })
   check(@Param('code') code: string) {
     return this.attribution.check(code);
+  }
+
+  @Post('password/request')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 900_000 } })
+  @ApiOperation({ summary: 'Şifre yenileme e-postası iste (yanıt her adres için aynı)' })
+  requestPassword(@Body() dto: PartnerPasswordRequestDto) {
+    return this.passwords.request(dto.email);
+  }
+
+  @Post('password/check')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Şifre bağlantısı geçerli mi?' })
+  checkPasswordLink(@Body() dto: PartnerPasswordCheckDto) {
+    return this.passwords.check(dto.token);
+  }
+
+  @Post('password/complete')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  @ApiOperation({ summary: 'Bağlantıyla şifre belirle (bağlantı bir kez kullanılır)' })
+  completePassword(@Body() dto: PartnerPasswordCompleteDto) {
+    return this.passwords.complete(dto.token, dto.password);
   }
 }
 

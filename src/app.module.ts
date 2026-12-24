@@ -36,6 +36,7 @@ import { MachineCeModule } from './modules/machine-ce/machine-ce.module';
 import { KidsModule } from './modules/kids/kids.module';
 import { DietModule } from './modules/diet/diet.module';
 import { PartnersModule } from './modules/partners/partners.module';
+import { PasswordLinksModule } from './shared/password-links/password-links.module';
 import { WhatsappModule } from './modules/platform/whatsapp/whatsapp.module';
 
 @Module({
@@ -49,6 +50,7 @@ import { WhatsappModule } from './modules/platform/whatsapp/whatsapp.module';
     LiveModule,
     TenantModule,
     IdentityModule,
+    PasswordLinksModule,
     VetModule,
     FarmModule,
     GymModule,

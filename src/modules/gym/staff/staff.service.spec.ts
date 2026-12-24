@@ -28,7 +28,7 @@ function setup(actor: Partial<TenantStore>, records: GymStaff[], profiles: Profi
     findByUid: jest.fn(async (uid: string) => profiles.find((profile) => profile.uid === uid) ?? null),
     updateProfile: jest.fn().mockResolvedValue(undefined),
   };
-  const service = new StaffService(staffRepo as never, firebase as never, users as never, tenantContext, {} as never, {} as never);
+  const service = new StaffService(staffRepo as never, firebase as never, users as never, tenantContext, {} as never, {} as never, {} as never);
   const store: TenantStore = { tenantId: 't1', userId: 'u-admin', role: 'admin', modules: ['gym'], email: 'admin@x.com', permissions: {}, ...actor };
   const run = <T>(fn: () => Promise<T>) => tenantContext.run(store, fn);
   return { service, run, staffRepo, updateUser };

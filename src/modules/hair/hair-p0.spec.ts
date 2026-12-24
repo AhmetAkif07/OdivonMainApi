@@ -97,7 +97,6 @@ describe('hair P0 rules (FakeFirestore)', () => {
     getUser: async (uid: string) => authUsers.get(uid)!,
     deleteUser: async (uid: string) => void authUsers.delete(uid),
     setCustomUserClaims: async () => undefined,
-    generatePasswordResetLink: async (email: string) => `https://reset.test/?email=${email}&n=${Math.random()}`,
   };
   const users = {
     createProfile: jest.fn(async () => undefined),
@@ -134,7 +133,9 @@ describe('hair P0 rules (FakeFirestore)', () => {
     sent.length = 0;
     finance = new HairFinanceService(store);
     reports = new HairReportsService(store);
-    staff = new HairStaffService(store, context, users as never, mail as never, tenants as never);
+    staff = new HairStaffService(store, context, users as never, mail as never, tenants as never, {
+      createLink: async (email: string) => `https://link.test/?email=${email}&n=${Math.random()}`,
+    } as never);
     appointments = new HairAppointmentsService(store);
     packages = new HairPackagesService(store);
     booking = new HairBookingService(store, context, tenants as never, appointments, customers, notifications, sms);

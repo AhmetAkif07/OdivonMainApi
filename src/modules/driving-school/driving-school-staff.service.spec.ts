@@ -8,7 +8,6 @@ describe('DrivingSchoolStaffService', () => {
       auth: {
         createUser: jest.fn(async ({ email, displayName }: { email: string; displayName: string }) => ({ uid: `uid-${email}`, email, displayName })),
         setCustomUserClaims: jest.fn(async () => undefined),
-        generatePasswordResetLink: jest.fn(async (email: string) => `https://auth.example/reset?email=${email}`),
         updateUser: jest.fn(async () => undefined),
         revokeRefreshTokens: jest.fn(async () => undefined),
         deleteUser: jest.fn(async () => undefined),
@@ -39,7 +38,8 @@ describe('DrivingSchoolStaffService', () => {
     const tenants = { getById: jest.fn(async () => ({ id: 'tenant-mtsk', name: 'Başarı Sürücü Kursu' })) };
     const mail = { sendStaffInvite: jest.fn(async () => true) };
 
-    const service = new DrivingSchoolStaffService(firebase as never, tenant as never, users as never, tenants as never, mail as never);
+    const passwordLinks = { createLink: async (email: string, product: string) => `https://link.test/${product}?email=${email}` };
+    const service = new DrivingSchoolStaffService(firebase as never, tenant as never, users as never, tenants as never, mail as never, passwordLinks as never);
     return { service, firebase, users, mail, roles, profiles };
   };
 
@@ -58,7 +58,7 @@ describe('DrivingSchoolStaffService', () => {
       modules: ['drivingschool'],
     });
     expect(mail.sendStaffInvite).toHaveBeenCalledWith(
-      expect.objectContaining({ module: 'drivingschool', to: 'ayse@kurs.com', tenantName: 'Başarı Sürücü Kursu' }),
+      expect.objectContaining({ module: 'drivingschool', to: 'ayse@kurs.com', tenantName: 'Başarı Sürücü Kursu', setPasswordLink: 'https://link.test/drivingschool?email=ayse@kurs.com' }),
     );
   });
 

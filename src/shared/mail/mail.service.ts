@@ -15,6 +15,7 @@ import {
   StaffInviteInput,
   WelcomeModule,
 } from './welcome-templates';
+import { buildPartnerEmail, type PartnerMailInput } from './partner-templates';
 import { ProductModule } from '../authorization/constants';
 
 export interface SendMemberWelcomeInput {
@@ -403,6 +404,52 @@ export class MailService {
       return true;
     } catch (error: any) {
       this.logger.error(`Danışan portal daveti gönderim hatası (${input.to}): ${error?.message || error}`);
+      return false;
+    }
+  }
+
+  /** Partner programme e-mails (application, approval, password); resolves false when not sent, never throws. */
+  sendPartnerMail(to: string, input: PartnerMailInput): Promise<boolean> {
+    return runInBackground(this.deliverPartnerMail(to, input));
+  }
+
+  /** Password e-mail of a product, in the look of odivon.com and under the product's name; never throws. */
+  sendPasswordMail(brand: string, to: string, input: PartnerMailInput): Promise<boolean> {
+    return runInBackground(this.deliverPasswordMail(brand, to, input));
+  }
+
+  private async deliverPasswordMail(brand: string, to: string, input: PartnerMailInput): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Şifre e-postası gönderilemedi (${to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    try {
+      const { subject, html } = buildPartnerEmail(input);
+      await this.sendMessage({ from: { name: brand, address: fromAddress() }, to, subject, html });
+      return true;
+    } catch (error: any) {
+      this.logger.error(`Şifre e-postası gönderim hatası (${to}): ${error?.message || error}`);
+      return false;
+    }
+  }
+
+  private async deliverPartnerMail(to: string, input: PartnerMailInput): Promise<boolean> {
+    if (!this.transporter && !this.hostingerApiConfigured()) {
+      await this.initTransporter();
+      if (!this.transporter) {
+        this.logger.warn(`Satış ortağı e-postası gönderilemedi (${to}): e-posta sağlayıcısı yapılandırılmamış.`);
+        return false;
+      }
+    }
+    try {
+      const { brand, subject, html } = buildPartnerEmail(input);
+      await this.sendMessage({ from: { name: brand, address: fromAddress() }, to, subject, html });
+      return true;
+    } catch (error: any) {
+      this.logger.error(`Satış ortağı e-postası gönderim hatası (${to}): ${error?.message || error}`);
       return false;
     }
   }

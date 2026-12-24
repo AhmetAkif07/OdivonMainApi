@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MailModule } from '../../shared/mail/mail.module';
+import { PasswordLinksModule } from '../../shared/password-links/password-links.module';
 import { IdentityModule } from '../identity/identity.module';
 import { TenantModule } from '../tenant/tenant.module';
 import { HairAppointmentsController } from './appointments/hair-appointments.controller';
@@ -57,7 +58,7 @@ import { SubscriptionGuard } from '../../shared/authorization/subscription.guard
 
 /** Hair salon product module (plan docs/odivonprohair-master-plan.md). */
 @Module({
-  imports: [IdentityModule, TenantModule, MailModule],
+  imports: [IdentityModule, TenantModule, MailModule, PasswordLinksModule],
   controllers: [
     HairCoreController,
     HairOnboardingController,

@@ -6,6 +6,7 @@ import { FirebaseService } from '../../shared/firebase/firebase.service';
 import { TENANT_COLLECTION, tenantCollectionPath } from '../../shared/firebase/firestore-path';
 import { createBaseFields, isDeleted, touchBaseFields } from '../../shared/firestore/base-document';
 import { MailService } from '../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../shared/password-links/password-link.service';
 import { TenantContext } from '../../shared/tenancy/tenant.context';
 import { UserProfile } from '../identity/entities/user-profile.entity';
 import { IdentityRepository } from '../identity/identity.repository';
@@ -45,6 +46,7 @@ export class DrivingSchoolStaffService {
     private readonly users: IdentityRepository,
     private readonly tenants: TenantService,
     private readonly mail: MailService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   async list(): Promise<DrivingSchoolStaffAccount[]> {
@@ -103,14 +105,14 @@ export class DrivingSchoolStaffService {
       throw error;
     }
 
-    const setPasswordLink = await this.firebase.auth.generatePasswordResetLink(email);
+    const setPasswordLink = await this.passwordLinks.createLink(email, 'drivingschool');
     const emailSent = await this.sendInvite(email, displayName, setPasswordLink);
     return { staff: this.toAccount(profile, store.userId), emailSent, setPasswordLink };
   }
 
   async resendInvite(uid: string) {
     const profile = await this.manageable(uid);
-    const setPasswordLink = await this.firebase.auth.generatePasswordResetLink(profile.email);
+    const setPasswordLink = await this.passwordLinks.createLink(profile.email, 'drivingschool');
     const emailSent = await this.sendInvite(profile.email, profile.displayName ?? profile.email, setPasswordLink);
     return { staff: this.toAccount(profile, this.tenant.getUserId()), emailSent, setPasswordLink };
   }

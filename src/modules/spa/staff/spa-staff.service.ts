@@ -1,9 +1,12 @@
 import { randomBytes } from 'crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
+import { MailService } from '../../../shared/mail/mail.service';
+import { PasswordLinkService } from '../../../shared/password-links/password-link.service';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { IdentityRepository } from '../../identity/identity.repository';
 import { UserProfile } from '../../identity/entities/user-profile.entity';
+import { TenantService } from '../../tenant/tenant.service';
 import { DEFAULT_STAFF_COLOR } from '../core/spa-core.service';
 import { spaForbidden, spaInvalid, spaNotFound, spaPrecondition } from '../shared/spa-errors';
 import { SPA_STAFF_ROLES, spaRoleId, SpaStaffRole } from '../shared/spa-roles';
@@ -30,6 +33,9 @@ export class SpaStaffService {
     private readonly store: SpaStore,
     private readonly tenantContext: TenantContext,
     private readonly users: IdentityRepository,
+    private readonly tenants: TenantService,
+    private readonly mail: MailService,
+    private readonly passwordLinks: PasswordLinkService,
   ) {}
 
   list() {
@@ -44,13 +50,17 @@ export class SpaStaffService {
     return this.store.update(TENANT_COLLECTION.spaStaff, 'staff', id, dto, STAFF_NOT_FOUND);
   }
 
-  /** Creates the Auth user, MainApi profile and staff card; returns a reset link for the invitee. */
+  /**
+   * Creates the Auth user, MainApi profile and staff card, and e-mails the invitee a link to set their
+   * password. `resetLink` is also returned so it can be passed on by hand when the mail did not go out.
+   */
   async invite(dto: InviteSpaStaffDto) {
     const current = this.tenantContext.getStore();
     const email = dto.email.trim().toLowerCase();
     const ad = dto.ad.trim();
     let uid: string | undefined;
     let profileCreated = false;
+    let resetLink: string;
 
     try {
       // Never shown to anyone — the invitee sets their own password through the reset link.
@@ -95,8 +105,7 @@ export class SpaStaffService {
         },
         uid,
       );
-      const resetLink = await this.store.auth.generatePasswordResetLink(email);
-      return { staffId: uid, resetLink };
+      resetLink = await this.passwordLinks.createLink(email, 'spa');
     } catch (error) {
       if (uid) {
         if (profileCreated) await this.users.hardDelete(uid).catch((err) => this.logger.error(err));
@@ -107,6 +116,17 @@ export class SpaStaffService {
         throw spaPrecondition('Bu e-posta adresiyle kayıtlı bir kullanıcı zaten var.');
       }
       throw error;
+    }
+    return { staffId: uid, resetLink, emailSent: await this.sendInviteMail(email, ad, resetLink) };
+  }
+
+  private async sendInviteMail(to: string, displayName: string, setPasswordLink: string): Promise<boolean> {
+    try {
+      const tenant = await this.tenants.getById(this.tenantContext.getStore().tenantId);
+      return await this.mail.sendStaffInvite({ module: 'spa', to, displayName, tenantName: tenant?.name ?? '', setPasswordLink });
+    } catch (err) {
+      this.logger.error(`Personel davet maili gönderilemedi (${to})`, err as Error);
+      return false;
     }
   }
 

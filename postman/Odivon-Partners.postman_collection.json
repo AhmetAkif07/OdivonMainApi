@@ -129,6 +129,126 @@
               ]
             }
           }
+        },
+        {
+          "name": "Request password link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('same answer for unknown addresses', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(pm.response.json().data).to.eql({ received: true }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/public/partners/password/request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "partners",
+                "password",
+                "request"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Check password link (invalid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('invalid link', () => { pm.expect(pm.response.code).to.eql(200); pm.expect(pm.response.json().data).to.eql({ valid: false }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/public/partners/password/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "partners",
+                "password",
+                "check"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Complete password (invalid link)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('410 PARTNER_LINK_INVALID', () => { pm.expect(pm.response.code).to.eql(410); pm.expect(pm.response.json().error.code).to.eql('PARTNER_LINK_INVALID'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"password\": \"not-a-real-password\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/public/partners/password/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "public",
+                "partners",
+                "password",
+                "complete"
+              ]
+            }
+          }
         }
       ]
     },
