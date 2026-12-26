@@ -20,7 +20,11 @@ export type PaymentEventType =
   | 'subscription_activated'
   | 'review_flagged'
   | 'review_resolved'
-  | 'mode_changed';
+  | 'mode_changed'
+  | 'link_created'
+  | 'link_sent'
+  | 'link_paid'
+  | 'link_deleted';
 
 export interface PaymentEventInput {
   type: PaymentEventType;

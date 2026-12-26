@@ -46,6 +46,8 @@ import { PlatformOrphanTenantsController } from './orphans/orphan-tenants.contro
 import { PlatformSaasPricingController } from './pricing/saas-pricing.controller';
 import { PlatformPaymentsController } from './payments/platform-payments.controller';
 import { PlatformPaymentsService } from './payments/platform-payments.service';
+import { PaytrLinkCallbackController, PlatformPaymentLinksController } from './payment-links/payment-links.controller';
+import { PlatformPaymentLinksService } from './payment-links/payment-links.service';
 import { HostingerMailClient } from './crm/hostinger-mail.client';
 import { CrmDirectoryService } from './crm/crm-directory.service';
 import { CrmMailService } from './crm/crm-mail.service';
@@ -94,6 +96,8 @@ import { WhatsappMonitorService } from './whatsapp/whatsapp-monitor.service';
     PlatformOrphanTenantsController,
     PlatformSaasPricingController,
     PlatformPaymentsController,
+    PlatformPaymentLinksController,
+    PaytrLinkCallbackController,
     PlatformCrmMailController,
     PlatformCrmCampaignsController,
     PlatformCrmNotificationsController,
@@ -125,6 +129,7 @@ import { WhatsappMonitorService } from './whatsapp/whatsapp-monitor.service';
     PlatformOrphanTenantsService,
     PlatformTenantPurgeService,
     PlatformPaymentsService,
+    PlatformPaymentLinksService,
     HostingerMailClient,
     CrmDirectoryService,
     CrmMailService,
