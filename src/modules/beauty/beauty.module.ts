@@ -25,6 +25,9 @@ import { BeautyWhatsappService } from './ai-assistant/beauty-whatsapp.service';
 import { BeautyService } from './beauty.service';
 import { BeautyMobileAccessService } from './beauty-mobile-access.service';
 import { BeautyStore } from './shared/beauty-store';
+import { BeautyAppointmentNotifierService } from './sms/beauty-appointment-notifier.service';
+import { BeautySmsController } from './sms/beauty-sms.controller';
+import { BeautySmsService } from './sms/beauty-sms.service';
 
 @Module({
   imports: [IdentityModule, TenantModule],
@@ -34,6 +37,7 @@ import { BeautyStore } from './shared/beauty-store';
     BeautyPublicAssistantController,
     BeautyWhatsappWebhookController,
     BeautyAiAssistantController,
+    BeautySmsController,
     BeautyCoreController,
     BeautyMobileAccessController,
     BeautyAppointmentsController,
@@ -49,7 +53,9 @@ import { BeautyStore } from './shared/beauty-store';
     BeautyBookingService,
     BeautyAiAssistantService,
     BeautyWhatsappService,
+    BeautySmsService,
+    BeautyAppointmentNotifierService,
   ],
-  exports: [BeautyService, BeautyBookingService],
+  exports: [BeautyService, BeautyBookingService, BeautyAppointmentNotifierService],
 })
 export class BeautyModule {}

@@ -1,3 +1,5 @@
+import { runInBackground } from '../../../shared/http/background';
+import { BeautyAppointmentNotifierService } from '../sms/beauty-appointment-notifier.service';
 import { randomBytes } from 'crypto';
 import {
   BadRequestException,
@@ -95,6 +97,7 @@ export class BeautyBookingService {
     private readonly store: BeautyStore,
     private readonly tenantContext: TenantContext,
     private readonly tenants: TenantService,
+    private readonly notifier: BeautyAppointmentNotifierService,
   ) {}
 
   async getLink(branchId?: string) {
@@ -486,6 +489,7 @@ export class BeautyBookingService {
         ...createBaseFields(apptRef.id, 'public:booking'),
       };
       await apptRef.set(appointmentData);
+      void runInBackground(this.notifier.sendConfirmation({ ...appointmentData, id: apptRef.id }));
 
       return {
         id: apptRef.id,

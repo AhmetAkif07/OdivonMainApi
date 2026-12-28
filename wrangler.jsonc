@@ -91,7 +91,7 @@
     }
   ],
   // 05:00 UTC = 08:00 Europe/Istanbul: daily gym reminders (see runScheduledJobs).
-  // Hourly at :15: hair SMS reminders, CRM and sales jobs (runHairJobs; worker/index.mjs dispatches on it).
+  // Hourly at :15: hair and beauty SMS reminders, CRM and sales jobs (runHairJobs; worker/index.mjs dispatches on it).
   "triggers": {
     "crons": [
       "0 5 * * *",

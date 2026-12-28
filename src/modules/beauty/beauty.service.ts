@@ -1,3 +1,5 @@
+import { runInBackground } from '../../shared/http/background';
+import { BeautyAppointmentNotifierService } from './sms/beauty-appointment-notifier.service';
 import {
   BadRequestException,
   ConflictException,
@@ -29,7 +31,10 @@ import {
 
 @Injectable()
 export class BeautyService {
-  constructor(private readonly store: BeautyStore) {}
+  constructor(
+    private readonly store: BeautyStore,
+    private readonly notifier: BeautyAppointmentNotifierService,
+  ) {}
 
   async me() {
     const actor = this.store.actor();
@@ -233,6 +238,8 @@ export class BeautyService {
       meta,
     );
     await this.remember(dto.idempotencyKey, 'appointments', appointment.id, appointment);
+    // Confirmation SMS if the salon switched it on (/sms-settings); never blocks or fails the booking.
+    void runInBackground(this.notifier.sendConfirmation(appointment));
     return appointment;
   }
 

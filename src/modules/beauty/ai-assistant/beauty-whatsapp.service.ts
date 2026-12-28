@@ -156,6 +156,44 @@ export class BeautyWhatsappService {
     }
   }
 
+  /**
+   * Sends an approved Meta message template (needed outside the 24-hour chat window, e.g. reminders)
+   * from the branch's linked number. Returns false when WhatsApp is not set up or Meta refuses it.
+   */
+  async sendTemplate(
+    tenantId: string,
+    branchId: string,
+    to: string,
+    template: string,
+    language: string,
+    bodyParams: string[],
+  ): Promise<boolean> {
+    const token = process.env.WHATSAPP_ACCESS_TOKEN;
+    if (!token || !template) return false;
+    const number = await this.getNumber(tenantId, branchId);
+    if (!number) return false;
+    const res = await fetch(`${GRAPH_URL}/${number.phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: to.replace(/[^\d]/g, ''),
+        type: 'template',
+        template: {
+          name: template,
+          language: { code: language || 'tr' },
+          components: [{ type: 'body', parameters: bodyParams.map((text) => ({ type: 'text', text })) }],
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (!res?.ok) {
+      this.logger.warn(`WhatsApp şablon mesajı gönderilemedi (${res?.status ?? 'ağ'}).`);
+      return false;
+    }
+    return true;
+  }
+
   async getNumber(tenantId: string, branchId: string) {
     const snap = await this.firebase.db
       .collection(WHATSAPP_NUMBERS_COLLECTION)

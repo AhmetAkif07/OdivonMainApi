@@ -12,6 +12,7 @@ import { loadConfiguration } from './config/configuration';
 import { allowedCorsOrigins, CorsDecision, corsFor } from './config/cors';
 import { GymClassBookingService } from './modules/gym/ops/class-booking.service';
 import { GymRemindersService } from './modules/gym/reminders/reminders.service';
+import { BeautyAppointmentNotifierService } from './modules/beauty/sms/beauty-appointment-notifier.service';
 import { HairJobsService } from './modules/hair/jobs/hair-jobs.service';
 import { SaasBillingService } from './modules/payments/saas-billing.service';
 import { PlatformDemosService } from './modules/platform/demos/demos.service';
@@ -144,7 +145,7 @@ export async function runScheduledJobs(): Promise<void> {
 }
 
 /**
- * Hourly jobs (wrangler.jsonc hourly cron): hair SMS reminders `reminderHoursBefore` ahead (package
+ * Hourly jobs (wrangler.jsonc hourly cron): hair and beauty SMS reminders `reminderHoursBefore` ahead (package
  * expiry runs in the daily jobs). Idempotent; also reachable as POST /api/v1/hair/jobs/reminders.
  */
 export async function runHairJobs(): Promise<void> {
@@ -152,6 +153,12 @@ export async function runHairJobs(): Promise<void> {
     throw new Error('Application is not bootstrapped');
   }
   await application.get(HairJobsService).runReminders();
+  // Beauty: appointment reminders from the salon's SMS templates (/sms-settings, `timingHours`).
+  try {
+    await application.get(BeautyAppointmentNotifierService).runAllTenants();
+  } catch (error) {
+    console.error('Beauty reminder job failed', error);
+  }
   // Vet: appointment and vaccine reminders to pet owners' phones.
   try {
     await application.get(VetRemindersService).runAllTenants();
