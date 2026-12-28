@@ -103,7 +103,14 @@ export class AccessAgentController {
 
   @Get('work')
   work(@CurrentAgent() agent: AgentPrincipal, @Query() query: AgentWorkQueryDto) {
-    return this.agents.work(agent, query.limit);
+    return this.agents.work(agent, query.limit, new Date(), query.fresh === '1');
+  }
+
+  /** A single-use ticket for the agent's own live socket: `work` signals instead of 30 s polling. */
+  @Post('live-ticket')
+  @HttpCode(200)
+  liveTicket(@CurrentAgent() agent: AgentPrincipal) {
+    return this.agents.liveTicket(agent);
   }
 
   @Post('work/:id/ack')

@@ -64,6 +64,12 @@ export class AgentWorkQueryDto {
   @Min(1)
   @Max(200)
   limit?: number;
+
+  /** Read the gate settings again instead of using the short cache (an agent told that something changed). */
+  @ApiPropertyOptional({ enum: ['1'] })
+  @IsOptional()
+  @IsIn(['1'])
+  fresh?: '1';
 }
 
 export class AgentAckDto {

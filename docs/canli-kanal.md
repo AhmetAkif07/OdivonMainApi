@@ -25,6 +25,7 @@ MainApi her işletme için bir `TenantLiveHub` Durable Object'i çalıştırır 
 |---|---|---|---|
 | `gym.access` | `gym` modülü olan personel | Turnikeden yeni geçiş geldiğinde, resepsiyonda tarama veya ret yapıldığında | Geçiş listesini yeniden okur |
 | `gym.devices` | `gym` | Agent ya da kapı ilk kez göründüğünde; sürüm, erişilebilirlik veya hata değiştiğinde | Kapı ve agent listesini yeniden okur |
+| `gym.agent:{agentId}` | Yalnızca o turnike agent'ı (`POST /gym/access/agents/live-ticket`); personel bilet alamaz | Üye senkronu kuyruğa girdiğinde veya kapı ayarı değiştiğinde (`kind: work`), agent iptal edildiğinde ya da kapısı başka agent'a geçtiğinde (`kind: revoked`) | Agent `GET /work?fresh=1` ile işi hemen alır |
 | `vet.pages` | `vet` | Çağrı gönderildiğinde (`kind: sent`, `recipientIds`) veya onaylandığında (`kind: ack`, `fromUserId`) | Alıcı gelen kutusunu, gönderen "gönderilenler"i yeniden okur |
 | `diet.messages` | `diet` personeli | Herhangi bir danışan sohbetine mesaj yazıldığında (`clientId`, `author`) | Diyetisyen gelen kutusunu yeniden okur |
 | `diet.messages:{clientId}` | O danışan (portal) veya `diet` personeli | Bu sohbete mesaj yazıldığında | Açık sohbeti yeniden okur |
@@ -41,4 +42,6 @@ Soket açıkken sabit aralıklı yoklama kapanmaz, seyrekleşir (örneğin Odivo
 
 ## Heartbeat'ler
 
-Turnike ve otopark agent heartbeat'leri hub'ın belleğine yazılır. Hub, yalnızca maddi bir değişiklikte veya 10 dakikada bir kendi depolamasına yazar; heartbeat başına Firestore okuması ya da yazması yoktur. Hub'a ulaşılamazsa heartbeat eskisi gibi Firestore'a yazılır. Liste uçları (`/gym/access/gates`, `/gym/access/agents`, otopark agent listesi ve pano) Firestore kaydının üzerine hub'daki canlı durumu bindirir.
+Turnike ve otopark agent heartbeat'leri hub'ın belleğine yazılır. Hub, maddi bir değişiklikte, uykudan uyandıktan sonraki ilk heartbeat'te ve uyanık kaldıkça 75 saniyede bir kendi depolamasına yazar (uyuyan nesnenin belleği silinir; 10 dakikada bir yazıldığında çevrimiçi agent panelde çevrimdışı görünüyordu); heartbeat başına Firestore okuması ya da yazması yoktur. Hub'a ulaşılamazsa heartbeat eskisi gibi Firestore'a yazılır. Liste uçları (`/gym/access/gates`, `/gym/access/agents`, otopark agent listesi ve pano) Firestore kaydının üzerine hub'daki canlı durumu bindirir.
+
+Turnike agent'ı (2.6+) canlı kanala bağlıyken 30 sn'de bir iş sormaz: `work` sinyaliyle sorar, 15 dakikada bir yedek sorgu ve 10 dakikada bir heartbeat gönderir. Açık soketin son `ping` zamanı heartbeat yerine geçer, bu yüzden 150 sn'lik çevrimiçi kuralı değişmez. Soket kapanınca hub `offlineSince` yazar ve `gym.devices` sinyali gönderir; panel agent'ı hemen çevrimdışı gösterir. Elektrik kesintisi gibi soketin kapanmadığı durumda çevrimdışı görünmesi ping'in 150 sn eskimesine kalır.

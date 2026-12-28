@@ -75,11 +75,15 @@ export class GymOpsService {
       'Gate not found',
       dto.protocol ? { ...dto, protocol: resolveProtocol(dto.protocol) } : dto,
     );
+    this.accessAgents.signalGateChanged(gate);
     return (await this.accessAgents.decorateGates([gate]))[0];
   }
 
-  removeGate(id: string) {
-    return this.store.softDelete(TENANT_COLLECTION.gymTurnstileGates, id, ErrorCode.GYM_GATE_NOT_FOUND, 'Gate not found');
+  async removeGate(id: string) {
+    const gate = await this.store.getOrThrow<Doc>(TENANT_COLLECTION.gymTurnstileGates, id, ErrorCode.GYM_GATE_NOT_FOUND, 'Gate not found');
+    const removed = await this.store.softDelete(TENANT_COLLECTION.gymTurnstileGates, id, ErrorCode.GYM_GATE_NOT_FOUND, 'Gate not found');
+    this.accessAgents.signalGateChanged(gate);
+    return removed;
   }
 
   listAccessLogs(query: GymListQueryDto) {

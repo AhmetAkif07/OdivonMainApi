@@ -47,6 +47,8 @@ export function allowedLiveTopics(user: TenantStore, wanted: string[]): string[]
     // Canlı destek: any staff user of any product; the REST routes check the conversation is theirs.
     // support.inbox is the management panel's topic (hub `__platform__`), never a tenant's.
     if (topic === 'support.chat' || topic.startsWith('support.chat:')) return true;
+    // A turnstile agent's own topic: holding it marks the agent online, so only the agent gets a ticket.
+    if (topic.startsWith('gym.agent:')) return false;
     const module = TOPIC_MODULES.find(([pattern]) => pattern.test(topic))?.[1];
     return module !== undefined && user.modules.includes(module);
   });

@@ -19,7 +19,7 @@ function hub() {
     state.acceptWebSocket(socket, topics);
     return socket;
   };
-  return { state, call, follow };
+  return { state, instance, call, follow };
 }
 
 const agent = (fields: Record<string, unknown>) => ({
@@ -103,5 +103,98 @@ describe('TenantLiveHub', () => {
       'diet.messages:abc_1',
       'parking.ops',
     ]);
+  });
+});
+
+describe('turnstile agent sockets', () => {
+  const at = (iso: string) => jest.setSystemTime(new Date(iso));
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const RealResponse = Response;
+
+  /** Opens a real hub socket the way the Worker does (Node has no WebSocketPair and no 101 Response). */
+  async function open(instance: TenantLiveHub, call: ReturnType<typeof hub>['call'], agentId = 'a1') {
+    const issued = await call('/ticket', { userId: `agent:${agentId}`, topics: [`gym.agent:${agentId}`] });
+    const server = new FakeHubSocket();
+    globals['WebSocketPair'] = class {
+      0 = new FakeHubSocket();
+      1 = server;
+    };
+    globals['Response'] = class {
+      static json = RealResponse.json;
+      constructor(body: unknown, init?: { status?: number }) {
+        return init?.status === 101 ? ({ status: 101 } as never) : (new RealResponse(body as string, init) as never);
+      }
+    };
+    try {
+      const response = await instance.fetch(
+        new Request(`https://live-hub/socket?ticket=t1.${String(issued.body['ticket'])}`, { headers: { Upgrade: 'websocket' } }),
+      );
+      expect(response.status).toBe(101);
+    } finally {
+      globals['Response'] = RealResponse;
+      delete globals['WebSocketPair'];
+    }
+    return server;
+  }
+
+  const heartbeat = (time: string, reachable = true) => ({
+    entries: [
+      { key: 'gym-agent:a1', fields: { lastHeartbeatAt: time } },
+      { key: 'gym-gate:g1', fields: { lastSeenAt: time, reachable, reportedBy: 'a1' }, material: ['reachable'] },
+    ],
+  });
+  const entries = async (call: ReturnType<typeof hub>['call']) =>
+    (await call('/presence')).body['entries'] as Record<string, Record<string, unknown>>;
+
+  beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] }));
+
+  it('counts pings as signs of life for the agent and the gates it reaches', async () => {
+    at('2026-12-27T10:00:00.000Z');
+    const { state, instance, call } = hub();
+    const socket = await open(instance, call);
+    await call('/presence', heartbeat('2026-12-27T10:00:01.000Z'));
+    socket.pongAt = new Date('2026-12-27T10:08:00.000Z');
+    expect(await entries(call)).toMatchObject({
+      'gym-agent:a1': { lastHeartbeatAt: '2026-12-27T10:08:00.000Z' },
+      'gym-gate:g1': { lastSeenAt: '2026-12-27T10:08:00.000Z' },
+    });
+    // An unreachable device keeps its real last-seen time.
+    await call('/presence', { entries: [{ key: 'gym-gate:g1', fields: { reachable: false }, material: ['reachable'] }] });
+    expect((await entries(call))['gym-gate:g1']['lastSeenAt']).toBe('2026-12-27T10:00:01.000Z');
+    expect(state.getWebSockets('gym.agent:a1')).toHaveLength(1);
+  });
+
+  it('signals the panel when the agent connects and when its last socket closes', async () => {
+    at('2026-12-27T10:00:00.000Z');
+    const { state, instance, call, follow } = hub();
+    const panel = follow(['gym.devices']);
+    const first = await open(instance, call);
+    expect(panel.sent).toHaveLength(1);
+
+    at('2026-12-27T10:01:00.000Z');
+    const second = await open(instance, call);
+    state.drop(first);
+    await instance.webSocketClose(first, 1006);
+    expect((await entries(call))['gym-agent:a1']['offlineSince']).toBeUndefined(); // already back on a new socket
+
+    at('2026-12-27T10:02:00.000Z');
+    const before = panel.sent.length;
+    state.drop(second);
+    await instance.webSocketClose(second, 1006);
+    expect((await entries(call))['gym-agent:a1']['offlineSince']).toBe('2026-12-27T10:02:00.000Z');
+    expect(panel.sent).toHaveLength(before + 1);
+  });
+
+  it('still knows the latest heartbeat after hibernating between heartbeats', async () => {
+    at('2026-12-27T10:00:00.000Z');
+    const { state, call } = hub();
+    await call('/presence', heartbeat('2026-12-27T10:00:00.000Z'));
+    for (const time of ['2026-12-27T10:01:00.000Z', '2026-12-27T10:02:00.000Z', '2026-12-27T10:03:00.000Z']) {
+      at(time);
+      const awake = new TenantLiveHub(state); // memory is gone, storage is not
+      await awake.fetch(new Request('https://live-hub/presence', { method: 'POST', body: JSON.stringify(heartbeat(time)) }));
+    }
+    const response = await new TenantLiveHub(state).fetch(new Request('https://live-hub/presence'));
+    expect(await response.json()).toMatchObject({ entries: { 'gym-agent:a1': { lastHeartbeatAt: '2026-12-27T10:03:00.000Z' } } });
   });
 });

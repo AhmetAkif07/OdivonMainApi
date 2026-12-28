@@ -49,6 +49,8 @@ describe('live hub client', () => {
 describe('live ticket rules', () => {
   it('lets staff follow the topics of their modules only', () => {
     expect(allowedLiveTopics(staff(['gym']), ['gym.access', 'gym.devices', 'vet.pages', 'parking.ops'])).toEqual(['gym.access', 'gym.devices']);
+    // An agent's own topic marks it online: never for staff.
+    expect(allowedLiveTopics(staff(['gym']), ['gym.agent:a1'])).toEqual([]);
     expect(allowedLiveTopics(staff(['vet', 'diet']), ['vet.pages', 'diet.messages', 'diet.messages:c9'])).toEqual([
       'vet.pages',
       'diet.messages',

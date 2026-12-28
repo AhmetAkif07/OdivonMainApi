@@ -77,6 +77,16 @@ export function isRecent(value: unknown, now: number): boolean {
   return !Number.isNaN(time) && now - time <= ONLINE_WINDOW_MS;
 }
 
+/**
+ * Whether an agent is there: heard from recently, and its live socket has not closed since
+ * (`offlineSince`, from the live hub). A heartbeat after the close makes it online again.
+ */
+export function isAgentOnline(agent: Record<string, unknown>, now: number): boolean {
+  if (agent['revokedAt'] || !isRecent(agent['lastHeartbeatAt'], now)) return false;
+  const offline = typeof agent['offlineSince'] === 'string' ? Date.parse(agent['offlineSince']) : NaN;
+  return !(offline >= Date.parse(String(agent['lastHeartbeatAt'])));
+}
+
 /** Computed at read time: the device answered recently and so did its agent. */
 export function isGateOnline(
   gate: Record<string, unknown>,
@@ -84,7 +94,7 @@ export function isGateOnline(
   now: number,
 ): boolean {
   return Boolean(
-    agent && !agent['revokedAt'] && isRecent(agent['lastHeartbeatAt'], now) && isRecent(gate['lastSeenAt'], now),
+    agent && isAgentOnline(agent, now) && isRecent(gate['lastSeenAt'], now),
   );
 }
 

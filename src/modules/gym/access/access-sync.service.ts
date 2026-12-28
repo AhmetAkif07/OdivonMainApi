@@ -14,6 +14,7 @@ import {
 } from './access-rules';
 import { SyncListQueryDto, SyncStatus, SYNC_STATUSES } from './access.dto';
 import { AccessDoc, AccessRepository } from './access.repository';
+import { signalAgents } from './access-agents.service';
 import { SyncQueueStore } from './sync-queue.store';
 
 /** Firestore allows 500 writes per transaction; stay well below it. */
@@ -55,6 +56,12 @@ export class AccessSyncService {
   async syncMember(tenantId: string, member: GymMember, now = new Date()): Promise<number> {
     const gates = (await this.repo.listGates(tenantId)).filter((gate) => gateCapabilities(gate['protocol'], gate).userSync);
     if (gates.length === 0) return 0;
+    const written = await this.queueMember(tenantId, gates, member, now);
+    if (written) signalAgents(tenantId, gates.map((gate) => gate['agentId']), 'work');
+    return written;
+  }
+
+  private async queueMember(tenantId: string, gates: AccessDoc[], member: GymMember, now: Date): Promise<number> {
     const memberId = member.uid || (member as GymMember & { id?: string }).id || '';
     if (!memberId) return 0;
     const desired = computeDesiredState(member, now);
@@ -138,6 +145,7 @@ export class AccessSyncService {
         return written;
       });
     }
+    if (queued) signalAgents(tenantId, [gate['agentId']], 'work');
     return { gateId, queued };
   }
 

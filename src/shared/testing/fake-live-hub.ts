@@ -5,6 +5,15 @@ import { LiveHubNamespace, LiveHubStub } from '../live/live-hub';
 export class FakeHubSocket implements HubSocket {
   readonly sent: string[] = [];
   closedWith: number | null = null;
+  /** When the runtime last answered this socket's ping. */
+  pongAt: Date | null = null;
+  private attachment: unknown = null;
+  serializeAttachment(value: unknown): void {
+    this.attachment = structuredClone(value);
+  }
+  deserializeAttachment(): unknown {
+    return this.attachment;
+  }
   send(message: string): void {
     this.sent.push(message);
   }
@@ -20,7 +29,7 @@ export class FakeHubSocket implements HubSocket {
 export class MemoryHubState implements HubState {
   readonly data = new Map<string, unknown>();
   puts = 0;
-  private readonly sockets: Array<{ socket: HubSocket; tags: string[] }> = [];
+  private sockets: Array<{ socket: HubSocket; tags: string[] }> = [];
   readonly storage = {
     get: async <T>(key: string): Promise<T | undefined> => structuredClone(this.data.get(key)) as T | undefined,
     put: async (key: string, value: unknown): Promise<void> => {
@@ -30,6 +39,13 @@ export class MemoryHubState implements HubState {
   };
   acceptWebSocket(socket: HubSocket, tags: string[] = []): void {
     this.sockets.push({ socket, tags });
+  }
+  /** The peer is gone: the runtime no longer lists the socket. */
+  drop(socket: HubSocket): void {
+    this.sockets = this.sockets.filter((entry) => entry.socket !== socket);
+  }
+  getWebSocketAutoResponseTimestamp(socket: HubSocket): Date | null {
+    return (socket as FakeHubSocket).pongAt;
   }
   getWebSockets(tag?: string): HubSocket[] {
     return this.sockets.filter((entry) => tag === undefined || entry.tags.includes(tag)).map((entry) => entry.socket);

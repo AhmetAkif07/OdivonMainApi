@@ -1,10 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AppException } from '../../../shared/errors/app.exception';
 import { ErrorCode } from '../../../shared/errors/error-codes';
 import { runInBackground } from '../../../shared/http/background';
 import { TtlCache } from '../../../shared/cache/ttl-cache';
 import { onDocumentsWritten } from '../../../shared/firestore/firestore-usage';
-import { PresenceEntry, publishLive, readPresence, reportPresence, withPresence } from '../../../shared/live/live-hub';
+import {
+  issueLiveTicket,
+  liveHubAvailable,
+  PresenceEntry,
+  publishLive,
+  readPresence,
+  reportPresence,
+  withPresence,
+} from '../../../shared/live/live-hub';
 import { TenantContext } from '../../../shared/tenancy/tenant.context';
 import { AccessSignal } from '../signals/presence.rules';
 import { TENANT_COLLECTION } from '../../../shared/firebase/firestore-path';
@@ -16,8 +24,8 @@ import {
   generateAgentToken,
   HEARTBEAT_REFRESH_MS,
   generatePairingCode,
+  isAgentOnline,
   isGateOnline,
-  isRecent,
   LEASE_MS,
   normalizePairingCode,
   PAIRING_CODE_TTL_MS,
@@ -56,6 +64,20 @@ type Rejection = { eventId: string; reason: string };
  */
 export const AGENT_GATES_CACHE_MS = 60_000;
 const agentGatesCache = new TtlCache<AccessDoc[]>(AGENT_GATES_CACHE_MS, 1000);
+
+const gatesCacheKey = (agent: AgentPrincipal) => `${agent.tenantId}|${agent.agentId}|${agent.gateIds.join(',')}`;
+
+const agentTopic = (agentId: string) => `gym.agent:${agentId}`;
+
+/**
+ * Tells connected agents to ask for work now: `work` when members or gate settings changed,
+ * `revoked` when they lost gates or access. A lost signal is caught by the agent's slow poll.
+ */
+export function signalAgents(tenantId: string, agentIds: Iterable<unknown>, kind: 'work' | 'revoked'): void {
+  const ids = [...new Set([...agentIds].filter((id): id is string => typeof id === 'string' && id !== ''))];
+  // The hub client takes at most 8 topics per call.
+  for (let start = 0; start < ids.length; start += 8) publishLive(tenantId, ids.slice(start, start + 8).map(agentTopic), { kind });
+}
 
 export function clearAgentGatesCache(): void {
   agentGatesCache.clear();
@@ -126,11 +148,16 @@ export class AccessAgentsService {
         agentVersion: agent['agentVersion'] ?? null,
         gateIds: agent['gateIds'] ?? [],
         lastHeartbeatAt: agent['lastHeartbeatAt'] ?? null,
-        online: !agent['revokedAt'] && isRecent(agent['lastHeartbeatAt'], now),
+        online: isAgentOnline(agent, now),
         revokedAt: agent['revokedAt'] ?? null,
         createdAt: agent['createdAt'] ?? null,
       }))
       .sort((left, right) => String(right.createdAt ?? '').localeCompare(String(left.createdAt ?? '')));
+  }
+
+  /** The gate's agent reads its device list again at once. */
+  signalGateChanged(gate: Record<string, unknown>): void {
+    signalAgents(this.tenantContext.getTenantId(), [gate['agentId']], 'work');
   }
 
   async revokeAgent(agentId: string, now = new Date()) {
@@ -152,6 +179,7 @@ export class AccessAgentsService {
       gates.docs.forEach((gate) => tx.update(gate.ref, { agentId: null, updatedAt: nowIso }));
     });
     forgetAgent(agentId);
+    signalAgents(tenantId, [agentId], 'revoked');
     return { id: agentId, revokedAt: nowIso };
   }
 
@@ -238,12 +266,14 @@ export class AccessAgentsService {
       return { agentId, token, tenantId, gateIds };
     });
     evictedAgentIds.forEach(forgetAgent);
+    signalAgents(enrolled.tenantId, evictedAgentIds, 'revoked');
     return enrolled;
   }
 
   // ─── Agent endpoints (AgentAuthGuard) ───────────────────────────────────────
 
-  async work(agent: AgentPrincipal, limit = DEFAULT_WORK_LIMIT, now = new Date()) {
+  async work(agent: AgentPrincipal, limit = DEFAULT_WORK_LIMIT, now = new Date(), fresh = false) {
+    if (fresh) agentGatesCache.delete(gatesCacheKey(agent));
     const devices = await this.cachedAgentGates(agent);
     const syncGateIds = devices.filter((gate) => gateCapabilities(gate['protocol'], gate).userSync).map((gate) => gate.id);
     const items = syncGateIds.length ? await this.leaseWork(agent.tenantId, syncGateIds, limit, now) : [];
@@ -446,9 +476,15 @@ export class AccessAgentsService {
     return { serverTime: nowIso };
   }
 
+  /** Ticket for the agent's own topic in the tenant hub; 503 without a hub (the agent keeps polling). */
+  async liveTicket(agent: AgentPrincipal) {
+    if (!liveHubAvailable()) throw new ServiceUnavailableException('Live channel is not available');
+    const issued = await issueLiveTicket(agent.tenantId, `agent:${agent.agentId}`, [agentTopic(agent.agentId)]);
+    return { expiresAt: issued.expiresAt, path: `/api/v1/live/socket?ticket=${encodeURIComponent(issued.ticket)}` };
+  }
+
   private cachedAgentGates(agent: AgentPrincipal): Promise<AccessDoc[]> {
-    const key = `${agent.tenantId}|${agent.agentId}|${agent.gateIds.join(',')}`;
-    return agentGatesCache.get(key, () => this.agentGates(agent));
+    return agentGatesCache.get(gatesCacheKey(agent), () => this.agentGates(agent));
   }
 
   /** Live gates that are both listed on the agent and still point back at it. */
@@ -653,11 +689,12 @@ export function heartbeatPresence(agent: AgentPrincipal, dto: AgentHeartbeatDto,
       fields: {
         ...(device.reachable ? { lastSeenAt: nowIso } : {}),
         reachable: device.reachable,
+        reportedBy: agent.agentId,
         lastError: device.lastError ?? null,
         ...(device.lastEventAt ? { lastEventAt: device.lastEventAt } : {}),
         deviceTime: device.deviceTime ?? null,
       },
-      material: ['reachable', 'lastError'],
+      material: ['reachable', 'lastError', 'reportedBy'],
     })),
   ];
 }

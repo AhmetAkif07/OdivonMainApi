@@ -5,6 +5,7 @@ import { TenantContext, TenantStore } from '../../../shared/tenancy/tenant.conte
 import { AccessAgentsService, clearAgentGatesCache, gatePatch } from './access-agents.service';
 import {
   computeDesiredState,
+  isAgentOnline,
   istanbulYmd,
   membershipValidEnd,
   parseAgentAuthorization,
@@ -612,6 +613,45 @@ const eventsSuite = () => {
     expect(panel.sent).toHaveLength(2);
     const failing = await env.context.run(admin('t1'), () => env.agents.decorateGates(gates, NOW.getTime() + 121_000));
     expect(failing.find((gate) => gate.id === 'g1')).toMatchObject({ lastError: 'ETIMEDOUT' });
+  });
+
+  it('tells the connected agent about new work instead of waiting for its poll', async () => {
+    const env = setup();
+    seedGate(env.db, 't1', 'g1');
+    const a = principal(await pairAndEnroll(env, 't1', ['g1']));
+    await expect(env.agents.liveTicket(a)).rejects.toMatchObject({ status: 503 });
+    const hub = new FakeLiveHubNamespace();
+    setLiveHub(hub);
+    expect((await env.agents.liveTicket(a)).path).toMatch(/^\/api\/v1\/live\/socket\?ticket=t1\.[0-9a-f]{48}$/);
+
+    const mine = hub.follow('t1', [`gym.agent:${a.agentId}`]);
+    const other = hub.follow('t1', ['gym.agent:other']);
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    const member = { uid: 'm1', memberNumber: '1042', displayName: 'Ayşe', membershipStatus: 'active', membershipEndsAt: '2026-12-31T09:00:00.000Z' };
+    await env.sync.syncMember('t1', member as never, NOW);
+    await env.sync.syncMember('t1', member as never, NOW); // nothing changed: no signal
+    await settle();
+    expect(mine.messages().map((message) => message.data)).toEqual([{ kind: 'work' }]);
+
+    // Gate settings changed in another isolate: `fresh` skips this isolate's cache.
+    await env.agents.work(a, 50, NOW);
+    env.db.docs.set('tenants/t1/gymTurnstileGates/g1', { ...env.db.docs.get('tenants/t1/gymTurnstileGates/g1')!, host: '10.0.0.9' });
+    expect((await env.agents.work(a, 50, NOW)).devices[0].host).not.toBe('10.0.0.9');
+    expect((await env.agents.work(a, 50, NOW, true)).devices[0].host).toBe('10.0.0.9');
+
+    await env.context.run(admin('t1'), () => env.agents.revokeAgent(a.agentId, NOW));
+    await settle();
+    expect(mine.messages().at(-1)?.data).toEqual({ kind: 'revoked' });
+    expect(other.sent).toHaveLength(0);
+  });
+
+  it('shows an agent offline once its live socket closed, until it is heard from again', () => {
+    const now = NOW.getTime();
+    const time = (seconds: number) => new Date(now + seconds * 1000).toISOString();
+    expect(isAgentOnline({ lastHeartbeatAt: time(-10) }, now)).toBe(true);
+    expect(isAgentOnline({ lastHeartbeatAt: time(-10), offlineSince: time(-5) }, now)).toBe(false);
+    expect(isAgentOnline({ lastHeartbeatAt: time(-1), offlineSince: time(-5) }, now)).toBe(true);
+    expect(isAgentOnline({ lastHeartbeatAt: time(-200) }, now)).toBe(false);
   });
 
   it('falls back to Firestore when the live hub cannot be reached', async () => {
