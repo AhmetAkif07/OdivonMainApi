@@ -4,6 +4,8 @@ import { randomBytes } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
+  forwardRef,
+  Inject,
   Injectable,
   NotFoundException,
   PreconditionFailedException,
@@ -97,6 +99,7 @@ export class BeautyBookingService {
     private readonly store: BeautyStore,
     private readonly tenantContext: TenantContext,
     private readonly tenants: TenantService,
+    @Inject(forwardRef(() => BeautyAppointmentNotifierService))
     private readonly notifier: BeautyAppointmentNotifierService,
   ) {}
 
